@@ -1,0 +1,29 @@
+import { useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useLeague } from '../lib/context';
+import { useAsync } from '../lib/hooks';
+import { loadAll, loadMoves, loadPlayers, type AllData } from '../lib/allData';
+import { seasonRows } from '../lib/history';
+
+export function useAll() {
+  const { resolution, week } = useLeague();
+  const id = resolution.data?.id;
+  return useAsync(() => (id ? loadAll(id, week) : Promise.reject(new Error('waiting'))), [id, week]);
+}
+export function useRows(all?: AllData) {
+  const { current } = useLeague();
+  return useMemo(() => seasonRows(current.data ? { season: current.data.season, teams: current.data.teams } : undefined), [current.data, all]);
+}
+export function useMoves(all?: AllData) {
+  return useAsync(() => (all ? loadMoves(all) : Promise.reject(new Error('waiting'))), [all]);
+}
+export function usePlayers() {
+  return useAsync(() => loadPlayers(), []);
+}
+/** ?season= param with a default of the newest loaded Sleeper season. */
+export function useSeasonParam(all?: AllData) {
+  const [sp, setSp] = useSearchParams();
+  const season = sp.get('season') ?? all?.seasons[0]?.season ?? '';
+  const set = (k: string, v: string | null) => { const n = new URLSearchParams(sp); if (v == null) n.delete(k); else n.set(k, v); setSp(n, { replace: true }); };
+  return { season, sp, set };
+}

@@ -1,0 +1,93 @@
+// Supabase client and every server action the site calls. The anon key is public by design; all
+// permissions are enforced in Postgres (see supabase/migrations). No service key ever ships here.
+import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
+import { isFixtureMode } from './fixtures';
+
+const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+export const sb: SupabaseClient | null = url && key && !isFixtureMode() ? createClient(url, key, { auth: { persistSession: true, detectSessionInUrl: true } }) : null;
+export const backendReady = !!sb;
+export type { Session };
+
+export interface Member { id: string; user_id: string; email: string; person_id: string; display_name: string; team_id: string; official_rank: 1 | 2 | 3 | null; active: boolean }
+
+async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
+  if (!sb) throw new Error('The shared database is not connected yet.');
+  const { data, error } = await sb.rpc(fn, args);
+  if (error) throw new Error(error.message.replace(/^.*?ERROR:\s*/, ''));
+  return data as T;
+}
+async function table<T>(name: string, q?: (b: ReturnType<SupabaseClient['from']>['select']) => unknown): Promise<T[]> {
+  if (!sb) throw new Error('The shared database is not connected yet.');
+  const base = sb.from(name).select('*');
+  const { data, error } = await ((q ? q(base as never) : base) as unknown as Promise<{ data: T[]; error: { message: string } | null }>);
+  if (error) throw new Error(error.message);
+  return data ?? [];
+}
+
+export interface Proposal { id: string; kind: 'rule' | 'punishment'; source: 'official' | 'public'; title: string; body: string; status: string; created_at: string; author: string | null; mine: boolean }
+export interface Ballot { id: string; title: string; description: string; kind: 'pass_fail' | 'two_options'; option_a: string; option_b: string; status: 'draft' | 'advance' | 'open' | 'closed'; text_vote: boolean; teams_voted: number; my_team_voted: boolean; result: { a: number; b: number; votes: number; outcome: string; coin_flip: string | null } | null }
+export interface LotteryRow { season: string; status: 'prepared' | 'locked' | 'drawn'; inputs: { picks: { pick_id: string; original_team: string; current_team: string; rank: number; base: number; bonus: number; entries: number; traded: boolean }[] }; flags: string[]; flags_cleared_note: string | null; locked_at: string | null; drawn_at: string | null; results: { slot: string; pick_id: string; original_team: string; current_team: string; entries: number; pool_total: number; ticket: number }[] | null }
+export interface MeetingRow { season: string; active: boolean; stage: string; current: Record<string, unknown>; punishments_revealed: boolean; updated_at: string }
+export interface PunishmentState { round: { stage: string; candidates: string[]; advanced: string[]; eliminated: string | null; finalists: string[]; nfl_teams: Record<string, string> | null; winner: string | null; tally?: Record<string, Record<string, number>>; tiebreaks: unknown[] }; proposals: { id: string; title: string; body: string }[] | null; voted: number[]; voters: Record<string, number> | null }
+export interface CalendarOverride { event_id: string; season: string | null; title: string | null; date: string | null; time: string | null; certainty: 'confirmed' | 'tentative' | 'approximate' | null; note: string | null; hidden: boolean }
+export interface Announcement { id: string; body: string; publish_at: string; expires_at: string | null }
+export interface ProposalWindow { season: string; deadline: string; posted_at: string; meeting_at: string; tentative: boolean }
+
+export const api = {
+  // public
+  settings: () => table<{ key: string; value: unknown }>('settings'),
+  overrides: () => table<CalendarOverride>('calendar_overrides'),
+  announcements: () => table<Announcement>('announcements'),
+  windows: () => table<ProposalWindow>('proposal_windows'),
+  usedPunishments: () => table<{ title: string; season: string }>('used_punishments'),
+  lottery: (season: string) => table<LotteryRow>('lottery_draws', (b) => (b as unknown as { eq: (c: string, v: string) => unknown }).eq('season', season)),
+  proposals: (season: string) => rpc<Proposal[]>('visible_proposals', { p_season: season }),
+  submitPublic: (season: string, kind: string, title: string, body: string, name: string, honeypot: string, elapsedMs: number, client: string) =>
+    rpc<string>('submit_public', { p_season: season, p_kind: kind, p_title: title, p_body: body, p_name: name, p_honeypot: honeypot, p_elapsed_ms: elapsedMs, p_client: client }),
+  ballots: (season: string) => rpc<Ballot[]>('ballot_summary', { p_season: season }),
+  schedule: (season: string) => rpc<{ id: string; revealed_weeks: number; weeks: [string, string][][]; published_at: string } | null>('published_schedule', { p_season: season }),
+  // owners
+  members: () => table<Member>('members'),
+  meeting: (season: string) => table<MeetingRow>('meetings', (b) => (b as unknown as { eq: (c: string, v: string) => unknown }).eq('season', season)),
+  submitProposal: (season: string, kind: string, title: string, body: string) => rpc<string>('submit_proposal', { p_season: season, p_kind: kind, p_title: title, p_body: body }),
+  withdrawProposal: (id: string) => rpc<void>('withdraw_proposal', { p_id: id }),
+  vote: (item: string, choice: 'a' | 'b') => rpc<void>('cast_rule_vote', { p_item: item, p_choice: choice }),
+  turnout: (item: string) => rpc<{ team_id: string; via: string }[]>('ballot_turnout', { p_item: item }),
+  punishment: (season: string) => rpc<PunishmentState | null>('punishment_state', { p_season: season }),
+  punishmentVote: (season: string, ids: string[]) => rpc<void>('cast_punishment_votes', { p_season: season, p_proposals: ids }),
+  // officials
+  setSetting: (k: string, v: unknown) => rpc<void>('set_setting', { p_key: k, p_value: v }),
+  upsertOverride: (o: CalendarOverride) => rpc<void>('upsert_calendar_override', { p_event_id: o.event_id, p_season: o.season, p_title: o.title, p_date: o.date, p_time: o.time, p_certainty: o.certainty, p_note: o.note, p_hidden: o.hidden }),
+  announce: (body: string, publishAt: string | null, expiresAt: string | null) => rpc<string>('post_announcement', { p_body: body, p_publish_at: publishAt, p_expires_at: expiresAt }),
+  deleteAnnouncement: (id: string) => rpc<void>('delete_announcement', { p_id: id }),
+  setWindow: (season: string, deadline: string, posted: string, meeting: string, tentative: boolean) => rpc<void>('set_proposal_window', { p_season: season, p_deadline: deadline, p_posted: posted, p_meeting: meeting, p_tentative: tentative }),
+  setEmail: (member: string, email: string) => rpc<void>('set_member_email', { p_member: member, p_email: email }),
+  moderate: (id: string, publish: boolean) => rpc<void>('moderate_public', { p_id: id, p_publish: publish }),
+  createBallot: (season: string, title: string, description: string, kind: string, a: string, b: string, proposal: string | null, textVote: boolean) =>
+    rpc<string>('create_ballot_item', { p_season: season, p_title: title, p_description: description, p_kind: kind, p_option_a: a, p_option_b: b, p_proposal: proposal, p_text_vote: textVote }),
+  ballotStatus: (item: string, status: string) => rpc<void>('set_ballot_status', { p_item: item, p_status: status }),
+  manualVote: (item: string, team: string, choice: 'a' | 'b') => rpc<void>('record_manual_vote', { p_item: item, p_team: team, p_choice: choice }),
+  closeBallot: (item: string) => rpc<Ballot['result']>('close_ballot', { p_item: item }),
+  startPunishment: (season: string) => rpc<string[]>('start_punishment_round1', { p_season: season }),
+  advancePunishment: (season: string) => rpc<unknown>('advance_punishment', { p_season: season }),
+  maddenWinner: (season: string, proposal: string) => rpc<void>('record_madden_winner', { p_season: season, p_proposal: proposal }),
+  setMeeting: (season: string, active: boolean | null, stage: string | null, current: Record<string, unknown> | null) => rpc<void>('set_meeting', { p_season: season, p_active: active, p_stage: stage, p_current: current }),
+  revealPunishments: (season: string) => rpc<void>('reveal_punishments', { p_season: season }),
+  lotteryPrepare: (season: string, inputs: unknown, flags: string[]) => rpc<void>('lottery_prepare', { p_season: season, p_inputs: inputs, p_flags: flags }),
+  lotteryClearFlags: (season: string, note: string) => rpc<void>('lottery_clear_flags', { p_season: season, p_note: note }),
+  lotteryLock: (season: string) => rpc<void>('lottery_lock', { p_season: season }),
+  lotteryDraw: (season: string) => rpc<LotteryRow['results']>('lottery_draw', { p_season: season }),
+  validateSchedule: (weeks: unknown, minGap: number) => rpc<string[]>('validate_schedule', { p_weeks: weeks, p_min_gap: minGap }),
+  saveSchedule: (season: string, weeks: unknown, minGap: number) => rpc<string>('save_schedule', { p_season: season, p_weeks: weeks, p_min_gap: minGap }),
+  publishSchedule: (id: string) => rpc<void>('publish_schedule', { p_id: id }),
+  revealWeeks: (season: string, weeks: number) => rpc<number>('reveal_schedule_week', { p_season: season, p_weeks: weeks }),
+  draftSchedules: (season: string) => table<{ id: string; season: string; status: string; created_at: string; weeks: [string, string][][] }>('schedules', (b) => (b as unknown as { eq: (c: string, v: string) => unknown }).eq('season', season)),
+};
+
+/** Map a site team (people) to the database team id. */
+export const teamIdFor = (people: string[]) => (people.includes('curtis-elliot') || people.includes('josiah-goff') ? 'curtis-josiah' : people[0]);
+
+export function clientId() {
+  try { let v = localStorage.getItem('gldl.client'); if (!v) { v = crypto.randomUUID(); localStorage.setItem('gldl.client', v); } return v; } catch { return 'na'; }
+}

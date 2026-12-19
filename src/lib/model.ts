@@ -1,0 +1,241 @@
+// Season model: walks linked Sleeper seasons, maps owners to people, builds teams and game logs.
+import { OWNER_MAP, SEASON_OWNER_OVERRIDES, ROOT_LEAGUE_ID, personById, type PersonId } from '../data/league';
+import { sleeper, TTL, pts, type SLeague, type SUser, type SRoster, type SMatchup, type SBracket } from './sleeper';
+import { rankC4, type H2HGame } from './standings';
+import { rulesForSeason } from '../data/seasonRules';
+import { buildBracket, type Seeded } from './bracket';
+
+export const DIVISIONAL_FROM = 2026;
+
+export interface Team {
+  rosterId: number; key: string; season: string;
+  people: PersonId[]; userIds: string[]; usernames: string[]; teamName: string;
+  division: number | null; wins: number; losses: number; ties: number; pf: number; pa: number;
+  joint: boolean; unmapped: string[];
+}
+export interface Side { rosterId: number; key: string; people: PersonId[]; teamName: string; points: number }
+export interface Game {
+  id: string; season: string; weeks: number[]; type: 'regular' | 'playoff' | 'consolation';
+  label?: string; a: Side; b: Side; winner: 'a' | 'b' | 'tie' | null; final: boolean; note?: string;
+}
+export interface SeasonData {
+  leagueId: string; season: string; league: SLeague; users: SUser[]; rosters: SRoster[]; teams: Team[]; fetchedAt: number; stale: boolean;
+}
+
+export function personName(id: PersonId) {
+  if (id.startsWith('unmapped:')) return id.slice(9);
+  return personById(id)?.name ?? id;
+}
+export const teamPeopleLabel = (people: PersonId[]) => people.map(personName).join(' & ');
+
+function mapUser(season: string, userId: string): PersonId | null {
+  return SEASON_OWNER_OVERRIDES[season]?.[userId] ?? OWNER_MAP[userId] ?? null;
+}
+
+export function buildTeams(league: SLeague, users: SUser[], rosters: SRoster[]): Team[] {
+  const season = league.season;
+  return rosters.map((r) => {
+    const ids = [r.owner_id, ...(r.co_owners ?? [])].filter(Boolean) as string[];
+    const people: PersonId[] = [], usernames: string[] = [], unmapped: string[] = [];
+    for (const uid of ids) {
+      const u = users.find((x) => x.user_id === uid);
+      const pid = mapUser(season, uid);
+      if (u) usernames.push(u.display_name);
+      if (pid) people.push(pid);
+      else { unmapped.push(uid); people.push('unmapped:' + (u?.display_name ?? uid)); }
+    }
+    const owner = users.find((u) => u.user_id === r.owner_id);
+    const st = r.settings;
+    return {
+      rosterId: r.roster_id, key: `${season}:${r.roster_id}`, season, people, userIds: ids, usernames,
+      teamName: owner?.metadata?.team_name || (owner ? `Team ${owner.display_name}` : `Roster ${r.roster_id}`),
+      division: st.division ?? null, wins: st.wins ?? 0, losses: st.losses ?? 0, ties: st.ties ?? 0,
+      pf: pts(st.fpts, st.fpts_decimal), pa: pts(st.fpts_against, st.fpts_against_decimal),
+      joint: people.length > 1, unmapped,
+    };
+  });
+}
+
+export async function loadSeason(leagueId: string, archived = false, force = false): Promise<SeasonData> {
+  const ttl = archived ? TTL.archive : TTL.medium;
+  const [l, u, r] = await Promise.all([sleeper.league(leagueId, archived ? TTL.archive : TTL.hour, force), sleeper.users(leagueId, archived ? TTL.archive : TTL.hour), sleeper.rosters(leagueId, ttl, force)]);
+  return {
+    leagueId, season: l.data.season, league: l.data, users: u.data, rosters: r.data,
+    teams: buildTeams(l.data, u.data, r.data), fetchedAt: Math.min(l.fetchedAt, r.fetchedAt), stale: l.stale || r.stale,
+  };
+}
+
+export interface ChainEntry { leagueId: string; season: string; name: string; status: string; teams: number }
+
+/** Walk previous_league_id links backward. Stops on loops or missing links. */
+export async function walkChain(startId: string): Promise<ChainEntry[]> {
+  const out: ChainEntry[] = [];
+  const seen = new Set<string>();
+  let id: string | null = startId;
+  while (id && id !== '0' && !seen.has(id) && out.length < 20) {
+    seen.add(id);
+    const archived = out.length > 0;
+    const l: SLeague = (await sleeper.league(id, archived ? TTL.archive : TTL.hour)).data;
+    out.push({ leagueId: l.league_id, season: l.season, name: l.name.trim(), status: l.status, teams: l.total_rosters });
+    id = l.previous_league_id;
+  }
+  return out;
+}
+
+/** Find a renewed successor league: a league for season+1 whose previous_league_id is ours.
+ *  Uses returning owners' user IDs. Only returns a unique verified match. */
+export async function findSuccessor(current: SeasonData): Promise<{ status: 'none' | 'unique' | 'ambiguous'; candidates: SLeague[] }> {
+  const next = String(Number(current.season) + 1);
+  const probe = current.teams.flatMap((t) => t.userIds).slice(0, 3);
+  const found = new Map<string, SLeague>();
+  for (const uid of probe) {
+    try {
+      const leagues = (await sleeper.userLeagues(uid, next)).data ?? [];
+      for (const l of leagues) if (l.previous_league_id === current.leagueId && l.season === next) found.set(l.league_id, l);
+    } catch { /* ignore: diagnostics reports */ }
+  }
+  const c = [...found.values()];
+  return { status: c.length === 0 ? 'none' : c.length === 1 ? 'unique' : 'ambiguous', candidates: c };
+}
+
+const OVERRIDE_KEY = 'gldl.leagueOverride';
+export const getLeagueOverride = () => { try { return localStorage.getItem(OVERRIDE_KEY); } catch { return null; } };
+export const setLeagueOverride = (id: string | null) => { try { if (id) localStorage.setItem(OVERRIDE_KEY, id); else localStorage.removeItem(OVERRIDE_KEY); } catch { /* ignore */ } };
+
+/** The league ID the site should treat as current. */
+export async function resolveCurrentLeague(): Promise<{ id: string; hops: string[]; ambiguity?: SLeague[] }> {
+  const manual = getLeagueOverride();
+  if (manual) return { id: manual, hops: ['manual override'] };
+  let id = ROOT_LEAGUE_ID;
+  const hops: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    const s = await loadSeason(id);
+    const succ = await findSuccessor(s);
+    if (succ.status === 'unique') { hops.push(`${s.season} → ${succ.candidates[0].season}`); id = succ.candidates[0].league_id; continue; }
+    if (succ.status === 'ambiguous') return { id, hops, ambiguity: succ.candidates };
+    break;
+  }
+  return { id, hops };
+}
+
+// ---------- standings ----------
+
+export function regularWeeks(league: SLeague) { return (league.settings.playoff_week_start || 15) - 1; }
+
+export function h2hFromGames(games: Game[]): H2HGame[] {
+  return games.filter((g) => g.type === 'regular' && g.final).map((g) => ({ a: g.a.key, b: g.b.key, aPts: g.a.points, bPts: g.b.points }));
+}
+
+export function standings(teams: Team[], games: Game[], coinFlips: string[] = []) {
+  const h2h = h2hFromGames(games);
+  const opts = { headToHead: rulesForSeason(teams[0]?.season ?? '2027').headToHead };
+  const overall = rankC4(teams, h2h, coinFlips, opts);
+  const divs = [1, 2].map((d) => rankC4(teams.filter((t) => t.division === d), h2h, coinFlips, opts));
+  return { overall, divs };
+}
+
+// ---------- matchups -> games ----------
+
+export function pairWeek(season: SeasonData, _week: number, m: SMatchup[]) {
+  const byId = new Map<number, SMatchup[]>();
+  for (const x of m) if (x.matchup_id != null) byId.set(x.matchup_id, [...(byId.get(x.matchup_id) ?? []), x]);
+  const team = (rid: number) => season.teams.find((t) => t.rosterId === rid)!;
+  const side = (x: SMatchup): Side => { const t = team(x.roster_id); return { rosterId: x.roster_id, key: t.key, people: t.people, teamName: t.teamName, points: x.custom_points ?? x.points ?? 0 }; };
+  return [...byId.entries()].filter(([, v]) => v.length === 2).sort((a, b) => a[0] - b[0]).map(([mid, [x, y]]) => ({ matchupId: mid, a: side(x), b: side(y) }));
+}
+
+const result = (a: number, b: number): Game['winner'] => (a > b ? 'a' : b > a ? 'b' : 'tie');
+
+function roundWeeks(league: SLeague, round: number, maxRound: number): number[] {
+  const start = league.settings.playoff_week_start || 15;
+  const type = league.settings.playoff_round_type ?? 0; // 0 one week each, 1 two-week final, 2 two weeks each
+  if (type === 2) return [start + (round - 1) * 2, start + (round - 1) * 2 + 1];
+  if (type === 1) return round === maxRound ? [start + round - 1, start + round] : [start + round - 1];
+  return [start + round - 1];
+}
+
+/** Every game of a season, regular season and postseason, from Sleeper. */
+export interface SeasonGames { games: Game[]; raw: Record<number, SMatchup[]>; regularWeeks: number }
+
+export async function loadGames(season: SeasonData, currentWeek: number, archived: boolean): Promise<SeasonGames> {
+  const L = season.league;
+  const reg = regularWeeks(L);
+  const lastWeek = archived ? 18 : Math.min(currentWeek, 18);
+  const weeks = Array.from({ length: lastWeek }, (_, i) => i + 1);
+  const ttlFor = (w: number) => (archived ? TTL.archive : w < currentWeek ? 6 * TTL.hour : TTL.live);
+  const raw = await Promise.all(weeks.map((w) => sleeper.matchups(season.leagueId, w, ttlFor(w)).then((r) => r.data).catch(() => [] as SMatchup[])));
+  const rawMap: Record<number, SMatchup[]> = {};
+  weeks.forEach((w) => { rawMap[w] = raw[w - 1] ?? []; });
+  const ptsOf = (w: number, rid: number) => raw[w - 1]?.find((x) => x.roster_id === rid);
+  const isFinal = (w: number) => archived || L.status === 'complete' || w < currentWeek;
+  const games: Game[] = [];
+  for (const w of weeks.filter((w) => w <= reg)) {
+    for (const p of pairWeek(season, w, raw[w - 1] ?? [])) {
+      games.push({ id: `${season.season}-w${w}-${p.matchupId}`, season: season.season, weeks: [w], type: 'regular', a: p.a, b: p.b, winner: isFinal(w) ? result(p.a.points, p.b.points) : null, final: isFinal(w) });
+    }
+  }
+  const teamSide = (rid: number, ws: number[]): Side => {
+    const t = season.teams.find((x) => x.rosterId === rid)!;
+    const points = ws.reduce((s, w) => { const m = ptsOf(w, rid); return s + (m ? m.custom_points ?? m.points ?? 0 : 0); }, 0);
+    return { rosterId: rid, key: t.key, people: t.people, teamName: t.teamName, points: Math.round(points * 100) / 100 };
+  };
+
+  if (Number(season.season) >= DIVISIONAL_FROM) {
+    const wm: Record<number, SMatchup[]> = {};
+    weeks.forEach((w) => { if (w > reg) wm[w] = raw[w - 1] ?? []; });
+    const b = divisionalBracket(season, games, currentWeek, wm);
+    for (const g of b.games) {
+      if (!g.a || !g.b) continue;
+      const ws = [g.week];
+      if (ws[0] > lastWeek) continue;
+      const a = teamSide(rosterOf(g.a.key), ws), bb = teamSide(rosterOf(g.b.key), ws);
+      const fin = g.status === 'final';
+      games.push({ id: `${season.season}-${g.id}`, season: season.season, weeks: ws, type: g.bracket === 'champ' ? 'playoff' : 'consolation', label: g.label, a, b: bb,
+        winner: fin && g.winner ? (g.winner.key === g.a.key ? 'a' : 'b') : null, final: fin, note: g.tieRule });
+    }
+    return { games, raw: rawMap, regularWeeks: reg };
+  }
+
+  const [wb, lb] = await Promise.all([
+    sleeper.winners(season.leagueId, archived ? TTL.archive : TTL.medium).then((r) => r.data).catch(() => [] as SBracket[]),
+    sleeper.losers(season.leagueId, archived ? TTL.archive : TTL.medium).then((r) => r.data).catch(() => [] as SBracket[]),
+  ]);
+  const add = (br: SBracket[], kind: 'playoff' | 'consolation') => {
+    const maxR = Math.max(0, ...br.map((x) => x.r));
+    for (const x of br) {
+      if (x.t1 == null || x.t2 == null) continue;
+      const ws = roundWeeks(L, x.r, maxR).filter((w) => w <= lastWeek);
+      if (!ws.length) continue;
+      const a = teamSide(x.t1, ws), b = teamSide(x.t2, ws);
+      const label = kind === 'playoff'
+        ? x.p === 1 ? 'Championship' : x.p === 3 ? 'Third place' : x.p === 5 ? 'Fifth place' : x.r === maxR ? 'Final round' : x.r === maxR - 1 ? 'Semifinal' : 'Quarterfinal'
+        : x.p === 1 ? 'Toilet Bowl' : 'Consolation';
+      const fin = ws.every(isFinal);
+      games.push({ id: `${season.season}-${kind[0]}${x.m}`, season: season.season, weeks: ws, type: kind, label, a, b, winner: fin ? result(a.points, b.points) : null, final: fin });
+    }
+  };
+  add(wb, 'playoff');
+  add(lb, 'consolation');
+  return { games, raw: rawMap, regularWeeks: reg };
+}
+
+const rosterOf = (key: string) => Number(key.split(':')[1]);
+
+/** Divisional postseason (F1–F3) using C4 seeds and live Sleeper matchups. */
+export function divisionalBracket(season: SeasonData, regularGames: Game[], currentWeek: number, weekMatchups?: Record<number, SMatchup[]>) {
+  const st = standings(season.teams, regularGames);
+  const overallRank = new Map(st.overall.map((r) => [r.team.key, r.rank]));
+  const seeds: Seeded[] = st.divs.flatMap((d, di) => d.map((r) => ({ key: r.team.key, div: (di + 1) as 1 | 2, seed: r.rank, overallRank: overallRank.get(r.team.key)! })));
+  const start = season.league.settings.playoff_week_start || 15;
+  const complete = season.league.status === 'complete';
+  return buildBracket({
+    seeds, startWeek: start, currentWeek: complete ? 99 : currentWeek, seasonComplete: complete,
+    score: (week, a, b) => {
+      const m = weekMatchups?.[week];
+      if (!m) return undefined;
+      const ma = m.find((x) => x.roster_id === rosterOf(a)), mb = m.find((x) => x.roster_id === rosterOf(b));
+      if (!ma || !mb) return undefined;
+      return { a: ma.custom_points ?? ma.points ?? 0, b: mb.custom_points ?? mb.points ?? 0, matchupVerified: ma.matchup_id != null && ma.matchup_id === mb.matchup_id };
+    },
+  });
+}

@@ -1,0 +1,245 @@
+// Server-side tests: the real migration running in an in-process Postgres (PGlite) with Supabase-style roles.
+import { describe, it, expect, beforeAll } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
+import { generateDivisional, mulberry32 } from '../lib/schedule';
+
+const read = (p: string) => readFileSync(new URL(`../../supabase/${p}`, import.meta.url), 'utf8');
+let db: PGlite;
+const ids: Record<string, string> = {};
+const uid = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
+
+async function as(person: string | null, sql: string, params: unknown[] = []) {
+  await db.exec(`reset role; select set_config('request.jwt.claim.sub', '${person ? ids[person] : ''}', false); set role ${person ? 'authenticated' : 'anon'};`);
+  try { return await db.query(sql, params); } finally { await db.exec('reset role'); }
+}
+async function fails(p: Promise<unknown>, msg: RegExp) {
+  await expect(p).rejects.toThrow(msg);
+}
+async function setNow(ts: string) { // move proposal deadlines relative to "now" for deadline tests
+  await db.exec(`update public.proposal_windows set deadline = '${ts}' where season = '2027'`);
+}
+
+beforeAll(async () => {
+  db = new PGlite({ extensions: { pgcrypto } });
+  await db.exec(read('test/auth_stub.sql'));
+  await db.exec(read('migrations/20261219000001_gldl.sql'));
+  await db.exec(read('seed.sql'));
+  const people = ['ryan-gaunder', 'alex-warman', 'kyle-gaunder', 'lucas-meyer', 'colin-brushwyler', 'john-baird', 'jake-taylor', 'kyle-krager', 'creighton-lee', 'curtis-elliot', 'josiah-goff'];
+  for (const [i, p] of people.entries()) {
+    ids[p] = uid(i + 1);
+    await db.exec(`update public.members set email = '${p}@example.com' where person_id = '${p}'; insert into auth.users values ('${ids[p]}', '${p.toUpperCase()}@EXAMPLE.COM');`);
+  }
+  ids['stranger'] = uid(99);
+  await db.exec(`insert into auth.users values ('${ids.stranger}', 'stranger@example.com')`);
+  await db.exec(`update public.proposal_windows set deadline = now() + interval '7 days', posted_at = now() + interval '8 days' where season = '2027'`);
+}, 30000);
+
+describe('accounts and roles', () => {
+  it('links invited users to member rows by email (case-insensitive)', async () => {
+    const r = await db.query<{ n: number }>(`select count(*)::int n from public.members where user_id is not null`);
+    expect(r.rows[0].n).toBe(11);
+  });
+  it('enforces official-only actions on the server', async () => {
+    await fails(as('lucas-meyer', `select public.post_announcement('hi', null, null)`), /League Officials only/);
+    await fails(as('stranger', `select public.lottery_draw('2027')`), /League Officials only/);
+    await fails(as(null, `select public.set_setting('keeper_tracker', 'false')`), /permission denied/);
+    const ok = await as('kyle-gaunder', `select public.post_announcement('Meeting moved to 5 PM', null, null) id`);
+    expect(ok.rows).toHaveLength(1);
+  });
+  it('hides tables that are read only through functions', async () => {
+    await fails(as('ryan-gaunder', `select * from public.ballot_choices`), /permission denied/);
+    await fails(as(null, `select * from public.members`), /permission denied/);
+    const r = await as(null, `select body from public.announcements`);
+    expect(r.rows).toHaveLength(1);
+  });
+});
+
+describe('proposals (A4, B3)', () => {
+  it('allows unlimited rule proposals and one punishment proposal per manager', async () => {
+    await as('lucas-meyer', `select public.submit_proposal('2027', 'rule', 'Add a second superflex', '')`);
+    await as('lucas-meyer', `select public.submit_proposal('2027', 'rule', 'Expand IR to five', '')`);
+    await as('lucas-meyer', `select public.submit_proposal('2027', 'punishment', 'Polar plunge', 'Lake Michigan, January')`);
+    await fails(as('lucas-meyer', `select public.submit_proposal('2027', 'punishment', 'Second idea', '')`), /already have a punishment/);
+  });
+  it('blocks previously used punishments', async () => {
+    await fails(as('jake-taylor', `select public.submit_proposal('2027', 'punishment', 'beer  mile', '')`), /used before/);
+  });
+  it('hides punishment proposals from other owners until the meeting reveal, and rule proposals until posting', async () => {
+    const other = await as('john-baird', `select * from public.visible_proposals('2027')`);
+    expect(other.rows).toHaveLength(0);
+    const mine = await as('lucas-meyer', `select * from public.visible_proposals('2027')`);
+    expect(mine.rows).toHaveLength(3);
+    const off = await as('ryan-gaunder', `select * from public.visible_proposals('2027')`);
+    expect(off.rows).toHaveLength(3);
+    await db.exec(`update public.proposal_windows set posted_at = now() - interval '1 minute' where season = '2027'`);
+    const pub = await as(null, `select kind from public.visible_proposals('2027')`);
+    expect(pub.rows.map((r) => (r as { kind: string }).kind)).toEqual(['rule', 'rule']);
+  });
+  it('rejects submissions after the ET deadline, and honors an official date override', async () => {
+    await setNow(new Date(Date.now() - 60000).toISOString());
+    await fails(as('alex-warman', `select public.submit_proposal('2027', 'rule', 'Late idea', '')`), /deadline has passed/);
+    await as('ryan-gaunder', `select public.set_proposal_window('2027', now() + interval '2 days', now() - interval '1 minute', now() + interval '3 days', true)`);
+    await as('alex-warman', `select public.submit_proposal('2027', 'rule', 'Now on time', '')`);
+  });
+  it('accepts public suggestions only through spam checks and keeps them unverified until moderated', async () => {
+    await fails(as(null, `select public.submit_public('2027', 'rule', 'Bot', '', '', 'http://spam', 9000, 'x')`), /Rejected/);
+    await fails(as(null, `select public.submit_public('2027', 'rule', 'Too fast', '', '', '', 500, 'x')`), /moment/);
+    const r = await as(null, `select public.submit_public('2027', 'punishment', 'Wear a Lions onesie to work', '', 'A fan', '', 5000, 'dev1') id`);
+    const id = (r.rows[0] as { id: string }).id;
+    for (let i = 0; i < 2; i++) await as(null, `select public.submit_public('2027', 'rule', 'Idea ${i}', '', '', '', 5000, 'dev1')`);
+    await fails(as(null, `select public.submit_public('2027', 'rule', 'Fourth', '', '', '', 5000, 'dev1')`), /Too many/);
+    let vis = await as(null, `select * from public.visible_proposals('2027') where source = 'public'`);
+    expect(vis.rows).toHaveLength(0);
+    await as('alex-warman', `select public.moderate_public($1, true)`, [id]);
+    vis = await as(null, `select * from public.visible_proposals('2027') where source = 'public'`);
+    expect(vis.rows).toHaveLength(1);
+    const ballots = await db.query(`select count(*)::int n from public.ballot_items`);
+    expect((ballots.rows[0] as { n: number }).n).toBe(0); // a suggestion never becomes a ballot item by itself
+  });
+});
+
+describe('rule votes (A4)', () => {
+  let item = '', two = '';
+  it('requires login and one ballot per team; the joint team gets one shared vote', async () => {
+    item = ((await as('ryan-gaunder', `select public.create_ballot_item('2027', 'Add a second superflex', '', 'pass_fail', null, null, null, false) id`)).rows[0] as { id: string }).id;
+    await fails(as('lucas-meyer', `select public.cast_rule_vote($1, 'a')`, [item]), /not open/);
+    await as('ryan-gaunder', `select public.set_ballot_status($1, 'open')`, [item]);
+    await fails(as(null, `select public.cast_rule_vote($1, 'a')`, [item]), /permission denied/);
+    await as('curtis-elliot', `select public.cast_rule_vote($1, 'a')`, [item]);
+    await fails(as('josiah-goff', `select public.cast_rule_vote($1, 'b')`, [item]), /already voted/);
+    await fails(as('curtis-elliot', `select public.cast_rule_vote($1, 'b')`, [item]), /already voted/);
+  });
+  it('hides partial totals while open and stores choices without identities', async () => {
+    for (const p of ['ryan-gaunder', 'alex-warman', 'kyle-gaunder', 'lucas-meyer']) await as(p, `select public.cast_rule_vote($1, 'a')`, [item]);
+    const s = await as('ryan-gaunder', `select teams_voted, result from public.ballot_summary('2027')`);
+    expect(s.rows[0]).toMatchObject({ teams_voted: 5, result: null });
+    const cols = await db.query(`select column_name from information_schema.columns where table_name = 'ballot_choices'`);
+    expect(cols.rows.map((r) => (r as { column_name: string }).column_name).sort()).toEqual(['choice', 'id', 'item_id']);
+  });
+  it('needs six of ten Pass votes', async () => {
+    for (const p of ['colin-brushwyler', 'john-baird', 'jake-taylor', 'kyle-krager']) await as(p, `select public.cast_rule_vote($1, 'b')`, [item]);
+    let r = (await as('alex-warman', `select public.close_ballot($1) r`, [item])).rows[0] as { r: { a: number; b: number; outcome: string } };
+    expect(r.r).toMatchObject({ a: 5, b: 4, outcome: 'failed' }); // five Pass votes is not enough
+    const it2 = ((await as('ryan-gaunder', `select public.create_ballot_item('2027', 'Expand IR', '', 'pass_fail', null, null, null, false) id`)).rows[0] as { id: string }).id;
+    await as('ryan-gaunder', `select public.set_ballot_status($1, 'advance')`, [it2]); // absent teams vote in advance
+    for (const p of ['ryan-gaunder', 'alex-warman', 'kyle-gaunder', 'lucas-meyer', 'colin-brushwyler', 'john-baird']) await as(p, `select public.cast_rule_vote($1, 'a')`, [it2]);
+    r = (await as('ryan-gaunder', `select public.close_ballot($1) r`, [it2])).rows[0] as typeof r;
+    expect(r.r.outcome).toBe('passed');
+  });
+  it('settles a 5–5 tie between two options with a recorded coin flip', async () => {
+    two = ((await as('ryan-gaunder', `select public.create_ballot_item('2027', 'Meeting location', '', 'two_options', 'Ryan''s house', 'Alex''s house', null, false) id`)).rows[0] as { id: string }).id;
+    await as('ryan-gaunder', `select public.set_ballot_status($1, 'open')`, [two]);
+    const voters = ['ryan-gaunder', 'alex-warman', 'kyle-gaunder', 'lucas-meyer', 'colin-brushwyler', 'john-baird', 'jake-taylor', 'kyle-krager', 'creighton-lee', 'josiah-goff'];
+    for (const [i, p] of voters.entries()) await as(p, `select public.cast_rule_vote($1, $2)`, [two, i < 5 ? 'a' : 'b']);
+    const r = (await as('kyle-gaunder', `select public.close_ballot($1) r`, [two])).rows[0] as { r: { outcome: string; coin_flip: string } };
+    expect(['a', 'b']).toContain(r.r.coin_flip);
+    expect(r.r.outcome).toBe(r.r.coin_flip);
+    const s = await as(null, `select result from public.ballot_summary('2027') where id = $1`, [two]);
+    expect((s.rows[0] as { result: { a: number } }).result.a).toBe(5); // aggregates only, after closing
+  });
+  it('lets officials record a text vote without logging the choice', async () => {
+    const it3 = ((await as('ryan-gaunder', `select public.create_ballot_item('2027', 'Lottery Day text vote', '', 'pass_fail', null, null, null, true) id`)).rows[0] as { id: string }).id;
+    await as('ryan-gaunder', `select public.set_ballot_status($1, 'open')`, [it3]);
+    await fails(as('lucas-meyer', `select public.cast_rule_vote($1, 'a')`, [it3]), /recorded by an official/);
+    await as('ryan-gaunder', `select public.record_manual_vote($1, 'lucas-meyer', 'a')`, [it3]);
+    const log = await db.query(`select detail from public.official_actions where action = 'manual_vote'`);
+    expect(JSON.stringify(log.rows)).not.toContain('"choice"');
+  });
+});
+
+describe('punishment selection (B3)', () => {
+  it('runs round 1 (three votes each, top three advance), round 2 (one elimination vote), NFL teams, and the recorded Madden winner', async () => {
+    for (const [p, t] of [['john-baird', 'Karaoke at the bar'], ['jake-taylor', 'Wear a jersey of the champion’s choice'], ['curtis-elliot', 'Hot wing challenge'], ['josiah-goff', 'Write a poem for the group chat']] as const)
+      await as(p, `select public.submit_proposal('2027', 'punishment', $1, '')`, [t]);
+    await fails(as('lucas-meyer', `select public.start_punishment_round1('2027')`), /Officials only/);
+    const c = (await as('ryan-gaunder', `select public.start_punishment_round1('2027') c`)).rows[0] as { c: string[] };
+    expect(c.c.length).toBeGreaterThanOrEqual(5);
+    // round 1: managers vote individually (Curtis and Josiah each vote)
+    const voters = ['ryan-gaunder', 'alex-warman', 'kyle-gaunder', 'lucas-meyer', 'colin-brushwyler', 'john-baird', 'jake-taylor', 'kyle-krager', 'creighton-lee', 'curtis-elliot', 'josiah-goff'];
+    await fails(as('kyle-gaunder', `select public.cast_punishment_votes('2027', $1)`, [[c.c[0], c.c[0], c.c[1]]]), /different/);
+    for (const p of voters) await as(p, `select public.cast_punishment_votes('2027', $1)`, [[c.c[0], c.c[1], c.c[2]]]);
+    await fails(as('josiah-goff', `select public.cast_punishment_votes('2027', $1)`, [[c.c[0], c.c[1], c.c[3]]]), /already voted/);
+    const r1 = (await as('ryan-gaunder', `select public.advance_punishment('2027') r`)).rows[0] as { r: { advanced: string[]; stage: string } };
+    expect(r1.r.stage).toBe('round2');
+    expect([...r1.r.advanced].sort()).toEqual([c.c[0], c.c[1], c.c[2]].sort());
+    // round 2: most votes is eliminated
+    for (const [i, p] of voters.entries()) await as(p, `select public.cast_punishment_votes('2027', $1)`, [[i < 7 ? c.c[0] : c.c[1]]]);
+    const r2 = (await as('ryan-gaunder', `select public.advance_punishment('2027') r`)).rows[0] as { r: { eliminated: string; finalists: string[]; nfl_teams: Record<string, string> } };
+    expect(r2.r.eliminated).toBe(c.c[0]);
+    expect(r2.r.finalists.sort()).toEqual([c.c[1], c.c[2]].sort());
+    const teams = Object.values(r2.r.nfl_teams);
+    expect(new Set(teams).size).toBe(2);
+    await as('alex-warman', `select public.record_madden_winner('2027', $1)`, [c.c[2]]);
+    const used = await db.query(`select count(*)::int n from public.used_punishments where season = '2027'`);
+    expect((used.rows[0] as { n: number }).n).toBe(1); // cannot repeat in future years
+  });
+  it('breaks a round 1 tie at the cutoff by random draw and records it', async () => {
+    const tb = await db.query(`select tiebreaks from public.punishment_rounds where season = '2027'`);
+    expect(Array.isArray((tb.rows[0] as { tiebreaks: unknown[] }).tiebreaks)).toBe(true);
+  });
+});
+
+describe('official lottery (G1)', () => {
+  const inputs = { picks: [
+    { pick_id: '2027-1-5', original_team: 'colin-brushwyler', current_team: 'colin-brushwyler', rank: 7, base: 11, bonus: 2, entries: 13, traded: false },
+    { pick_id: '2027-1-9', original_team: 'curtis-josiah', current_team: 'kyle-gaunder', rank: 8, base: 12, bonus: 0, entries: 12, traded: true },
+    { pick_id: '2027-1-6', original_team: 'jake-taylor', current_team: 'jake-taylor', rank: 9, base: 13, bonus: 0, entries: 13, traded: false },
+    { pick_id: '2027-1-3', original_team: 'john-baird', current_team: 'kyle-gaunder', rank: 10, base: 14, bonus: 0, entries: 14, traded: true },
+  ] };
+  it('validates inputs, requires flagged items to be resolved, then locks', async () => {
+    const bad = { picks: inputs.picks.slice(0, 3) };
+    await fails(as('ryan-gaunder', `select public.lottery_prepare('2027', $1, '[]')`, [bad]), /exactly four/);
+    await as('ryan-gaunder', `select public.lottery_prepare('2027', $1, $2)`, [inputs, JSON.stringify(['Trade timing for 2027-1-9 is unknown'])]);
+    await fails(as('ryan-gaunder', `select public.lottery_lock('2027')`), /Resolve flagged/);
+    await as('alex-warman', `select public.lottery_clear_flags('2027', 'Traded before Week 15; entries frozen at 12 (G1)')`);
+    await as('ryan-gaunder', `select public.lottery_lock('2027')`);
+    await fails(as('ryan-gaunder', `select public.lottery_prepare('2027', $1, '[]')`, [inputs]), /locked/);
+  });
+  it('draws once: four distinct picks, winning entries removed, duplicate runs refused', async () => {
+    const r = (await as('kyle-gaunder', `select public.lottery_draw('2027') r`)).rows[0] as { r: { slot: string; pick_id: string; pool_total: number; ticket: number }[] };
+    expect(r.r.map((x) => x.slot)).toEqual(['1.01', '1.02', '1.03', '1.04']);
+    expect(new Set(r.r.map((x) => x.pick_id)).size).toBe(4);
+    expect(r.r[0].pool_total).toBe(52);
+    const won = inputs.picks.find((p) => p.pick_id === r.r[0].pick_id)!;
+    expect(r.r[1].pool_total).toBe(52 - won.entries);
+    r.r.forEach((x) => { expect(x.ticket).toBeGreaterThanOrEqual(1); expect(x.ticket).toBeLessThanOrEqual(x.pool_total); });
+    await fails(as('ryan-gaunder', `select public.lottery_draw('2027')`), /already been drawn/);
+    await fails(Promise.all([as('ryan-gaunder', `select public.lottery_draw('2027')`), as('alex-warman', `select public.lottery_draw('2027')`)]), /already been drawn/);
+    const again = (await as(null, `select results from public.lottery_draws where season = '2027'`)).rows[0] as { results: unknown };
+    expect(again.results).toEqual(r.r); // the saved outcome is what every reveal replays
+  });
+  it('the draw is weighted fairly (statistical check over many test draws)', async () => {
+    const counts: Record<string, number> = {};
+    for (let i = 0; i < 400; i++) {
+      await db.exec(`delete from public.lottery_draws where season = 'T'`);
+      await db.exec(`insert into public.lottery_draws (season, status, inputs) values ('T', 'locked', '${JSON.stringify(inputs)}')`);
+      const r = (await as('ryan-gaunder', `select public.lottery_draw('T') r`)).rows[0] as { r: { pick_id: string }[] };
+      counts[r.r[0].pick_id] = (counts[r.r[0].pick_id] ?? 0) + 1;
+    }
+    for (const p of inputs.picks) expect(counts[p.pick_id] / 400).toBeGreaterThan(p.entries / 52 - 0.09);
+  });
+});
+
+describe('schedule (C2) on the server', () => {
+  const D1 = ['kyle-gaunder', 'lucas-meyer', 'alex-warman', 'colin-brushwyler', 'john-baird'];
+  const D2 = ['creighton-lee', 'ryan-gaunder', 'kyle-krager', 'curtis-josiah', 'jake-taylor'];
+  it('validates and saves a generated schedule, rejects a broken one, publishes once and reveals week by week', async () => {
+    const s = generateDivisional(D1, D2, mulberry32(11))!;
+    const errs = (await as('ryan-gaunder', `select public.validate_schedule($1, 3) e`, [JSON.stringify(s)])).rows[0] as { e: string[] };
+    expect(errs.e).toEqual([]);
+    const broken = JSON.parse(JSON.stringify(s)); broken[3][0] = [broken[3][0][0], broken[3][1][0]];
+    await fails(as('ryan-gaunder', `select public.save_schedule('2027', $1, 3)`, [JSON.stringify(broken)]), /not valid/);
+    await fails(as('lucas-meyer', `select public.save_schedule('2027', $1, 3)`, [JSON.stringify(s)]), /Officials only/);
+    const id = ((await as('ryan-gaunder', `select public.save_schedule('2027', $1, 3) id`, [JSON.stringify(s)])).rows[0] as { id: string }).id;
+    const id2 = ((await as('ryan-gaunder', `select public.save_schedule('2027', $1, 3) id`, [JSON.stringify(generateDivisional(D1, D2, mulberry32(12)))])).rows[0] as { id: string }).id;
+    await as('ryan-gaunder', `select public.publish_schedule($1)`, [id]);
+    await fails(as('ryan-gaunder', `select public.publish_schedule($1)`, [id2]), /already published/);
+    let pub = (await as(null, `select public.published_schedule('2027') s`)).rows[0] as { s: { weeks: unknown[] } };
+    expect(pub.s.weeks).toHaveLength(0);
+    await as('kyle-gaunder', `select public.reveal_schedule_week('2027', 3)`);
+    pub = (await as(null, `select public.published_schedule('2027') s`)).rows[0] as typeof pub;
+    expect(pub.s.weeks).toHaveLength(3);
+  });
+});

@@ -1,0 +1,226 @@
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { api, backendReady, clientId, sb, type Ballot } from '../lib/backend';
+import { useAuth, OFFICE } from '../lib/auth';
+import { useAsync } from '../lib/hooks';
+import { useLeague } from '../lib/context';
+import { fmtDate, fmtTime } from '../lib/time';
+import { realError } from '../components/ui';
+
+export function useUpcomingSeason() {
+  const { current } = useLeague();
+  const l = current.data?.league;
+  if (!l) return '2027';
+  return l.status === 'pre_draft' || l.status === 'drafting' ? l.season : String(Number(l.season) + 1);
+}
+
+export function NotConnected({ what }: { what: string }) {
+  return (
+    <div className="notice info">
+      <b>{what} needs the league database, which isn’t connected on this copy of the site.</b> Once the Commissioner’s free Supabase project is set up (see the README), this page works for everyone with the link. Nothing here is simulated.
+    </div>
+  );
+}
+const Err = ({ e }: { e?: string | Error }) => (e ? <div className="notice" role="alert">{typeof e === 'string' ? e : e.message}</div> : null);
+function Busy({ onClick, children, cls = 'chip', disabled }: { onClick: () => Promise<unknown>; children: ReactNode; cls?: string; disabled?: boolean }) {
+  const [busy, setBusy] = useState(false);
+  return <button className={cls} disabled={busy || disabled} onClick={async () => { setBusy(true); try { await onClick(); } finally { setBusy(false); } }}>{busy ? '…' : children}</button>;
+}
+
+// ---------- sign in ----------
+export function SignIn() {
+  const { session, member, signOut, ready, error } = useAuth();
+  const [email, setEmail] = useState('');
+  const [msg, setMsg] = useState<string>();
+  const [err, setErr] = useState<string>();
+  if (!backendReady) return <><div className="pagehead"><div><div className="eyebrow">Owners</div><h1>Owner sign-in</h1></div></div><NotConnected what="Signing in" /></>;
+  const send = async (e: FormEvent) => {
+    e.preventDefault(); setErr(undefined);
+    const { error } = await sb!.auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+    if (error) setErr(error.message.includes('not allowed') || error.message.includes('Signups') ? 'That email isn’t on the owner list. Ask a League Official for an invite.' : error.message);
+    else setMsg('Check your email for a sign-in link.');
+  };
+  return (
+    <>
+      <div className="pagehead"><div><div className="eyebrow">Owners</div><h1>Owner sign-in</h1></div></div>
+      {!ready ? <div className="empty">…</div> : session ? (
+        <div className="card pad">
+          {member ? <><h3>{member.display_name}</h3><div className="muted">{member.official_rank ? OFFICE[member.official_rank] : 'Owner'} · {member.email}</div></> : <div className="notice">Signed in as {session.user.email}, but this email isn’t linked to an owner. Ask a League Official.</div>}
+          <Err e={error} />
+          <div className="chips" style={{ marginTop: 12 }}>
+            <Link className="chip" to="/proposals">Proposals</Link><Link className="chip" to="/vote">Vote</Link><Link className="chip" to="/meeting">Meeting</Link>
+            {member?.official_rank && <Link className="chip on" to="/official">Official panel</Link>}
+            <button className="chip" onClick={signOut}>Sign out</button>
+          </div>
+        </div>
+      ) : (
+        <form className="card pad" onSubmit={send}>
+          <p style={{ marginTop: 0 }}>Invite only, for the eleven league owners. You get a one-time link by email; there is no password.</p>
+          <label htmlFor="em" className="sr-only">Email</label>
+          <input id="em" type="text" inputMode="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} style={{ width: '100%' }} />
+          <div style={{ marginTop: 10 }}><button className="chip on" type="submit" disabled={!email.includes('@')}>Email me a link</button></div>
+          {msg && <div className="notice info" style={{ marginTop: 10 }}>{msg}</div>}
+          <Err e={err} />
+        </form>
+      )}
+    </>
+  );
+}
+
+// ---------- proposals ----------
+export function Proposals() {
+  const season = useUpcomingSeason();
+  const { member } = useAuth();
+  const list = useAsync(() => (backendReady ? api.proposals(season) : Promise.resolve([])), [season, member?.id]);
+  const win = useAsync(() => (backendReady ? api.windows() : Promise.resolve([])), []);
+  const w = win.data?.find((x) => x.season === season);
+  const closed = w ? new Date() > new Date(w.deadline) : false;
+  const rules = (list.data ?? []).filter((p) => p.kind === 'rule' && p.source === 'official');
+  const pub = (list.data ?? []).filter((p) => p.source === 'public');
+  const mine = (list.data ?? []).filter((p) => p.mine);
+  return (
+    <>
+      <div className="pagehead"><div><div className="eyebrow">A4 · {season} meeting</div><h1>Proposals</h1></div></div>
+      {!backendReady && <NotConnected what="Proposals" />}
+      {w && <div className="status" style={{ marginBottom: 10 }}>Deadline {fmtDate(new Date(w.deadline), { weekday: 'short', month: 'short', day: 'numeric' })} at {fmtTime(new Date(w.deadline))} ET{w.tentative ? ' (tentative)' : ''} · posted {fmtDate(new Date(w.posted_at), { month: 'short', day: 'numeric' })} · {closed ? 'closed' : 'open'}</div>}
+      <div className="grid g2">
+        <div>
+          <section>
+            <div className="sechead"><h2>Rule proposals</h2><span className="eyebrow">From managers</span></div>
+            {rules.length ? rules.map((p) => <div key={p.id} className="card pad" style={{ marginBottom: 8 }}><div className="what">{p.title}</div>{p.body && <p style={{ margin: '6px 0', fontSize: 14 }}>{p.body}</p>}<div className="muted" style={{ fontSize: 12.5 }}>{p.author}{p.mine ? ' · yours' : ''}</div></div>) : <div className="card empty">{backendReady ? `Rule proposals appear here once posted${w ? ` on ${fmtDate(new Date(w.posted_at), { month: 'short', day: 'numeric' })}` : ''}.` : 'None to show.'}</div>}
+          </section>
+          <section>
+            <div className="sechead"><h2>Public suggestions</h2><span className="tag tent">unverified</span></div>
+            <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>Anyone can suggest a rule change or punishment idea. Suggestions are moderated before they appear and never become ballot items on their own; only managers submit official proposals.</p>
+            {pub.map((p) => <div key={p.id} className="card pad" style={{ marginBottom: 8 }}><div className="what">{p.title} <span className="tag">{p.kind}</span><span className="tag tent">unverified</span></div>{p.body && <p style={{ margin: '6px 0', fontSize: 14 }}>{p.body}</p>}<div className="muted" style={{ fontSize: 12.5 }}>{p.author}</div></div>)}
+          </section>
+        </div>
+        <aside className="grid" style={{ alignContent: 'start' }}>
+          {member && <ManagerForm season={season} closed={closed} onDone={() => list.refresh()} hasPunishment={mine.some((p) => p.kind === 'punishment')} />}
+          {member && mine.length > 0 && (
+            <section className="card pad"><h3>Your submissions</h3>{mine.map((p) => <div key={p.id} className="ev"><div><div className="what">{p.title}</div><div className="muted" style={{ fontSize: 12.5 }}>{p.kind === 'punishment' ? 'Punishment · hidden from other owners until the meeting reveal' : 'Rule'}</div></div>{!closed && <Busy onClick={() => api.withdrawProposal(p.id).then(() => list.refresh())}>Withdraw</Busy>}</div>)}</section>
+          )}
+          {backendReady && <PublicForm season={season} />}
+          {!member && backendReady && <div className="card pad" style={{ fontSize: 14 }}>Managers: <Link to="/signin">sign in</Link> to send official proposals (any number of rule proposals, one punishment).</div>}
+        </aside>
+      </div>
+      <Err e={realError(list)} />
+    </>
+  );
+}
+
+function ManagerForm({ season, closed, onDone, hasPunishment }: { season: string; closed: boolean; onDone: () => void; hasPunishment: boolean }) {
+  const [kind, setKind] = useState<'rule' | 'punishment'>('rule');
+  const [title, setTitle] = useState(''); const [body, setBody] = useState('');
+  const [err, setErr] = useState<string>(); const [ok, setOk] = useState<string>();
+  const submit = async (e: FormEvent) => {
+    e.preventDefault(); setErr(undefined); setOk(undefined);
+    try { await api.submitProposal(season, kind, title, body); setTitle(''); setBody(''); setOk(kind === 'punishment' ? 'Punishment proposal sent. Only officials and you can see it until the meeting reveal.' : 'Rule proposal sent.'); onDone(); }
+    catch (x) { setErr((x as Error).message); }
+  };
+  return (
+    <form className="card pad" onSubmit={submit}>
+      <h3>Official manager submission</h3>
+      {closed ? <div className="muted" style={{ fontSize: 14 }}>The deadline has passed. Late submissions are excluded (A4).</div> : (
+        <>
+          <div className="chips" role="radiogroup" aria-label="Kind" style={{ margin: '8px 0' }}>
+            <button type="button" role="radio" aria-checked={kind === 'rule'} className={`chip ${kind === 'rule' ? 'on' : ''}`} onClick={() => setKind('rule')}>Rule</button>
+            <button type="button" role="radio" aria-checked={kind === 'punishment'} className={`chip ${kind === 'punishment' ? 'on' : ''}`} onClick={() => setKind('punishment')} disabled={hasPunishment}>Punishment{hasPunishment ? ' (sent)' : ''}</button>
+          </div>
+          <input id="pt" type="text" aria-label="Title" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} style={{ width: '100%' }} maxLength={140} />
+          <textarea id="pb" aria-label="Details" placeholder="Details (optional)" value={body} onChange={(e) => setBody(e.target.value)} rows={4} style={{ width: '100%', marginTop: 8, font: 'inherit', padding: 8, borderRadius: 6, border: '1px solid var(--line)' }} maxLength={4000} />
+          <button className="chip on" type="submit" disabled={title.trim().length < 3} style={{ marginTop: 8 }}>Send to the Commissioner</button>
+          {kind === 'punishment' && <p className="muted" style={{ fontSize: 12.5 }}>One per manager. Previously used punishments can’t repeat (B3).</p>}
+        </>
+      )}
+      {ok && <div className="notice info" style={{ marginTop: 8 }}>{ok}</div>}
+      <Err e={err} />
+    </form>
+  );
+}
+
+function PublicForm({ season }: { season: string }) {
+  const started = useMemo(() => Date.now(), []);
+  const [kind, setKind] = useState('rule'); const [title, setTitle] = useState(''); const [body, setBody] = useState(''); const [name, setName] = useState(''); const [hp, setHp] = useState('');
+  const [err, setErr] = useState<string>(); const [ok, setOk] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault(); setErr(undefined);
+    try { await api.submitPublic(season, kind, title, body, name, hp, Date.now() - started, clientId()); setOk(true); setTitle(''); setBody(''); }
+    catch (x) { setErr((x as Error).message); }
+  };
+  return (
+    <form className="card pad" onSubmit={submit}>
+      <h3>Suggest something</h3>
+      <p className="muted" style={{ fontSize: 13, marginTop: 4 }}>No account needed. Shown as unverified after a League Official approves it.</p>
+      <select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value)}><option value="rule">Rule idea</option><option value="punishment">Punishment idea</option></select>
+      <input type="text" aria-label="Suggestion" placeholder="Your suggestion" value={title} onChange={(e) => setTitle(e.target.value)} style={{ width: '100%', marginTop: 8 }} maxLength={140} />
+      <textarea aria-label="Details" placeholder="Details (optional)" value={body} onChange={(e) => setBody(e.target.value)} rows={3} style={{ width: '100%', marginTop: 8, font: 'inherit', padding: 8, borderRadius: 6, border: '1px solid var(--line)' }} maxLength={2000} />
+      <input type="text" aria-label="Your name (optional)" placeholder="Your name (optional)" value={name} onChange={(e) => setName(e.target.value)} style={{ width: '100%', marginTop: 8 }} maxLength={60} />
+      <div aria-hidden="true" style={{ position: 'absolute', left: -9999 }}><label>Leave empty<input tabIndex={-1} autoComplete="off" value={hp} onChange={(e) => setHp(e.target.value)} /></label></div>
+      <button className="chip on" type="submit" disabled={title.trim().length < 3} style={{ marginTop: 8 }}>Send suggestion</button>
+      {ok && <div className="notice info" style={{ marginTop: 8 }}>Thanks. It will appear once approved.</div>}
+      <Err e={err} />
+    </form>
+  );
+}
+
+// ---------- voting ----------
+export function Vote() {
+  const season = useUpcomingSeason();
+  const { member } = useAuth();
+  const b = useAsync(() => (backendReady ? api.ballots(season) : Promise.resolve([] as Ballot[])), [season, member?.id], { visibleMs: 10000 });
+  const [err, setErr] = useState<string>();
+  const open = (b.data ?? []).filter((x) => x.status === 'open' || x.status === 'advance');
+  const closed = (b.data ?? []).filter((x) => x.status === 'closed');
+  const cast = async (id: string, c: 'a' | 'b') => { setErr(undefined); try { await api.vote(id, c); b.refresh(); } catch (x) { setErr((x as Error).message); } };
+  return (
+    <>
+      <div className="pagehead"><div><div className="eyebrow">A4 · one vote per team</div><h1>Rule votes</h1></div></div>
+      {!backendReady ? <NotConnected what="Voting" /> : !member && <div className="notice info">Voting needs an owner sign-in. <Link to="/signin">Sign in</Link>. Results below are public once a vote closes.</div>}
+      <Err e={err} />
+      {member && (
+        <section>
+          <div className="sechead"><h2>Open now</h2><span className="eyebrow">{member.team_id === 'curtis-josiah' ? 'Shared team: one ballot for Curtis and Josiah' : 'Your team’s ballot'}</span></div>
+          {open.length ? open.map((x) => (
+            <div key={x.id} className="card pad" style={{ marginBottom: 10 }}>
+              <div className="what">{x.title}{x.status === 'advance' && <span className="tag tent">advance voting</span>}</div>
+              {x.description && <p style={{ fontSize: 14, margin: '6px 0' }}>{x.description}</p>}
+              {x.text_vote ? <div className="muted" style={{ fontSize: 13 }}>Text vote: reply in the League Group Chat; an official records it.</div>
+                : x.my_team_voted ? <div className="notice info" style={{ marginTop: 6 }}>Your team has voted. Totals stay hidden until the vote closes.</div>
+                : <div className="chips" style={{ marginTop: 8 }}><Busy cls="chip on" onClick={() => cast(x.id, 'a')}>{x.option_a}</Busy><Busy cls="chip" onClick={() => cast(x.id, 'b')}>{x.option_b}</Busy></div>}
+              <div className="status" style={{ marginTop: 6 }}>{x.teams_voted} of 10 teams have voted</div>
+            </div>
+          )) : <div className="card empty">No votes are open.</div>}
+        </section>
+      )}
+      <section>
+        <div className="sechead"><h2>Results</h2></div>
+        {closed.length ? closed.map((x) => <ResultCard key={x.id} b={x} />) : <div className="card empty">No closed votes yet.</div>}
+      </section>
+      <details className="card pad" style={{ marginTop: 12 }}>
+        <summary style={{ cursor: 'pointer', fontWeight: 700 }}>How ballot privacy works</summary>
+        <ul style={{ fontSize: 14, paddingLeft: 18 }}>
+          <li>Who voted and what they chose are stored in separate tables with no shared team, member or timestamp. Officials can see which teams have voted, never their choices.</li>
+          <li>Totals are hidden until an official closes the vote; then only the aggregate is shown.</li>
+          <li>A rule passes with six of ten Pass votes. A 5–5 tie between two options is settled by a coin flip drawn on the server and recorded with the result.</li>
+          <li>Limits: someone with full database administrator access could, in principle, infer order from storage internals or logs. Text votes and in-person votes recorded by an official are known to that official.</li>
+        </ul>
+      </details>
+    </>
+  );
+}
+
+export function ResultCard({ b }: { b: Ballot }) {
+  const r = b.result!;
+  const verdict = b.kind === 'pass_fail' ? (r.outcome === 'passed' ? 'Passed' : 'Failed') : r.outcome === 'a' ? b.option_a : r.outcome === 'b' ? b.option_b : 'No option reached six votes';
+  return (
+    <div className="card pad" style={{ marginBottom: 8 }}>
+      <div className="what">{b.title}</div>
+      <div style={{ display: 'flex', gap: 14, alignItems: 'baseline', flexWrap: 'wrap', marginTop: 4 }}>
+        <b style={{ fontFamily: 'var(--head)', fontStyle: 'italic', fontSize: 24, color: r.outcome === 'failed' || r.outcome === 'no_decision' ? 'var(--s5)' : 'var(--ok)' }}>{verdict}</b>
+        <span className="mono">{b.option_a} {r.a} · {b.option_b} {r.b}</span>
+        {r.coin_flip && <span className="tag tent">5–5: coin flip</span>}
+      </div>
+    </div>
+  );
+}
