@@ -1,5 +1,5 @@
--- GLDL seed: 10 teams and 11 owner logins. Replace the placeholder emails (Official panel → Members,
--- or edit here before running), then invite each email from Supabase → Authentication → Users → Invite.
+-- GLDL seed: 10 teams and 11 owner spots. Owners claim their spot themselves with the league code
+-- (see supabase/migrations/20261219000002_join_code.sql); the placeholder emails are replaced when they do.
 insert into public.teams (id, name, division) values
   ('kyle-gaunder', 'Kyle Gaunder', 1), ('alex-warman', 'Alex Warman', 1), ('lucas-meyer', 'Lucas Meyer', 1),
   ('colin-brushwyler', 'Colin Brushwyler', 1), ('john-baird', 'John Baird', 1),

@@ -29,41 +29,96 @@ function Busy({ onClick, children, cls = 'chip', disabled }: { onClick: () => Pr
 
 // ---------- sign in ----------
 export function SignIn() {
-  const { session, member, signOut, ready, error } = useAuth();
-  const [email, setEmail] = useState('');
-  const [msg, setMsg] = useState<string>();
-  const [err, setErr] = useState<string>();
+  const { session, member, signOut, ready, memberReady, error } = useAuth();
+  const [mode, setMode] = useState<'in' | 'join'>('in');
   if (!backendReady) return <><div className="pagehead"><div><div className="eyebrow">Owners</div><h1>Owner sign-in</h1></div></div><NotConnected what="Signing in" /></>;
-  const send = async (e: FormEvent) => {
-    e.preventDefault(); setErr(undefined);
-    const { error } = await sb!.auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
-    if (error) setErr(error.message.includes('not allowed') || error.message.includes('Signups') ? 'That email isn’t on the owner list. Ask a League Official for an invite.' : error.message);
-    else setMsg('Check your email for a sign-in link.');
-  };
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow">Owners</div><h1>Owner sign-in</h1></div></div>
-      {!ready ? <div className="empty">…</div> : session ? (
+      <div className="pagehead"><div><div className="eyebrow">Owners</div><h1>{session && !member && memberReady ? 'Finish joining' : mode === 'join' && !session ? 'Create your account' : 'Owner sign-in'}</h1></div></div>
+      {!ready || (session && !memberReady) ? <div className="empty">…</div> : session && member ? (
         <div className="card pad">
-          {member ? <><h3>{member.display_name}</h3><div className="muted">{member.official_rank ? OFFICE[member.official_rank] : 'Owner'} · {member.email}</div></> : <div className="notice">Signed in as {session.user.email}, but this email isn’t linked to an owner. Ask a League Official.</div>}
+          <h3>{member.display_name}</h3><div className="muted">{member.official_rank ? OFFICE[member.official_rank] : 'Owner'} · {member.email}</div>
           <Err e={error} />
           <div className="chips" style={{ marginTop: 12 }}>
-            <Link className="chip" to="/proposals">Proposals</Link><Link className="chip" to="/vote">Vote</Link><Link className="chip" to="/meeting">Meeting</Link>
-            {member?.official_rank && <Link className="chip on" to="/official">Official panel</Link>}
+            <Link className="chip" to="/">Home</Link><Link className="chip" to="/proposals">Proposals</Link><Link className="chip" to="/vote">Vote</Link><Link className="chip" to="/meeting">Meeting</Link>
+            {member.official_rank && <Link className="chip on" to="/official">Official panel</Link>}
             <button className="chip" onClick={signOut}>Sign out</button>
           </div>
         </div>
-      ) : (
-        <form className="card pad" onSubmit={send}>
-          <p style={{ marginTop: 0 }}>Invite only, for the eleven league owners. You get a one-time link by email; there is no password.</p>
-          <label htmlFor="em" className="sr-only">Email</label>
-          <input id="em" type="text" inputMode="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} style={{ width: '100%' }} />
-          <div style={{ marginTop: 10 }}><button className="chip on" type="submit" disabled={!email.includes('@')}>Email me a link</button></div>
-          {msg && <div className="notice info" style={{ marginTop: 10 }}>{msg}</div>}
-          <Err e={err} />
-        </form>
+      ) : session ? <JoinForm signedIn /> : (
+        <>
+          <div className="chips" role="tablist" style={{ marginBottom: 10 }}>
+            <button role="tab" aria-selected={mode === 'in'} className={`chip ${mode === 'in' ? 'on' : ''}`} onClick={() => setMode('in')}>Sign in</button>
+            <button role="tab" aria-selected={mode === 'join'} className={`chip ${mode === 'join' ? 'on' : ''}`} onClick={() => setMode('join')}>First time? Create account</button>
+          </div>
+          {mode === 'in' ? <SignInForm onJoin={() => setMode('join')} /> : <JoinForm />}
+        </>
       )}
     </>
+  );
+}
+
+function SignInForm({ onJoin }: { onJoin: () => void }) {
+  const [email, setEmail] = useState(''), [pw, setPw] = useState('');
+  const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
+  const send = async (e: FormEvent) => {
+    e.preventDefault(); setErr(undefined); setBusy(true);
+    const { error } = await sb!.auth.signInWithPassword({ email: email.trim(), password: pw });
+    setBusy(false);
+    if (error) setErr(/invalid/i.test(error.message) ? 'Email or password doesn’t match. First time here? Create your account instead.' : error.message);
+  };
+  return (
+    <form className="card pad" onSubmit={send}>
+      <label className="fld">Email<input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
+      <label className="fld">Password<input type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} required /></label>
+      <div className="chips" style={{ marginTop: 10 }}><button className="chip on" type="submit" disabled={busy || !email.includes('@') || !pw}>{busy ? 'Signing in…' : 'Sign in'}</button><button type="button" className="linkbtn" onClick={onJoin}>Create an account</button></div>
+      <Err e={err} />
+      <p className="muted" style={{ fontSize: 12.5, marginBottom: 0 }}>Forgot your password? Ask a League Official to reset your account, then create it again with the league code.</p>
+    </form>
+  );
+}
+
+/** Create an account (email + your own password), then enter the league code and pick your name. */
+function JoinForm({ signedIn }: { signedIn?: boolean }) {
+  const { reload, signOut, session } = useAuth();
+  const spots = useAsync(() => api.openSpots(), []);
+  const [email, setEmail] = useState(''), [pw, setPw] = useState(''), [pw2, setPw2] = useState('');
+  const [code, setCode] = useState(''), [person, setPerson] = useState('');
+  const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
+  const ok = (signedIn || (email.includes('@') && pw.length >= 8 && pw === pw2)) && code.trim().length >= 6 && !!person;
+  const send = async (e: FormEvent) => {
+    e.preventDefault(); setErr(undefined); setBusy(true);
+    try {
+      if (!signedIn) {
+        const { data, error } = await sb!.auth.signUp({ email: email.trim(), password: pw });
+        if (error) throw new Error(/registered|exists/i.test(error.message) ? 'That email already has an account. Sign in instead.' : error.message);
+        if (!data.session) throw new Error('Your account was made, but Supabase is asking for email confirmation. A League Official needs to turn off “Confirm email” in Supabase → Authentication.');
+      }
+      const m = await api.claim(code.trim(), person);
+      if (!m || !(m as { id?: string }).id) throw new Error('That league code isn’t right. Check the message from your Commissioner.');
+      reload();
+    } catch (x) { setErr((x as Error).message); spots.refresh(); } finally { setBusy(false); }
+  };
+  return (
+    <form className="card pad" onSubmit={send}>
+      {signedIn ? <p style={{ marginTop: 0 }}>Signed in as <b>{session?.user.email}</b>. Enter the league code and pick your name to finish.</p>
+        : <p style={{ marginTop: 0 }}>For the league’s owners. Use any email and make up your own password. You’ll need the league code from the Commissioner.</p>}
+      {!signedIn && <>
+        <label className="fld">Email<input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
+        <label className="fld">Make a password <span className="muted">(8+ characters)</span><input type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} required minLength={8} /></label>
+        <label className="fld">Type it again<input type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} required />{pw2 && pw !== pw2 && <span className="bad" style={{ fontSize: 12 }}>Passwords don’t match</span>}</label>
+      </>}
+      <label className="fld">League code<input type="text" autoComplete="off" autoCapitalize="none" value={code} onChange={(e) => setCode(e.target.value)} required /></label>
+      <label className="fld">Who are you?
+        <select value={person} onChange={(e) => setPerson(e.target.value)} required>
+          <option value="">Pick your name…</option>
+          {(spots.data ?? []).map((p) => <option key={p.person_id} value={p.person_id}>{p.display_name}</option>)}
+        </select>
+        {spots.data && !spots.data.length && <span className="muted" style={{ fontSize: 12 }}>Every owner already has an account. Ask a League Official if yours was claimed by mistake.</span>}
+      </label>
+      <div className="chips" style={{ marginTop: 10 }}><button className="chip on" type="submit" disabled={busy || !ok}>{busy ? 'Joining…' : signedIn ? 'Finish joining' : 'Create account'}</button>{signedIn && <button type="button" className="chip" onClick={signOut}>Use a different account</button>}</div>
+      <Err e={err} />
+    </form>
   );
 }
 

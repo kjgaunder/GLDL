@@ -1,0 +1,141 @@
+// Shared building blocks: theme toggle, team badges, sortable data tables with column explanations, count-up numbers.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { usePrefersReducedMotion } from '../lib/hooks';
+import { personName } from '../lib/model';
+
+// ---------- theme ----------
+export function useTheme() {
+  const [t, setT] = useState(() => (typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'));
+  const set = (v: 'dark' | 'light') => { document.documentElement.dataset.theme = v; try { localStorage.setItem('gldl.theme', v); } catch { /* ignore */ } setT(v); };
+  return [t, set] as const;
+}
+export function ThemeToggle() {
+  const [t, set] = useTheme();
+  return (
+    <button className="theme-btn" onClick={() => set(t === 'dark' ? 'light' : 'dark')} aria-label={t === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} title={t === 'dark' ? 'Light mode' : 'Dark mode'}>
+      {t === 'dark'
+        ? <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="4.5" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
+        : <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z" /></svg>}
+    </button>
+  );
+}
+
+// ---------- team badges ----------
+const TEAM_ORDER = ['kyle-gaunder', 'ryan-gaunder', 'alex-warman', 'kyle-krager', 'lucas-meyer', 'jake-taylor', 'john-baird', 'colin-brushwyler', 'creighton-lee', 'curtis-elliot', 'josh-bushu', 'jake-bushu', 'jacob-gaunder', 'josiah-goff'];
+const PALETTE = ['#007eae', '#c93624', '#d99a1e', '#1f8a57', '#7a5cc4', '#e0602f', '#2f62c9', '#b8427c', '#5f7f1f', '#14928f', '#8a6d4a', '#5a6b80', '#a04a2a', '#14928f'];
+export function teamColor(people: string[]) {
+  const i = TEAM_ORDER.indexOf(people[0]);
+  if (i >= 0) return PALETTE[i];
+  let h = 0; for (const c of people.join()) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return PALETTE[h % PALETTE.length];
+}
+export function initials(people: string[]) {
+  if (people.length > 1) return people.map((p) => personName(p)[0]).join('');
+  const parts = personName(people[0] ?? '?').split(/\s+/);
+  return ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '')).toUpperCase();
+}
+export function TeamBadge({ people, size }: { people: string[]; size?: 'sm' | 'lg' }) {
+  return <span className={`tb ${size ?? ''}`} style={{ ['--tb' as string]: teamColor(people) }} aria-hidden="true">{initials(people)}</span>;
+}
+
+// ---------- count-up number ----------
+export function Num({ value, decimals = 2, duration = 700 }: { value: number; decimals?: number; duration?: number }) {
+  const reduce = usePrefersReducedMotion();
+  const [v, setV] = useState(reduce ? value : 0);
+  const from = useRef(0);
+  useEffect(() => {
+    if (reduce) { setV(value); return; }
+    const start = performance.now(), a = from.current, b = value;
+    let raf = 0;
+    const step = (t: number) => { const k = Math.min(1, (t - start) / duration); const e = 1 - Math.pow(1 - k, 3); setV(a + (b - a) * e); if (k < 1) raf = requestAnimationFrame(step); else from.current = b; };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [value, duration, reduce]);
+  return <>{v.toFixed(decimals)}</>;
+}
+
+// ---------- skeleton ----------
+export function Skeleton({ rows = 4, h = 44 }: { rows?: number; h?: number }) {
+  return <div className="grid" aria-busy="true" aria-label="Loading">{Array.from({ length: rows }, (_, i) => <div key={i} className="skel" style={{ height: h }} />)}</div>;
+}
+
+// ---------- info popover ----------
+export function Info({ title, text, light }: { title: string; text: string; light?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+  useLayoutEffect(() => {
+    if (!open || !btn.current) return;
+    const r = btn.current.getBoundingClientRect();
+    const left = Math.min(Math.max(8, r.left - 130), window.innerWidth - 290);
+    setPos({ top: r.bottom + 8, left });
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: Event) => { if (!(e.target as HTMLElement).closest?.('.pop') && e.target !== btn.current) setOpen(false); };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('pointerdown', close); window.addEventListener('keydown', esc); window.addEventListener('scroll', () => setOpen(false), { once: true });
+    return () => { window.removeEventListener('pointerdown', close); window.removeEventListener('keydown', esc); };
+  }, [open]);
+  return (
+    <>
+      <button ref={btn} type="button" className="info-i" style={light ? { borderColor: 'var(--muted)', color: 'var(--muted)' } : undefined} aria-label={`What is ${title}?`} aria-expanded={open} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>i</button>
+      {open && <div className="pop" role="dialog" style={{ top: pos.top, left: pos.left }}><b>{title}</b>{text}</div>}
+    </>
+  );
+}
+
+// ---------- sortable data table ----------
+export interface Col<T> {
+  key: string; label: string; info?: string;
+  value?: (r: T) => number | string | null | undefined; // sort value
+  render?: (r: T, i: number) => ReactNode;
+  num?: boolean; hideMobile?: boolean; sortable?: boolean; desc?: boolean; // desc: sort high→low first
+  className?: string;
+}
+export function DataTable<T>({ rows, cols, rowKey, initial, rowClass, caption, legend }: {
+  rows: T[]; cols: Col<T>[]; rowKey: (r: T) => string; initial?: { key: string; dir: 'asc' | 'desc' };
+  rowClass?: (r: T, i: number, sorted: boolean) => string | undefined; caption?: string; legend?: ReactNode;
+}) {
+  const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(initial ?? null);
+  const sorted = useMemo(() => {
+    if (!sort) return rows;
+    const c = cols.find((x) => x.key === sort.key);
+    if (!c?.value) return rows;
+    const v = c.value;
+    return [...rows].sort((a, b) => {
+      const x = v(a), y = v(b);
+      if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
+      const d = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y));
+      return sort.dir === 'asc' ? d : -d;
+    });
+  }, [rows, cols, sort]);
+  const isDefault = !sort || (initial && sort.key === initial.key && sort.dir === initial.dir);
+  const click = (c: Col<T>) => {
+    if (c.sortable === false || !c.value) return;
+    setSort((s) => (s?.key === c.key ? { key: c.key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key: c.key, dir: c.desc === false ? 'asc' : (c.num || c.desc ? 'desc' : 'asc') }));
+  };
+  return (
+    <>
+      <div className="tbl-wrap card">
+        <table className="tbl">
+          {caption && <caption className="sr-only">{caption}</caption>}
+          <thead><tr>{cols.map((c) => (
+            <th key={c.key} scope="col" className={`${c.num ? 'num' : ''} ${c.hideMobile ? 'hide-m' : ''}`} aria-sort={sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+              {c.sortable !== false && c.value
+                ? <button className="thbtn" onClick={() => click(c)} aria-sort={sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>{c.label}<span className="arr">{sort?.key === c.key ? (sort.dir === 'asc' ? '▲' : '▼') : '↕'}</span></button>
+                : c.label}
+              {c.info && <Info title={c.label} text={c.info} />}
+            </th>
+          ))}</tr></thead>
+          <tbody>{sorted.map((r, i) => (
+            <tr key={rowKey(r)} className={rowClass?.(r, i, !isDefault)}>
+              {cols.map((c) => <td key={c.key} className={`${c.num ? 'num' : ''} ${c.hideMobile ? 'hide-m' : ''} ${c.className ?? ''}`}>{c.render ? c.render(r, i) : String(c.value?.(r) ?? '—')}</td>)}
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <div className="tbl-legend">Tap a column to sort · tap <b>i</b> for what it means{legend ? <> · {legend}</> : null}</div>
+    </>
+  );
+}

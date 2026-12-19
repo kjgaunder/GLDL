@@ -43,7 +43,7 @@ export default function Status() {
       const c = await walkChain(id); setChain(c);
       add({ name: 'Season chain', ok: true, detail: c.map((x) => `${x.season} (${x.teams})`).join(' ← ') + ' ← 2021 outside Sleeper' });
       const s = await loadSeason(id);
-      const unm = s.teams.flatMap((t) => t.unmapped);
+      const unm = s.teams.filter((t) => !t.assumedOwner).flatMap((t) => t.unmapped);
       add({ name: 'Owner map', ok: unm.length === 0, detail: unm.length ? `Unmapped user IDs: ${unm.join(', ')}. Add them to OWNER_MAP in src/data/league.ts.` : `All ${s.teams.length} rosters map to known managers.` });
       const succ = await findSuccessor(s);
       add({ name: 'Renewed league', ok: succ.status !== 'ambiguous', detail: succ.status === 'none' ? `No ${Number(s.season) + 1} league links back yet. The site stays on ${s.season}.` : succ.status === 'unique' ? `Found ${succ.candidates[0].season}: ${succ.candidates[0].league_id}. The site switches automatically.` : `Several candidates: ${succ.candidates.map((c) => c.league_id).join(', ')}. Choose one below.` });

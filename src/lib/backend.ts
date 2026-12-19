@@ -4,7 +4,7 @@ import { createClient, type Session, type SupabaseClient } from '@supabase/supab
 import { isFixtureMode } from './fixtures';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+const key = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? import.meta.env.VITE_SUPABASE_ANON_KEY) as string | undefined; // publishable key (sb_publishable_…) or a legacy anon key
 export const sb: SupabaseClient | null = url && key && !isFixtureMode() ? createClient(url, key, { auth: { persistSession: true, detectSessionInUrl: true } }) : null;
 export const backendReady = !!sb;
 export type { Session };
@@ -47,6 +47,9 @@ export const api = {
     rpc<string>('submit_public', { p_season: season, p_kind: kind, p_title: title, p_body: body, p_name: name, p_honeypot: honeypot, p_elapsed_ms: elapsedMs, p_client: client }),
   ballots: (season: string) => rpc<Ballot[]>('ballot_summary', { p_season: season }),
   schedule: (season: string) => rpc<{ id: string; revealed_weeks: number; weeks: [string, string][][]; published_at: string } | null>('published_schedule', { p_season: season }),
+  // joining
+  openSpots: () => rpc<{ person_id: string; display_name: string; team_id: string }[]>('open_spots', {}),
+  claim: (code: string, person: string) => rpc<Member | null>('claim_member', { p_code: code, p_person: person }),
   // owners
   members: () => table<Member>('members'),
   meeting: (season: string) => table<MeetingRow>('meetings', (b) => (b as unknown as { eq: (c: string, v: string) => unknown }).eq('season', season)),
@@ -62,6 +65,8 @@ export const api = {
   announce: (body: string, publishAt: string | null, expiresAt: string | null) => rpc<string>('post_announcement', { p_body: body, p_publish_at: publishAt, p_expires_at: expiresAt }),
   deleteAnnouncement: (id: string) => rpc<void>('delete_announcement', { p_id: id }),
   setWindow: (season: string, deadline: string, posted: string, meeting: string, tentative: boolean) => rpc<void>('set_proposal_window', { p_season: season, p_deadline: deadline, p_posted: posted, p_meeting: meeting, p_tentative: tentative }),
+  setJoinCode: (code: string) => rpc<void>('set_join_code', { p_code: code }),
+  unlink: (member: string) => rpc<void>('unlink_member', { p_member: member }),
   setEmail: (member: string, email: string) => rpc<void>('set_member_email', { p_member: member, p_email: email }),
   moderate: (id: string, publish: boolean) => rpc<void>('moderate_public', { p_id: id, p_publish: publish }),
   createBallot: (season: string, title: string, description: string, kind: string, a: string, b: string, proposal: string | null, textVote: boolean) =>

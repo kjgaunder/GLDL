@@ -65,3 +65,20 @@ describe('history', () => {
     expect(headToHead('jake-taylor', 'curtis-elliot', [g]).games).toHaveLength(1);
   });
 });
+
+describe('Jacob fallback for a vanished account', () => {
+  const l23 = { ...league, season: '2023', league_id: 'x' } as SLeague;
+  const us = users.filter((u) => u.user_id !== '1330579980115021824');
+  const r8 = rosters.slice(0, 8).map((r, i) => ({ ...r, co_owners: null, owner_id: i === 7 ? null : r.owner_id }));
+  it('credits the single unidentified team to Jacob in a season he played', () => {
+    const t = buildTeams(l23, us, r8);
+    const j = t.find((x) => x.people.includes('jacob-gaunder'))!;
+    expect(j.assumedOwner).toBe(true);
+    expect(j.rosterId).toBe(8);
+  });
+  it('does nothing when two teams are unidentified, or in a season without Jacob', () => {
+    const two = r8.map((r, i) => ({ ...r, owner_id: i >= 6 ? null : r.owner_id }));
+    expect(buildTeams(l23, us, two).some((x) => x.people.includes('jacob-gaunder'))).toBe(false);
+    expect(buildTeams({ ...l23, season: '2025' }, us, r8).some((x) => x.people.includes('jacob-gaunder'))).toBe(false);
+  });
+});

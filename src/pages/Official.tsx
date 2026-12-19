@@ -272,15 +272,19 @@ function LotteryTab() {
 function Members() {
   const m = useAsync(() => api.members(), []);
   const { run, view } = useAct();
-  const [edit, setEdit] = useState<Record<string, string>>({});
+  const [code, setCode] = useState('');
   return (
     <>
       {view}
-      <Card title="Owner logins (11)">
-        <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>Set each owner’s real email, then invite it from Supabase → Authentication → Users → Invite user. The first sign-in links the account automatically.</p>
+      <Card title="League code">
+        <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>Owners need this code once, when they create their account. Change it any time; accounts already made keep working.</p>
+        <div className="chips"><input type="text" autoComplete="off" aria-label="New league code" placeholder="New code (6+ characters)" value={code} onChange={(e) => setCode(e.target.value)} /><button className="chip on" disabled={code.trim().length < 6} onClick={() => run(() => api.setJoinCode(code), 'League code changed', () => setCode(''))}>Change code</button></div>
+      </Card>
+      <Card title="Owner accounts (11)">
+        <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>Send owners the site link and the league code. Each one creates an account and picks their name. If the wrong person claims a name, or an owner forgets their password, free the name here. For a forgotten password, also delete their login in Supabase → Authentication → Users so they can sign up again with the same email.</p>
         {(m.data ?? []).sort((a, b) => (a.official_rank ?? 9) - (b.official_rank ?? 9) || a.display_name.localeCompare(b.display_name)).map((x) => (
-          <div key={x.id} className="ev"><div><div className="what">{x.display_name}{x.official_rank && <span className="tag conf">{OFFICE[x.official_rank]}</span>}{x.user_id ? <span className="tag">linked</span> : <span className="tag tent">not signed in yet</span>}</div><div className="when">{x.email}{x.team_id === 'curtis-josiah' ? ' · shared team' : ''}</div></div>
-            <div className="chips"><input type="text" inputMode="email" aria-label={`Email for ${x.display_name}`} value={edit[x.id] ?? ''} placeholder="new email" onChange={(e) => setEdit({ ...edit, [x.id]: e.target.value })} /><button className="chip" disabled={!edit[x.id]?.includes('@')} onClick={() => run(() => api.setEmail(x.id, edit[x.id]), 'Email updated', () => m.refresh())}>Save</button></div></div>
+          <div key={x.id} className="ev"><div><div className="what">{x.display_name}{x.official_rank && <span className="tag conf">{OFFICE[x.official_rank]}</span>}{x.user_id ? <span className="tag">linked</span> : <span className="tag tent">no account yet</span>}</div><div className="when">{x.user_id ? x.email : 'Waiting to join'}{x.team_id === 'curtis-josiah' ? ' · shared team' : ''}</div></div>
+            {x.user_id && <Confirm label="Free this name" warn={`Unlink ${x.display_name}’s account? They (or whoever claimed it) will need the league code to join again.`} onYes={() => run(() => api.unlink(x.id), 'Name freed', () => m.refresh())} />}</div>
         ))}
         {realError(m) && <div className="notice">{realError(m)!.message}</div>}
       </Card>

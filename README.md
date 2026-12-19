@@ -8,7 +8,7 @@ Public league site for the GLDL: season-aware home, live Sleeper matchups and br
 |---|---|---|
 | 1 | Live Sleeper adapter, season chain, season-aware Home (regular / playoffs / offseason), matchups, ticker, C4 standings, F1–F3 brackets, calendar (list + month), rulebook with deep links, history (seasons, all-time, managers, head-to-head, record book, trophy room), traded-pick ownership, lottery base entries, connection check | **Built and tested** |
 | 2 | Transaction search, player timelines, trade tree (visual + list), trades with production, draft classes and traded-pick tracker, power rankings, all-play luck, schedule strength, optimal lineups and missed points, weekly recap, playoff odds with proven clinches, scenario picker, What If schedules (two modes), B2 award leaders, C2 schedule generator engine | **Built and tested** |
-| 3 | Invite-only owner sign-in, roles with A1 succession, official panel (dates, announcements, members, moderation, ballots, schedule, lottery, settings), public suggestions with spam protection, official proposals (A4/B3), anonymous team-level rule votes, manager-level punishment rounds, meeting mode for phones and a shared display, C2 schedule generate/validate/publish/reveal/export, lottery odds, simulator, official once-per-season draw with replayable reveal and receipt, G2 draft order, keeper tracker | **Built and tested.** Needs the free Supabase project below to switch on |
+| 3 | Owner accounts with a league code, roles with A1 succession, official panel (dates, announcements, members, moderation, ballots, schedule, lottery, settings), public suggestions with spam protection, official proposals (A4/B3), anonymous team-level rule votes, manager-level punishment rounds, meeting mode for phones and a shared display, C2 schedule generate/validate/publish/reveal/export, lottery odds, simulator, official once-per-season draw with replayable reveal and receipt, G2 draft order, keeper tracker | **Built and tested.** Needs the free Supabase project below to switch on |
 
 Without the database connected, stage 3 pages say so plainly instead of pretending to work. The lottery odds, simulator, G2 order and keeper tracker work without it.
 
@@ -70,25 +70,26 @@ Editing these files is how changes work until the stage 3 admin panel exists. Ed
 
 The connection check page lists these, and they also show next to the affected data:
 
-0. **2026 final waiver run.** The 2026–27 calendar says Dec 23, but the current E1 says Wednesday of Week 17 (Dec 30).
 1. **2022 final.** Sleeper's score gives Ryan the win, 310.36–309.02. The PDF names both Ryan and Kyle Krager champions. Both titles are kept. Head-to-head counts the game by Sleeper's score.
 2. **2022 champion.** The 2024 rulebook's winner history lists Kyle Krager as the 2022 champion (Ryan runner-up), Sleeper's score favors Ryan, and the history PDF names both.
 3. **B2 awards.** The criteria for Most Improved, Free Agent Acquisition and Rookie of the Year need tightening.
 4. **2021.** Ranks 1–4, records and points are unknown.
 5. **Jacob Gaunder before 2023.** His mapped account (`Gaunder32New`) appears in 2023–24. If he used a different account in 2022, add it to `OWNER_MAP`.
 
-## Turning on stage 3 (about 30 minutes, free)
+## Turning on sign-in, voting and the official tools (about 10 minutes, free)
 
 1. **Create the database.** At supabase.com, make a free account and a new project (region: US East). Wait for it to finish.
-2. **Run the SQL.** Supabase → SQL Editor → New query. Paste `supabase/migrations/20261219000001_gldl.sql` and run it, then do the same with `supabase/seed.sql`.
-3. **Lock down sign-up.** Authentication → Sign In / Providers → Email: keep Email on and turn **off** “Allow new users to sign up”. Owners can only get in by invitation.
-4. **Connect email.** Supabase’s built-in email only sends to members of your Supabase team and is rate-limited, so owner invites need your own sender. Make a free account with an email service such as Brevo or Resend, then enter its SMTP details under Authentication → Emails → SMTP Settings.
-5. **Set the site address.** Authentication → URL Configuration: Site URL = your deployed address (for example `https://gldl.pages.dev`); add the same address under Redirect URLs.
-6. **Connect the site.** Project Settings → API: copy the Project URL and the anon public key into your host’s environment variables as `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (see `.env.example`), then redeploy.
-7. **Invite owners.** Ryan, Alex and Kyle are seeded as Commissioner, Co-Commissioner and Assistant. Replace the placeholder emails, either in the SQL editor or after the first official signs in (Official panel → Members). Then go to Authentication → Users → Invite user for each email. An owner’s first sign-in links them to their team automatically. Curtis and Josiah each get their own login on the shared team.
-8. **Keep it awake and backed up.** In the GitHub repo, add secrets `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_DB_URL`. `.github/workflows/keepalive.yml` pings twice a week, because free projects pause after a week of inactivity. `backup.yml` saves a weekly `pg_dump`, kept for 90 days, and you can download any copy from the Actions tab.
+2. **Run the setup.** Supabase → SQL Editor → New query. Paste all of `supabase/SETUP.sql` and press Run.
+3. **Set the league code.** New query: `select public.admin_set_join_code('your-code-here');` (6+ characters) and Run. Officials can change it later in the Official panel.
+4. **Turn off email confirmation.** Authentication → Sign In / Providers → Email: keep Email on, keep “Allow new users to sign up” on, and turn **off** “Confirm email”. Nothing is ever emailed, so no email service is needed.
+5. **Connect the site.** In Supabase press **Connect** (or Settings → API Keys): copy the Project URL and the publishable key (`sb_publishable_…`) into Netlify → Site configuration → Environment variables as `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`, then Deploys → Trigger deploy. (A legacy anon key also works as `VITE_SUPABASE_ANON_KEY`.)
+6. **Join.** Open the site, create your account with the league code and pick your name. Then send the other owners the link and the code. Ryan, Alex and Kyle are seeded as Commissioner, Co-Commissioner and Assistant; Curtis and Josiah each get their own account on the shared team.
 
-**Free-tier limits that matter here:** projects pause after 7 days with no activity (the keep-alive covers this); a 500 MB database (GLDL will use a few MB); email goes through your SMTP provider’s free allowance.
+Anyone can make a login, but only someone with the league code can link it to an owner, a name can only be claimed once, and five wrong codes lock an account out for an hour. Officials can free a claimed name (Official panel → Members). For a forgotten password: free the name there, delete that login in Supabase → Authentication → Users, and the owner signs up again.
+
+**Optional: keep it awake and backed up.** In the GitHub repo, add secrets `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_DB_URL`. `.github/workflows/keepalive.yml` pings twice a week, because free projects pause after a week of inactivity. `backup.yml` saves a weekly `pg_dump`, kept for 90 days. Without it, a paused project is restored with one click in the Supabase dashboard.
+
+**Free-tier limits that matter here:** projects pause after 7 days with no activity (the keep-alive covers this); a 500 MB database (GLDL will use a few MB); no email is sent.
 
 ### What the server enforces
 

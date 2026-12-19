@@ -156,3 +156,39 @@ export function playerTimeline(events: MoveEvent[], pid: string) {
   const a = playerAsset(pid);
   return events.filter((e) => e.legs.some((l) => l.asset === a));
 }
+
+// ---------- rescinded trades ----------
+
+const legKey = (l: Leg) => `${l.asset}|${l.from}|${l.to}`;
+/** A trade followed later (same season) by its exact mirror image was undone; both are removed. */
+export function dropReversedTrades(events: MoveEvent[]): { kept: MoveEvent[]; rescinded: MoveEvent[] } {
+  const trades = events.filter((e) => e.kind === 'trade');
+  const gone = new Set<string>();
+  for (let i = 0; i < trades.length; i++) {
+    const a = trades[i]; if (gone.has(a.id)) continue;
+    const mirror = new Set(a.legs.map((l) => legKey({ asset: l.asset, from: l.to, to: l.from })));
+    const b = trades.slice(i + 1).find((x) => !gone.has(x.id) && x.season === a.season && x.legs.length === a.legs.length && x.legs.every((l) => mirror.has(legKey(l))));
+    if (b) { gone.add(a.id); gone.add(b.id); }
+  }
+  return { kept: events.filter((e) => !gone.has(e.id)), rescinded: events.filter((e) => gone.has(e.id)) };
+}
+
+export interface RescindRule { people: string[]; playerName: string; note: string }
+/** Officially rescinded trades named by the league (matched by the managers involved and a player in the deal). */
+export function dropNamedRescinds(events: MoveEvent[], rules: RescindRule[], peopleOf: (season: string, rid: number) => string[], nameOf: (pid: string) => string) {
+  const gone = new Set<string>();
+  for (const r of rules) {
+    const hits = events.filter((e) => {
+      if (e.kind !== 'trade') return false;
+      const ppl = new Set(e.legs.flatMap((l) => [l.from, l.to]).filter((x): x is number => x != null).flatMap((rid) => peopleOf(e.season, rid)));
+      return r.people.every((p) => ppl.has(p)) && e.legs.some((l) => l.asset.startsWith('player:') && nameOf(l.asset.slice(7)).toLowerCase() === r.playerName.toLowerCase());
+    });
+    for (const h of hits) {
+      gone.add(h.id);
+      // if Sleeper recorded a manual undo as separate trades, drop the mirror moves too
+      const mirror = new Set(h.legs.map((l) => legKey({ asset: l.asset, from: l.to, to: l.from })));
+      events.filter((x) => x.kind === 'trade' && x.season === h.season && cmpStamp(x, h) > 0 && x.legs.length && x.legs.every((l) => mirror.has(legKey(l)))).forEach((x) => gone.add(x.id));
+    }
+  }
+  return { kept: events.filter((e) => !gone.has(e.id)), rescinded: events.filter((e) => gone.has(e.id)) };
+}

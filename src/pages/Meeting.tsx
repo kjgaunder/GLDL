@@ -37,7 +37,7 @@ export default function Meeting() {
       {!official && <div className="status" style={{ marginBottom: 8 }}>Following the officials’ screen. Updates every few seconds.</div>}
       {err && <div className="notice" role="alert">{err}</div>}
       {stage === 'agenda' && <Agenda />}
-      {stage === 'awards' && <AwardsPanel />}
+      {stage === 'awards' && <AwardsPanel presentable />}
       {stage === 'punishment' && <PunishmentStage season={season} onError={setErr} />}
       {stage === 'proposals' && <ProposalsStage season={season} />}
       {(stage === 'voting' || stage === 'results') && <VotingStage season={season} results={stage === 'results'} />}

@@ -3,15 +3,16 @@ import { cacheGet, cacheSet } from './cache';
 import { FIXTURES, isFixtureMode } from './fixtures';
 
 export const API = 'https://api.sleeper.app/v1';
+export const ROOT = 'https://api.sleeper.app'; // undocumented stats/projections endpoints live here
 
 export interface SLeague {
   league_id: string; name: string; season: string; status: string; season_type: string;
   total_rosters: number; previous_league_id: string | null; draft_id: string;
-  settings: Record<string, number>; roster_positions: string[]; metadata?: Record<string, string>;
+  settings: Record<string, number>; roster_positions: string[]; metadata?: Record<string, string>; scoring_settings?: Record<string, number>;
 }
 export interface SUser { user_id: string; display_name: string; avatar?: string; metadata?: { team_name?: string } }
 export interface SRoster {
-  roster_id: number; owner_id: string | null; co_owners: string[] | null; players: string[] | null; starters?: string[]; reserve?: string[] | null;
+  roster_id: number; owner_id: string | null; co_owners: string[] | null; players: string[] | null; starters?: string[]; reserve?: string[] | null; taxi?: string[] | null;
   settings: { wins: number; losses: number; ties: number; fpts?: number; fpts_decimal?: number; fpts_against?: number; fpts_against_decimal?: number; division?: number; ppts?: number; ppts_decimal?: number };
 }
 export interface SMatchup { roster_id: number; matchup_id: number | null; points: number; players?: string[]; custom_points?: number | null; starters?: string[]; starters_points?: number[]; players_points?: Record<string, number> }
@@ -24,8 +25,11 @@ export interface STransaction {
 }
 export interface SDraft { draft_id: string; season: string; type: string; status: string; start_time?: number; last_picked?: number; slot_to_roster_id?: Record<string, number> | null; settings?: { rounds?: number; teams?: number } }
 export interface SDraftPick { player_id: string; picked_by: string; roster_id: string | number; round: number; draft_slot: number; pick_no: number; metadata?: { first_name?: string; last_name?: string; position?: string; team?: string } }
+export interface EspnArticle { headline: string; description?: string; published: string; links?: { web?: { href?: string } }; categories?: { type?: string; description?: string; athleteId?: number }[]; premium?: boolean }
+export interface SGame { status: 'complete' | 'pre_game' | 'in_game' | string; date: string; home: string; away: string; week: number; game_id: string }
+export interface SStatLine { player_id: string; week?: number; season?: string; team?: string; opponent?: string; date?: string; game_id?: string; stats: Record<string, number>; player?: { first_name?: string; last_name?: string; position?: string; team?: string; injury_status?: string | null } }
 export interface SNflState { week: number; season: string; season_type: string; display_week?: number; leg?: number; previous_season?: string; season_start_date?: string }
-export interface SPlayer { player_id: string; full_name?: string; first_name?: string; last_name?: string; position?: string; team?: string | null; fantasy_positions?: string[] }
+export interface SPlayer { player_id: string; full_name?: string; first_name?: string; last_name?: string; position?: string; team?: string | null; fantasy_positions?: string[]; age?: number; years_exp?: number; college?: string; height?: string; weight?: string; number?: number; active?: boolean; status?: string; injury_status?: string | null; injury_body_part?: string | null; injury_notes?: string | null; depth_chart_position?: string | null; depth_chart_order?: number | null; search_rank?: number; news_updated?: number | null; birth_date?: string }
 
 export type ApiErrorKind = 'network' | 'http' | 'parse';
 export class ApiError extends Error {
@@ -43,7 +47,7 @@ async function rawGet<T>(path: string): Promise<T> {
     throw new ApiError('http', 404, `Not captured in fixture mode: ${path}`);
   }
   let res: Response;
-  try { res = await fetch(API + path, { headers: { Accept: 'application/json' } }); }
+  try { res = await fetch(path.startsWith('http') ? path : API + path, { headers: { Accept: 'application/json' } }); }
   catch (e) { throw new ApiError('network', null, `Could not reach Sleeper (${(e as Error).message}). The network may be offline or blocking api.sleeper.app.`); }
   if (!res.ok) throw new ApiError('http', res.status, `Sleeper returned HTTP ${res.status} for ${path}`);
   try { return (await res.json()) as T; } catch { throw new ApiError('parse', res.status, `Sleeper sent an unreadable response for ${path}`); }
@@ -70,6 +74,7 @@ export async function get<T>(path: string, ttlMs: number, force = false): Promis
   }
 }
 
+const POS_Q = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map((p) => `&position[]=${p}`).join('');
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 export const TTL = { live: 45_000, short: 2 * MIN, medium: 10 * MIN, hour: HOUR, day: DAY, archive: 30 * DAY };
 
@@ -87,6 +92,13 @@ export const sleeper = {
   draft: (draftId: string, ttl = TTL.hour) => get<SDraft>(`/draft/${draftId}`, ttl),
   draftPicks: (draftId: string, ttl = TTL.hour) => get<SDraftPick[]>(`/draft/${draftId}/picks`, ttl),
   userLeagues: (userId: string, season: string) => get<SLeague[]>(`/user/${userId}/leagues/nfl/${season}`, TTL.hour),
+  projections: (season: string, week: number) => get<SStatLine[]>(`${ROOT}/projections/nfl/${season}/${week}?season_type=regular${POS_Q}`, 30 * MIN),
+  weekStats: (season: string, week: number, ttl = TTL.short) => get<SStatLine[]>(`${ROOT}/stats/nfl/${season}/${week}?season_type=regular${POS_Q}`, ttl),
+  seasonStats: (season: string, ttl = TTL.hour) => get<SStatLine[]>(`${ROOT}/stats/nfl/${season}?season_type=regular${POS_Q}`, ttl),
+  playerWeekly: (pid: string, season: string) => get<Record<string, SStatLine | null>>(`${ROOT}/stats/nfl/player/${pid}?season_type=regular&season=${season}&grouping=week`, TTL.hour),
+  schedule: (season: string, ttl = 10 * MIN) => get<SGame[]>(`${ROOT}/schedule/nfl/regular/${season}`, ttl),
+  trending: (kind: 'add' | 'drop') => get<{ player_id: string; count: number }[]>(`/players/nfl/trending/${kind}?lookback_hours=24&limit=15`, 30 * MIN),
+  espnNews: () => get<{ articles: EspnArticle[] }>('https://site.api.espn.com/apis/site/v2/sports/football/nfl/news?limit=40', 15 * MIN),
   players: () => get<Record<string, SPlayer>>('/players/nfl', TTL.day), // ~5 MB: at most daily
 };
 

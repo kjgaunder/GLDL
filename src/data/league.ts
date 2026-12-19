@@ -72,11 +72,18 @@ export const PHASE_OVERRIDE: null | 'regular' | 'playoffs' | 'offseason' = null;
 
 // Items officials need to review. Shown on the Diagnostics page and next to affected data.
 export const OFFICIAL_FLAGS: { id: string; area: string; text: string }[] = [
-  { id: 'final-waiver-2026', area: '2026 final waiver run', text: 'The 2026–27 calendar lists the final waiver run on Wed, Dec 23 at 3 AM. The current rulebook (E1) puts it on the Wednesday of Week 17, which is Dec 30. The site shows Dec 23. Confirm which date Sleeper is set to.' },
   { id: 'co-champs-2022', area: '2022 final', text: 'Sleeper scored the 2022 final 310.36–309.02 for Ryan Gaunder. The history PDF names both Ryan Gaunder and Kyle Krager champions (Damar Hamlin designation), while the 2024 rulebook’s winner history lists Kyle Krager as champion and Ryan Gaunder as runner-up. Both titles are shown; the head-to-head log counts the game by Sleeper\'s score. Officials can override.' },
   { id: 'b2-awards', area: 'Award criteria', text: 'Most Improved ("most additional wins and points"), Free Agent Acquisition and Rookie of the Year need precise criteria. Leaders are marked pending official selection.' },
   { id: 'history-2021', area: '2021 season', text: '2021 was played outside Sleeper. Ranks 1–4, records and points are unknown; only the champion, runner-up, last place and ranks 5–8 are documented.' },
   { id: 'rules-2022-2025', area: 'Rules before 2026', text: 'Only the 2024 rulebook is documented for the eight-team seasons. Its standings order (Record > Points For > Points Against, no head-to-head) is used for 2022–2025 calculations such as playoff odds rewinds. Season results themselves come from Sleeper and the history PDF.' },
-  { id: 'jacob-2022', area: 'Owner map', text: 'Jacob Gaunder\'s mapped Sleeper account (Gaunder32New) appears in 2023–24. If he used another account in 2022, add it to OWNER_MAP; until then it shows as unmapped.' },
+  { id: 'jacob-fallback', area: 'Owner map', text: 'Jacob Gaunder\'s Sleeper account disappeared from some old leagues. When exactly one team in a season has no identifiable manager and the history PDF lists Jacob that season, the site credits that team to Jacob and marks it as assumed.' },
   { id: 'league-name', area: 'Sleeper names', text: 'Seasons 2022–2025 were named "Legendary Dynasty 1" in Sleeper; 2026 is "Great Lakes Dynasty League". GLDL is used throughout.' },
 ];
+
+/** Trades the league undid. All GLDL trades happen in Sleeper; these were rescinded afterwards. */
+export const RESCINDED_TRADES = [
+  { people: ['john-baird', 'ryan-gaunder', 'colin-brushwyler'], playerName: 'Caleb Williams', note: 'Three-way trade with Caleb Williams between John, Ryan and Colin, rescinded afterwards.' },
+];
+
+/** Pairs kept out of featured rivalries (head-to-head pages still show the records). */
+export const RIVALRY_EXCLUDE: [string, string][] = [['john-baird', 'kyle-krager']];

@@ -30,7 +30,7 @@ export const EVENTS: LeagueEvent[] = [
   // ---- 2026 season and 2026–27 offseason: dates from the 2026–27 calendar, rules from the current rulebook ----
   { id: '26-trade', season: '2026', title: 'Trade deadline (regular season ends)', rule: 'E2', certainty: 'confirmed', date: '2026-12-14', time: '23:59', focus: 'deadline' },
   { id: '26-w15', season: '2026', title: 'Wild Card and Toilet Bowl opening round', rule: 'F1–2', certainty: 'confirmed', date: '2026-12-17', time: '20:15', focus: 'game' },
-  { id: '26-w17-waiver', season: '2026', title: 'Final waiver run', rule: 'E1', certainty: 'confirmed', date: '2026-12-23', time: '03:00', focus: 'deadline', note: 'Date from the 2026–27 calendar. The current E1 puts the final run on the Wednesday of Week 17 (Dec 30); flagged for officials.' },
+  { id: '26-w17-waiver', season: '2026', title: 'Final waiver run', rule: 'E1', certainty: 'confirmed', date: '2026-12-30', time: '03:00', focus: 'deadline', note: 'Wednesday of Week 17 (E1). Confirmed by League Officials; the 2026–27 calendar’s Dec 23 date was a week early.' },
   { id: '26-w16', season: '2026', title: 'Semifinals, placement games and Toilet Bowl Final', rule: 'F1–2', certainty: 'confirmed', date: '2026-12-24', time: '20:15', focus: 'game' },
   { id: '26-w17', season: '2026', title: 'Championship and third place', rule: 'F1', certainty: 'confirmed', date: '2026-12-31', time: '20:15', focus: 'game' },
   { id: '26-prize', season: '2026', title: 'Prize pool paid out (within two weeks of the Championship)', rule: 'F4', certainty: 'approximate', label: 'By about Jan 14, 2027' },

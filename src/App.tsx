@@ -1,26 +1,57 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { HashRouter, Link, Route, Routes, useLocation } from 'react-router-dom';
 import { LeagueProvider, useLeague } from './lib/context';
 import { BottomNav, Masthead } from './components/ui';
 import Home from './pages/Home';
-import League from './pages/League';
-import Calendar from './pages/Calendar';
-import Rules from './pages/Rules';
-import Draft from './pages/Draft';
-import Status from './pages/Status';
-import { AllTime, ExploreHub, H2HPage, ManagerPage, Managers, Records, SeasonPage } from './pages/Explore';
-import { AuthProvider } from './lib/auth';
+const League = lazy(() => import('./pages/League'));
+const Calendar = lazy(() => import('./pages/Calendar'));
+const Rules = lazy(() => import('./pages/Rules'));
+const Draft = lazy(() => import('./pages/Draft'));
+const Status = lazy(() => import('./pages/Status'));
+const X = (n: string) => lazy(() => import('./pages/Explore').then((m) => ({ default: (m as unknown as Record<string, React.ComponentType>)[n] })));
+const [AllTime, ExploreHub, H2HPage, ManagerPage, Managers, Records, SeasonPage] = ['AllTime', 'ExploreHub', 'H2HPage', 'ManagerPage', 'Managers', 'Records', 'SeasonPage'].map(X);
+import { AuthProvider, useAuth } from './lib/auth';
 import { api, backendReady } from './lib/backend';
 import { setOverrides } from './lib/calendar';
-import Meeting from './pages/Meeting';
-import Official from './pages/Official';
-import { Proposals, SignIn, Vote } from './pages/Owners';
-import { Drafts, Moves, Odds, PlayerPage, Power, Recap, TradePage, Trades, WhatIf } from './pages/Insights';
+const Meeting = lazy(() => import('./pages/Meeting'));
+const Official = lazy(() => import('./pages/Official'));
+import { SignIn } from './pages/Owners';
+const O = (n: string) => lazy(() => import('./pages/Owners').then((m) => ({ default: (m as unknown as Record<string, React.ComponentType>)[n] })));
+const [Proposals, Vote] = ['Proposals', 'Vote'].map(O);
+import { Skeleton } from './components/kit';
+const I = (n: string) => lazy(() => import('./pages/Insights').then((m) => ({ default: (m as unknown as Record<string, React.ComponentType>)[n] })));
+const [Drafts, Moves, Odds, PlayerPage, Power, Recap, TradePage, Trades, WhatIf] = ['Drafts', 'Moves', 'Odds', 'PlayerPage', 'Power', 'Recap', 'TradePage', 'Trades', 'WhatIf'].map(I);
+const Matchup = lazy(() => import('./pages/Matchup'));
+const TeamPage = lazy(() => import('./pages/Team'));
+const FreeAgents = lazy(() => import('./pages/FreeAgents'));
+const UsagePage = lazy(() => import('./pages/Usage'));
+const Scores = lazy(() => import('./pages/Scores'));
+const NewsPage = lazy(() => import('./pages/News'));
+const PlayersHub = lazy(() => import('./pages/Players'));
+const Rosters = lazy(() => import('./pages/Rosters'));
+const TradeLab = lazy(() => import('./pages/TradeLab'));
 
 function ScrollTop() {
   const { pathname } = useLocation();
   useEffect(() => { if (!pathname.startsWith('/rules/')) window.scrollTo(0, 0); }, [pathname]);
   return null;
+}
+
+/** Whole site is owners-only once the backend is configured. */
+function Gate({ children }: { children: React.ReactNode }) {
+  const { session, member, ready } = useAuth();
+  const { pathname } = useLocation();
+  if (!backendReady || pathname === '/signin') return <>{children}</>;
+  if (!ready) return <div style={{ paddingTop: 20 }}><Skeleton rows={4} /></div>;
+  if (session && member) return <>{children}</>;
+  return (
+    <div className="gate rise">
+      <img src={`${import.meta.env.BASE_URL}shield.svg`} alt="" width={84} height={84} />
+      <h1>Owners only</h1>
+      <p className="muted">The GLDL site is for the league’s ten teams. Sign in, or create your account with the league code from the Commissioner.</p>
+      <SignIn />
+    </div>
+  );
 }
 
 function Shell() {
@@ -33,6 +64,8 @@ function Shell() {
       <a href="#main" className="skip">Skip to content</a>
       <Masthead seasonLabel={s ? `${s} SEASON` : undefined} />
       <main id="main" tabIndex={-1}>
+        <Gate>
+        <Suspense fallback={<div style={{ paddingTop: 20 }}><Skeleton rows={6} /></div>}>
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/league" element={<League />} />
@@ -53,6 +86,15 @@ function Shell() {
           <Route path="/explore/odds" element={<Odds />} />
           <Route path="/explore/whatif" element={<WhatIf />} />
           <Route path="/explore/recap" element={<Recap />} />
+          <Route path="/matchup/:season/:week/:mid" element={<Matchup />} />
+          <Route path="/team/:season/:rid" element={<TeamPage />} />
+          <Route path="/free-agents" element={<FreeAgents />} />
+          <Route path="/explore/usage" element={<UsagePage />} />
+          <Route path="/scores" element={<Scores />} />
+          <Route path="/news" element={<NewsPage />} />
+          <Route path="/players" element={<PlayersHub />} />
+          <Route path="/rosters" element={<Rosters />} />
+          <Route path="/trade-lab" element={<TradeLab />} />
           <Route path="/draft" element={<Draft />} />
           <Route path="/rules" element={<Rules />} />
           <Route path="/rules/:id" element={<Rules />} />
@@ -64,6 +106,8 @@ function Shell() {
           <Route path="/official" element={<Official />} />
           <Route path="*" element={<div className="empty">Page not found. <Link to="/">Home</Link></div>} />
         </Routes>
+        </Suspense>
+        </Gate>
       </main>
       <footer className="foot">GLDL · Est. 2021 · Stevensville, MI · Data from Sleeper (read-only) · Lineups, trades and the draft stay in Sleeper · <Link to="/status">Connection check</Link> · <Link to="/signin">Owner sign-in</Link></footer>
       <BottomNav />

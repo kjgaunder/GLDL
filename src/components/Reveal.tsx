@@ -16,10 +16,12 @@ export function Reveal({ results, label, pool, autoStart = false, big = false }:
     if (reduce) { setShown(order.length); setRunning(false); return; }
     let t = 400;
     order.forEach((_, i) => {
+      if (i === order.length - 1 && order.length > 1) return; // 1.01 lands together with 1.02
+      const last2 = i === order.length - 2;
       const left = order.slice(i).map((r) => r.current_team); const spinPool = left.length > 1 ? left : pool;
       for (let k = 0; k < 12; k++) timers.current.push(setTimeout(() => setSpinning(spinPool[(k + i) % spinPool.length]), t + k * 110));
       t += 12 * 110 + 250;
-      timers.current.push(setTimeout(() => { setSpinning(null); setShown(i + 1); }, t));
+      timers.current.push(setTimeout(() => { setSpinning(null); setShown(last2 ? order.length : i + 1); }, t));
       t += 900;
     });
     timers.current.push(setTimeout(() => setRunning(false), t));

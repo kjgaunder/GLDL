@@ -1,7 +1,8 @@
 // Loads every linked Sleeper season once per page session (responses are cached in IndexedDB).
 import { walkChain, loadSeason, loadGames, type ChainEntry, type Game, type SeasonData, type SeasonGames } from './model';
 import { sleeper, TTL, type SDraft, type SDraftPick, type SPlayer, type STransaction } from './sleeper';
-import { normalize, weekRosters, type MoveEvent, type SeasonMoves, type TreeCtx, type WeekRoster } from './moves';
+import { dropNamedRescinds, dropReversedTrades, normalize, weekRosters, type MoveEvent, type SeasonMoves, type TreeCtx, type WeekRoster } from './moves';
+import { RESCINDED_TRADES } from '../data/league';
 
 export interface AllData { chain: ChainEntry[]; seasons: SeasonData[]; games: Game[]; raw: Record<string, SeasonGames>; errors: string[] }
 let memo: { key: string; p: Promise<AllData> } | null = null;
@@ -31,7 +32,7 @@ export function loadAll(currentId: string, currentWeek: number): Promise<AllData
   return p;
 }
 
-export interface MovesData { seasonMoves: SeasonMoves[]; events: MoveEvent[]; wr: WeekRoster[]; ctx: TreeCtx; errors: string[]; missing: string[] }
+export interface MovesData { seasonMoves: SeasonMoves[]; events: MoveEvent[]; rescinded: MoveEvent[]; wr: WeekRoster[]; ctx: TreeCtx; errors: string[]; missing: string[] }
 let movesMemo: { key: string; p: Promise<MovesData> } | null = null;
 
 /** Transactions (weeks 1–18) and drafts for every linked season. */
@@ -54,12 +55,17 @@ export function loadMoves(all: AllData): Promise<MovesData> {
       } catch { missing.push(`${s.season} drafts`); }
       return { season: s.season, transactions: tx, drafts };
     }));
-    const events = normalize(seasonMoves);
+    const players = await loadPlayers().catch(() => undefined);
+    const peopleOf = (season: string, rid: number) => all.seasons.find((x) => x.season === season)?.teams.find((t) => t.rosterId === rid)?.people ?? [];
+    const step1 = dropReversedTrades(normalize(seasonMoves));
+    const step2 = dropNamedRescinds(step1.kept, RESCINDED_TRADES, peopleOf, (pid) => playerName(players, pid));
+    const events = step2.kept;
+    const rescinded = [...step1.rescinded, ...step2.rescinded];
     const wr = Object.entries(all.raw).flatMap(([season, g]) => weekRosters(season, g.raw));
     const cur = all.seasons[0];
     const currentRosters = new Map(cur?.rosters.filter((r) => r.players).map((r) => [r.roster_id, new Set([...(r.players ?? []), ...(r.reserve ?? [])])]) ?? []);
     const completedDrafts = new Set(seasonMoves.flatMap((m) => m.drafts.filter((d) => d.draft.status === 'complete').map((d) => d.draft.season)));
-    return { seasonMoves, events, wr, ctx: { events, currentRosters: currentRosters.size ? currentRosters : undefined, completedDrafts }, errors, missing };
+    return { seasonMoves, events, rescinded, wr, ctx: { events, currentRosters: currentRosters.size ? currentRosters : undefined, completedDrafts }, errors, missing };
   })();
   movesMemo = { key, p };
   p.catch(() => { movesMemo = null; });

@@ -3,6 +3,7 @@ import { OWNER_MAP, SEASON_OWNER_OVERRIDES, ROOT_LEAGUE_ID, personById, type Per
 import { sleeper, TTL, pts, type SLeague, type SUser, type SRoster, type SMatchup, type SBracket } from './sleeper';
 import { rankC4, type H2HGame } from './standings';
 import { rulesForSeason } from '../data/seasonRules';
+import { HISTORY } from '../data/history';
 import { buildBracket, type Seeded } from './bracket';
 
 export const DIVISIONAL_FROM = 2026;
@@ -11,7 +12,7 @@ export interface Team {
   rosterId: number; key: string; season: string;
   people: PersonId[]; userIds: string[]; usernames: string[]; teamName: string;
   division: number | null; wins: number; losses: number; ties: number; pf: number; pa: number;
-  joint: boolean; unmapped: string[];
+  joint: boolean; unmapped: string[]; assumedOwner?: boolean;
 }
 export interface Side { rosterId: number; key: string; people: PersonId[]; teamName: string; points: number }
 export interface Game {
@@ -32,7 +33,25 @@ function mapUser(season: string, userId: string): PersonId | null {
   return SEASON_OWNER_OVERRIDES[season]?.[userId] ?? OWNER_MAP[userId] ?? null;
 }
 
+// Jacob Gaunder's Sleeper account vanished from some old leagues. If exactly one team in a season has no
+// identifiable manager, and the history PDF puts Jacob in that season while no other team is mapped to him,
+// that team is credited to Jacob and labeled as an assumption (assumedOwner).
+const FALLBACK_PERSON = 'jacob-gaunder';
+
 export function buildTeams(league: SLeague, users: SUser[], rosters: SRoster[]): Team[] {
+  const teams = buildTeamsRaw(league, users, rosters);
+  const missing = teams.filter((t) => t.people.length === 0 || t.unmapped.length > 0);
+  const inSeason = HISTORY.find((h) => h.season === league.season)?.standings.some((r) => r.people.includes(FALLBACK_PERSON));
+  if (missing.length === 1 && inSeason && !teams.some((t) => t.people.includes(FALLBACK_PERSON))) {
+    const t = missing[0];
+    t.people = [...t.people.filter((p) => !p.startsWith('unmapped:')), FALLBACK_PERSON];
+    t.assumedOwner = true;
+    t.joint = t.people.length > 1;
+  }
+  return teams;
+}
+
+function buildTeamsRaw(league: SLeague, users: SUser[], rosters: SRoster[]): Team[] {
   const season = league.season;
   return rosters.map((r) => {
     const ids = [r.owner_id, ...(r.co_owners ?? [])].filter(Boolean) as string[];

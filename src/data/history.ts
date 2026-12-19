@@ -46,7 +46,7 @@ export const HISTORY: HistSeason[] = [
       { rank: 4, division: 2, people: P('curtis-elliot', 'josiah-goff'), team: 'The Foreigns', wins: 5, losses: 9, pf: 1753.68 },
       { rank: 5, division: 2, people: P('jake-taylor'), team: 'Egbuka Bazooka', wins: 3, losses: 11, pf: 1806.93 },
     ],
-    notes: ['First 10-team season with divisions. Ranks are division seeds.', 'Postseason brackets in the PDF are unfinished; live results come from Sleeper.'],
+    notes: ['First 10-team season with divisions. Ranks are division seeds.', 'Postseason brackets in the PDF are unfinished; live results come from Sleeper.', 'Michael Jackson noises played in the background of the 2026 draft.'],
   },
   {
     season: '2025', teams: 8, coverage: 'full', source: 'History PDF p.4',

@@ -80,6 +80,11 @@ export function recordBook(games: Game[], rows: HistSeason[], name: (p: PersonId
   const fmtG = (g: Game) => `${g.season} Wk ${g.weeks.join('–')}${g.type !== 'regular' ? ` · ${g.label ?? g.type}` : ''}`;
   out['Highest single-week score'] = scoring.slice(0, 5).map((x) => ({ label: fmtG(x.g), value: x.s.points.toFixed(2), who: name(x.s.people), game: x.g, detail: `vs ${name(x.o.people)} (${x.o.points.toFixed(2)})` }));
   out['Lowest single-week score'] = [...scoring].reverse().filter((x) => x.s.points > 0).slice(0, 5).map((x) => ({ label: fmtG(x.g), value: x.s.points.toFixed(2), who: name(x.s.people), game: x.g, detail: `vs ${name(x.o.people)}` }));
+  const losers = sides.filter((x) => x.s.points < x.o.points), winners = sides.filter((x) => x.s.points > x.o.points);
+  out['Most points in a loss'] = best(losers, (x) => x.s.points).slice(0, 5).map((x) => ({ label: fmtG(x.g), value: x.s.points.toFixed(2), who: name(x.s.people), game: x.g, detail: `lost to ${name(x.o.people)} (${x.o.points.toFixed(2)})` }));
+  out['Fewest points in a win'] = [...best(winners, (x) => x.s.points)].reverse().filter((x) => x.s.points > 0).slice(0, 5).map((x) => ({ label: fmtG(x.g), value: x.s.points.toFixed(2), who: name(x.s.people), game: x.g, detail: `beat ${name(x.o.people)} (${x.o.points.toFixed(2)})` }));
+  const combined = single.map((g) => ({ g, c: g.a.points + g.b.points }));
+  out['Highest combined score'] = best(combined, (x) => x.c).slice(0, 5).map(({ g, c }) => ({ label: fmtG(g), value: c.toFixed(2), who: `${name(g.a.people)} vs ${name(g.b.people)}`, game: g, detail: `${g.a.points.toFixed(2)}–${g.b.points.toFixed(2)}` }));
   const margins = single.map((g) => ({ g, m: Math.abs(g.a.points - g.b.points) }));
   const wl = (g: Game) => (g.a.points >= g.b.points ? [g.a, g.b] : [g.b, g.a]);
   out['Biggest blowouts'] = best(margins, (x) => x.m).slice(0, 5).map(({ g, m }) => { const [w, l] = wl(g); return { label: fmtG(g), value: `+${m.toFixed(2)}`, who: name(w.people), game: g, detail: `${w.points.toFixed(2)}–${l.points.toFixed(2)} over ${name(l.people)}` }; });

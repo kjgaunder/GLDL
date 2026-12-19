@@ -16,7 +16,8 @@ describe('calendar', () => {
   });
   it('orders upcoming events', () => {
     const list = upcoming(new Date('2026-12-19T18:00:00Z'), 3);
-    expect(list.map((e) => e.id)).toEqual(['26-w17-waiver', '26-w16', '26-w17']); // 2026–27 edition dates
-    expect(list[1].whenLabel).toMatch(/Thu, Dec 24, 2026 · 8:15 PM ET/);
+    expect(list.map((e) => e.id)).toEqual(['26-w16', '26-w17-waiver', '26-w17']); // final waiver run: Wed of Week 17
+    expect(list[1].whenLabel).toMatch(/Wed, Dec 30, 2026 · 3 AM ET/);
+    expect(list[0].whenLabel).toMatch(/Thu, Dec 24, 2026 · 8:15 PM ET/);
   });
 });

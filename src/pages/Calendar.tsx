@@ -72,9 +72,9 @@ function MonthView({ evs, now }: { evs: Resolved[]; now: Date }) {
           const list = d ? byDay.get(d) ?? [] : [];
           const isToday = d && `${ym}-${String(d).padStart(2, '0')}` === today;
           return (
-            <div key={i} role="gridcell" style={{ minHeight: 64, borderTop: '1px solid #eef1f3', borderLeft: i % 7 ? '1px solid #eef1f3' : 0, padding: 4, background: isToday ? '#fff6dd' : undefined }}>
+            <div key={i} role="gridcell" style={{ minHeight: 64, borderTop: '1px solid var(--line-2)', borderLeft: i % 7 ? '1px solid var(--line-2)' : 0, padding: 4, background: isToday ? 'var(--tent-bg)' : undefined }}>
               {d && <div className="mono" style={{ fontSize: 11, color: isToday ? 'var(--s5)' : 'var(--muted)' }}>{d}</div>}
-              {list.map((e) => <div key={e.id} title={`${e.title} · ${e.whenLabel}`} style={{ fontSize: 11, lineHeight: 1.2, marginTop: 2, padding: '2px 3px', borderRadius: 3, background: e.certainty === 'approximate' ? '#eaf4f8' : e.certainty === 'tentative' ? '#fff1d6' : '#e6f3ec' }}>{e.certainty === 'approximate' ? '≈ ' : ''}{e.title}</div>)}
+              {list.map((e) => <div key={e.id} title={`${e.title} · ${e.whenLabel}`} style={{ fontSize: 11, lineHeight: 1.2, marginTop: 2, padding: '2px 3px', borderRadius: 3, background: e.certainty === 'approximate' ? 'var(--info-bg)' : e.certainty === 'tentative' ? 'var(--tent-bg)' : 'var(--ok-bg)' }}>{e.certainty === 'approximate' ? '≈ ' : ''}{e.title}</div>)}
             </div>
           );
         })}

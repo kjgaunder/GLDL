@@ -1,9 +1,10 @@
-import { Fragment, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useParams } from 'react-router-dom';
 import { DataStatus, People, realError, h2hLink } from '../components/ui';
 import { useAll, useMoves, usePlayers, useSeasonParam } from './exploreData';
 import { playerName, playerPositions, type AllData, type MovesData } from '../lib/allData';
-import { isPick, nodeProduction, parsePick, playerTimeline, production, tradeTree, type MoveEvent, type TreeNode, type AssetId } from '../lib/moves';
+import { flatten, isPick, nodeProduction, parsePick, playerTimeline, production, tradeTree, type MoveEvent, type TreeNode, type AssetId } from '../lib/moves';
 import { optimalLineup, seasonAnalytics } from '../lib/analytics';
 import { proveStatus, scenario, simulate, type OTeam, type Played, type Remaining, type Proof } from '../lib/odds';
 import { distribution, makeSchedule, replay, type WhatIfMode, type WTeam } from '../lib/whatif';
@@ -13,6 +14,9 @@ import type { SPlayer } from '../lib/sleeper';
 import type { Schedule } from '../lib/schedule';
 import { fmtDate } from '../lib/time';
 import { rulesForSeason, ruleHref } from '../data/seasonRules';
+import { PlayerBio } from './PlayerBio';
+import { DraftClass } from './DraftHindsight';
+import { DataTable } from '../components/kit';
 
 type Players = Record<string, SPlayer> | undefined;
 const pct = (x: number) => `${(x * 100).toFixed(x > 0 && x < 0.01 ? 1 : 0)}%`;
@@ -165,6 +169,7 @@ export function TradePage() {
       {!moves.data ? <Loading all={all} moves={moves} need="The trade tree" /> : !tt ? <div className="card empty">Trade not found.</div> : (
         <>
           <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{when(tt.event)}. Follow each asset forward: traded on, drafted, dropped or still held. When an asset leaves in a package, everything that came back is shown together; the package’s value is never assigned to each asset. Production counts only the holder’s own time with the player.</p>
+          <Hindsight tt={tt} m={moves.data} all={all.data} />
           <div className={view === 'tree' ? 'tree-h' : 'tree-v'}>
             {tt.sides.map((s) => (
               <section key={s.roster} className="card pad" style={{ marginBottom: 12 }}>
@@ -177,6 +182,42 @@ export function TradePage() {
         </>
       )}
     </>
+  );
+}
+
+/** What each side has gotten out of a trade so far, in lineup points. Describes; never names a winner. */
+function Hindsight({ tt, m, all }: { tt: NonNullable<ReturnType<typeof tradeTree>>; m: MovesData; all?: AllData }) {
+  const rows = tt.sides.map((s) => {
+    const nodes = s.received.flatMap((n) => flatten(n)).filter((n) => n.holder === s.roster);
+    let started = 0, total = 0;
+    for (const n of nodes) { const p = nodeProduction(m.wr, n); if (p) { started += p.started; total += p.total; } }
+    const held = nodes.filter((n) => n.outcome.kind === 'held');
+    const pending = held.filter((n) => isPick(n.asset)).length;
+    return { roster: s.roster, started, total, held: held.length - pending, pending };
+  });
+  const sorted = [...rows].sort((a, b) => b.started - a.started);
+  const gap = sorted.length > 1 ? sorted[0].started - sorted[1].started : 0;
+  const anyPending = rows.some((r) => r.pending > 0);
+  const who = (r: { roster: number }) => <Owner all={all} season={tt.event.season} roster={r.roster} />;
+  return (
+    <section className="card pad hindsight" style={{ marginBottom: 12 }}>
+      <div className="eyebrow">In hindsight</div>
+      <div className="hs-grid">
+        {rows.map((r) => (
+          <div key={r.roster}>
+            <div style={{ fontSize: 13.5 }}>{who(r)}</div>
+            <div className="mono" style={{ fontSize: 26 }}>{f2(r.started)}</div>
+            <div className="muted" style={{ fontSize: 12 }}>lineup points from the return · {r.held} still rostered{r.pending ? ` · ${r.pending} pick${r.pending > 1 ? 's' : ''} not yet used` : ''}</div>
+          </div>
+        ))}
+      </div>
+      <p style={{ fontSize: 13.5, margin: '8px 0 0' }}>
+        {sorted.every((r) => r.started === 0) ? 'Nothing from this deal has scored in a GLDL lineup yet.'
+          : gap < 15 ? 'Close to even so far in points that actually counted.'
+          : <>So far, {who(sorted[0])} has gotten {f2(gap)} more lineup points out of it.</>}
+        {' '}{anyPending ? 'Unused picks mean the story isn’t finished.' : ''} Points only; it doesn’t count playoff runs, depth or what the deal let anyone else do.
+      </p>
+    </section>
   );
 }
 
@@ -217,12 +258,13 @@ export function PlayerPage() {
   const tl = moves.data ? playerTimeline(moves.data.events, pid) : [];
   const stints = useMemo(() => {
     if (!moves.data) return [];
-    const byRoster = new Map<string, { season: string; roster: number; total: number; started: number; weeks: number }>();
+    const byRoster = new Map<string, { season: string; roster: number; total: number; started: number; weeks: number; starts: number; out: number }>();
     for (const w of moves.data.wr) {
       if (!w.players.includes(pid)) continue;
       const k = `${w.season}:${w.roster}`;
-      const cur = byRoster.get(k) ?? { season: w.season, roster: w.roster, total: 0, started: 0, weeks: 0 };
-      cur.total += w.pp[pid] ?? 0; cur.weeks++; if (w.starters.includes(pid)) cur.started += w.pp[pid] ?? 0;
+      const cur = byRoster.get(k) ?? { season: w.season, roster: w.roster, total: 0, started: 0, weeks: 0, starts: 0, out: 0 };
+      const pts = w.pp[pid] ?? 0;
+      cur.total += pts; cur.weeks++; if (w.starters.includes(pid)) { cur.started += pts; cur.starts++; } else if (pts === 0) cur.out++;
       byRoster.set(k, cur);
     }
     return [...byRoster.values()].sort((a, b) => b.season.localeCompare(a.season));
@@ -231,6 +273,7 @@ export function PlayerPage() {
   return (
     <>
       <Head crumb="Player" title={name}>{p && <span className="mono muted">{[p.position, p.team].filter(Boolean).join(' · ')}</span>}</Head>
+      <PlayerBio pid={pid} />
       {!moves.data ? <Loading all={all} moves={moves} need="The player timeline" /> : (
         <div className="grid g2e">
           <section>
@@ -239,10 +282,17 @@ export function PlayerPage() {
           </section>
           <section>
             <div className="sechead"><h2>Production by team</h2></div>
-            <div className="tbl-wrap card"><table className="tbl">
-              <thead><tr><th>Season</th><th>Team</th><th className="num">Weeks</th><th className="num">Produced</th><th className="num">Started</th></tr></thead>
-              <tbody>{stints.map((s) => <tr key={s.season + s.roster}><td className="mono">{s.season}</td><td><Owner all={all.data} season={s.season} roster={s.roster} /></td><td className="num">{s.weeks}</td><td className="num">{f2(s.total)}</td><td className="num">{f2(s.started)}</td></tr>)}</tbody>
-            </table></div>
+            <DataTable rows={stints} rowKey={(s) => s.season + s.roster} initial={{ key: 'season', dir: 'desc' }} cols={[
+              { key: 'season', label: 'Season', value: (s) => s.season, render: (s) => <span className="mono">{s.season}</span> },
+              { key: 'team', label: 'Team', render: (s) => <Owner all={all.data} season={s.season} roster={s.roster} /> },
+              { key: 'weeks', label: 'Weeks', num: true, value: (s) => s.weeks, info: 'Weeks on that roster with scoring data.' },
+              { key: 'total', label: 'Produced', num: true, value: (s) => s.total, render: (s) => f2(s.total), info: 'Every point he scored while on that roster.' },
+              { key: 'started', label: 'Counted', num: true, value: (s) => s.started, render: (s) => f2(s.started), info: 'Points that counted in that team’s lineup.' },
+              { key: 'bench', label: 'Bench', num: true, value: (s) => s.total - s.started, render: (s) => f2(s.total - s.started), hideMobile: true, info: 'Points scored while on the bench.' },
+              { key: 'starts', label: 'Starts', num: true, value: (s) => s.starts, render: (s) => `${s.starts}/${s.weeks}`, info: 'Weeks started out of weeks rostered.' },
+              { key: 'out', label: 'Sat out', num: true, value: (s) => s.out, hideMobile: true, info: 'Bench weeks with zero points: usually injured, inactive or on bye.' },
+            ]} />
+            <Link to={`/explore/usage?q=${encodeURIComponent(name)}`} className="eyebrow">Compare usage across managers ›</Link>
             {!stints.length && <div className="empty">No weekly player scoring in the data.</div>}
             <p className="muted" style={{ fontSize: 12.5 }}>Produced: every point the player scored while on that roster. Started: points that counted in that team’s lineup.</p>
           </section>
@@ -255,12 +305,11 @@ export function PlayerPage() {
 // ---------------- drafts ----------------
 
 export function Drafts() {
-  const all = useAll(); const moves = useMoves(all.data); const players = usePlayers();
+  const all = useAll(); const moves = useMoves(all.data);
   const drafts = (moves.data?.events ?? []).filter((e) => e.kind === 'draft');
   const seasons = [...new Set(drafts.map((d) => d.season))].sort().reverse();
   const [sel, setSel] = useState<string>();
   const season = sel ?? seasons[0];
-  const list = drafts.filter((d) => d.season === season).sort((a, b) => a.draft!.pickNo - b.draft!.pickNo);
   return (
     <>
       <Head crumb="Drafts" title="Draft classes"><DataStatus states={[all, moves]} /></Head>
@@ -268,25 +317,9 @@ export function Drafts() {
       {!moves.data ? <Loading all={all} moves={moves} need="Draft classes" /> : !seasons.length ? <div className="card empty">No drafts found in Sleeper.</div> : (
         <>
           <div className="chips">{seasons.map((s) => <button key={s} className={`chip ${s === season ? 'on' : ''}`} onClick={() => setSel(s)}>{s}</button>)}</div>
-          <div className="tbl-wrap card" style={{ marginTop: 10 }}><table className="tbl">
-            <thead><tr><th>Pick</th><th>Player</th><th>Selected by</th><th className="hide-m">Original owner</th><th className="num">Produced</th><th className="num">Started for drafter</th></tr></thead>
-            <tbody>{list.map((e) => {
-              const pid = e.legs[0].asset.slice(7), to = e.legs[0].to!;
-              const orig = parsePick(e.draft!.pick).orig;
-              const total = moves.data!.wr.filter((w) => w.season >= e.season && w.players.includes(pid)).reduce((s, w) => s + (w.pp[pid] ?? 0), 0);
-              const started = production(moves.data!.wr, pid, to, e).started;
-              return (
-                <tr key={e.id}>
-                  <td className="rk">{e.draft!.round}.{String(e.draft!.slot).padStart(2, '0')}</td>
-                  <td className="mgr"><Link to={`/explore/player/${pid}`} style={{ color: 'inherit' }}>{assetLabel(e.legs[0].asset, players.data)}</Link></td>
-                  <td><Owner all={all.data} season={e.season} roster={to} />{orig !== to && <span className="tag">traded pick</span>}</td>
-                  <td className="hide-m">{orig !== to ? <Owner all={all.data} season={e.season} roster={orig} /> : <span className="muted">same</span>}</td>
-                  <td className="num">{f2(total)}</td><td className="num">{f2(started)}</td>
-                </tr>
-              );
-            })}</tbody>
-          </table></div>
-          <p className="muted" style={{ fontSize: 12.5 }}>Produced: all points since selection while on any GLDL roster. Started for drafter: points that counted in the drafting team’s lineup. “Traded pick” rows are the tracker of who was ultimately selected with traded picks.</p>
+          <div style={{ height: 6 }} />
+          <DraftClass season={season} />
+          <p className="muted" style={{ fontSize: 12.5 }}>2021’s startup draft happened outside Sleeper; those players show as “Original roster” on team pages. Value numbers are estimates from the <Link to="/trade-lab?tab=how">trade lab model</Link>.</p>
         </>
       )}
     </>
@@ -327,15 +360,20 @@ export function Power() {
     <>
       <Head crumb="Power" title="Power rankings"><SeasonSelect all={all.data} season={season} set={set} /></Head>
       <div className="status" style={{ marginBottom: 8 }}>{lastDone} completed week{lastDone === 1 ? '' : 's'} · {future.length ? `${future.length / 1} games remaining` : 'regular season complete'}</div>
-      <div className="tbl-wrap card"><table className="tbl">
-        <thead><tr><th>#</th><th>Manager</th><th className="num">Power</th><th className="num">Record</th><th className="num hide-m">All-play</th><th className="num hide-m">xW</th><th className="num">Luck</th><th className="num hide-m">PPG</th><th className="num hide-m">Past SOS</th><th className="num hide-m">Left SOS</th><th className="num hide-m">Missed pts</th></tr></thead>
-        <tbody>{a.map((t) => { const team = sd.teams.find((x) => x.key === t.key)!; const ms = missed.get(t.key); return (
-          <tr key={t.key}><td className="rk">{t.powerRank}</td><td className="mgr"><People ids={team.people} /><span className="sub">{team.teamName}</span></td>
-            <td className="num"><b>{t.power.toFixed(1)}</b></td><td className="num">{t.wins}–{t.losses}{t.ties ? `–${t.ties}` : ''}</td><td className="num hide-m">{t.allPlayW}–{t.allPlayL}</td>
-            <td className="num hide-m">{t.expectedWins.toFixed(1)}</td><td className="num" style={{ color: t.luck > 0.5 ? 'var(--ok)' : t.luck < -0.5 ? 'var(--s5)' : undefined }}>{t.luck >= 0 ? '+' : ''}{t.luck.toFixed(1)}</td>
-            <td className="num hide-m">{f2(t.ppg)}</td><td className="num hide-m">{f2(t.pastSos)}</td><td className="num hide-m">{t.remainingSos != null ? f2(t.remainingSos) : '—'}</td>
-            <td className="num hide-m">{ms ? f2(ms.opt - ms.act) : '—'}</td></tr>); })}</tbody>
-      </table></div>
+      <DataTable rows={a} rowKey={(t) => t.key} cols={[
+        { key: 'rk', label: '#', value: (t) => t.powerRank, desc: false, render: (t) => <span className="rk">{t.powerRank}</span> },
+        { key: 'mgr', label: 'Manager', render: (t) => { const team = sd.teams.find((x) => x.key === t.key)!; return <span className="mgr"><People ids={team.people} badge /><span className="sub">{team.teamName}</span></span>; } },
+        { key: 'power', label: 'Power', num: true, value: (t) => t.power, render: (t) => <span className="pbar"><i style={{ width: `${t.power}%` }} /><b>{t.power.toFixed(1)}</b></span>, info: '0–100. 60% season all-play, 25% all-play over the last four weeks, 15% actual win %.' },
+        { key: 'rec', label: 'Record', num: true, value: (t) => t.wins + t.ties / 2, render: (t) => `${t.wins}–${t.losses}${t.ties ? `–${t.ties}` : ''}` },
+        { key: 'ap', label: 'All-play', num: true, value: (t) => t.allPlayPct, render: (t) => `${t.allPlayW}–${t.allPlayL}`, hideMobile: true, info: 'Record if you played everyone every week.' },
+        { key: 'xw', label: 'xW', num: true, value: (t) => t.expectedWins, render: (t) => t.expectedWins.toFixed(1), hideMobile: true, info: 'Expected wins: the weekly share of teams you outscored, added up.' },
+        { key: 'luck', label: 'Luck', num: true, value: (t) => t.luck, render: (t) => <span style={{ color: t.luck > 0.5 ? 'var(--ok)' : t.luck < -0.5 ? 'var(--s5)' : undefined }}>{t.luck >= 0 ? '+' : ''}{t.luck.toFixed(1)}</span>, info: 'Actual wins minus expected wins.' },
+        { key: 'ppg', label: 'PPG', num: true, value: (t) => t.ppg, render: (t) => f2(t.ppg), hideMobile: true, info: 'Points per game.' },
+        { key: 'sd', label: 'Boom/bust', num: true, value: (t) => t.sd, render: (t) => f2(t.sd), hideMobile: true, info: 'Standard deviation of weekly scores. Higher means more week-to-week swing.' },
+        { key: 'psos', label: 'Past SOS', num: true, value: (t) => t.pastSos, render: (t) => f2(t.pastSos), hideMobile: true, info: 'Average points per game of opponents already faced.' },
+        { key: 'rsos', label: 'Left SOS', num: true, value: (t) => t.remainingSos ?? null, render: (t) => (t.remainingSos != null ? f2(t.remainingSos) : '—'), hideMobile: true, info: 'Average points per game of remaining opponents.' },
+        { key: 'miss', label: 'Missed pts', num: true, value: (t) => { const ms = missed.get(t.key); return ms ? ms.opt - ms.act : null; }, render: (t) => { const ms = missed.get(t.key); return ms ? f2(ms.opt - ms.act) : '—'; }, info: 'Best possible lineup each week minus what was actually started, added up.' },
+      ]} />
       <p className="muted show-m" style={{ fontSize: 12.5 }}>Turn your phone sideways for all-play, points per game, schedule strength and missed points.</p>
       <details className="card pad" style={{ marginTop: 12 }} open>
         <summary style={{ cursor: 'pointer', fontWeight: 700 }}>How these are calculated</summary>
@@ -382,14 +420,20 @@ export function Odds() {
         <select id="asof" value={asOf} onChange={(e) => { setPicks({}); set('asof', e.target.value); }}>{Array.from({ length: inp.lastDone + 1 }, (_, i) => i).map((w) => <option key={w} value={w}>{w === 0 ? 'Preseason' : `After Week ${w}`}</option>)}</select>
         <span className="status">{remaining.length} games left in this view{asOf < inp.lastDone ? ' · rewound: later results are treated as unplayed' : ''}</span>
       </div>
-      <div className="tbl-wrap card" style={{ marginTop: 10 }}><table className="tbl">
-        <thead><tr><th>Manager</th>{divisional && <th>Div</th>}<th className="num">Record</th><th className="num">Playoffs</th>{divisional && <th className="num">Bye</th>}<th>Proven status</th><th className="num hide-m">Avg wins</th></tr></thead>
-        <tbody>{rows.map((t) => { const s = sims.find((x) => x.key === t.key)!; const st = sc.st.get(t.key)!; const pr = proofs.get(t.key)!; void st;
-          const rec = played.reduce((r, g) => { if (g.a === t.key) { r[g.aPts > g.bPts ? 0 : g.aPts < g.bPts ? 1 : 2]++; } if (g.b === t.key) { r[g.bPts > g.aPts ? 0 : g.bPts < g.aPts ? 1 : 2]++; } return r; }, [0, 0, 0]);
-          return <tr key={t.key}><td className="mgr"><People ids={tn(t.key).people} /></td>{divisional && <td className="mono">{t.div}</td>}<td className="num">{rec[0]}–{rec[1]}{rec[2] ? `–${rec[2]}` : ''}</td>
-            <td className="num"><b>{pct(s.playoff)}</b></td>{divisional && <td className="num">{pct(s.bye)}</td>}
-            <td><span className={`tag ${pr === 'eliminated' ? 'live' : pr.startsWith('clinched') ? 'conf' : ''}`}>{label[pr]}</span></td><td className="num hide-m">{s.avgWins.toFixed(1)}</td></tr>; })}</tbody>
-      </table></div>
+      <div style={{ marginTop: 10 }} />
+      <DataTable rows={rows.map((t) => {
+        const s = sims.find((x) => x.key === t.key)!, pr = proofs.get(t.key)!;
+        const rec = played.reduce((r, g) => { if (g.a === t.key) { r[g.aPts > g.bPts ? 0 : g.aPts < g.bPts ? 1 : 2]++; } if (g.b === t.key) { r[g.bPts > g.aPts ? 0 : g.bPts < g.aPts ? 1 : 2]++; } return r; }, [0, 0, 0]);
+        return { t, s, pr, rec };
+      })} rowKey={(r) => r.t.key} cols={[
+        { key: 'mgr', label: 'Manager', value: (r) => tn(r.t.key).teamName, render: (r) => <span className="mgr"><People ids={tn(r.t.key).people} badge /></span> },
+        ...(divisional ? [{ key: 'div', label: 'Div', value: (r: { t: OTeam }) => r.t.div, render: (r: { t: OTeam }) => <span className="mono">{r.t.div}</span> }] : []),
+        { key: 'rec', label: 'Record', num: true, value: (r) => r.rec[0] + r.rec[2] / 2, render: (r) => `${r.rec[0]}–${r.rec[1]}${r.rec[2] ? `–${r.rec[2]}` : ''}` },
+        { key: 'po', label: 'Playoffs', num: true, value: (r) => r.s.playoff, render: (r) => <span className="pbar"><i style={{ width: `${r.s.playoff * 100}%` }} /><b>{pct(r.s.playoff)}</b></span>, info: `Share of 4,000 simulated finishes where the team makes the top ${cut}${divisional ? ' of its division' : ''}.` },
+        ...(divisional ? [{ key: 'bye', label: 'Bye', num: true, value: (r: { s: { bye: number } }) => r.s.bye, render: (r: { s: { bye: number } }) => pct(r.s.bye), info: 'Share of simulations where the team wins its division and the first-round bye.' }] : []),
+        { key: 'proof', label: 'Proven status', value: (r) => ({ 'clinched-bye': 0, clinched: 1, alive: 2, 'too-early': 3, eliminated: 4 } as Record<Proof, number>)[r.pr], desc: false, render: (r) => <span className={`tag ${r.pr === 'eliminated' ? 'live' : r.pr.startsWith('clinched') ? 'conf' : ''}`}>{label[r.pr]}</span>, info: 'Mathematically certain outcomes, checked against every possible win/loss result.' },
+        { key: 'avg', label: 'Avg wins', num: true, value: (r) => r.s.avgWins, render: (r) => r.s.avgWins.toFixed(1), hideMobile: true, info: 'Average final win total across the simulations.' },
+      ]} />
       <p className="muted" style={{ fontSize: 12.5 }}>Simulated odds (4,000 runs) score each remaining game from both teams’ points per game and spread so far, pulled 30% toward the league average. They describe likelihood, not certainty. <b>Proven status</b> comes from checking every possible win/loss outcome{remaining.length > 16 ? ' and needs 16 or fewer games left' : ''}; any tie that would fall to Points For counts against the team, so “clinched” and “eliminated” hold no matter the scores. Top {cut}{divisional ? ' per division qualify; No. 1 seeds get byes' : ' overall qualify'}. Tiebreakers follow <Link to={ruleHref(sr.tiebreakRule, sr.book)}>{sr.tiebreakRule}</Link> of the {sr.label}{sr.headToHead ? '' : ' (no head-to-head step)'}.</p>
       {remaining.length > 0 && (
         <section>
@@ -514,9 +558,10 @@ export function Recap() {
 
 // ---------------- awards (B2) ----------------
 
-export function AwardsPanel() {
+export function AwardsPanel({ presentable }: { presentable?: boolean } = {}) {
   const all = useAll(); const moves = useMoves(all.data); const players = usePlayers();
   const [sel, setSel] = useState<string>();
+  const [show, setShow] = useState<number | null>(null);
   if (!all.data) return <section className="card pad"><h3>Award leaders (B2)</h3><div className="empty">Loads from Sleeper.</div></section>;
   const season = sel ?? all.data.seasons[0].season;
   const sd = all.data.seasons.find((s) => s.season === season)!;
@@ -551,9 +596,33 @@ export function AwardsPanel() {
   ];
   return (
     <section className="card pad">
-      <div className="sechead" style={{ margin: 0 }}><h3>Award leaders (B2)</h3><select aria-label="Award season" value={season} onChange={(e) => setSel(e.target.value)}>{all.data.seasons.map((s) => <option key={s.season}>{s.season}</option>)}</select></div>
+      <div className="sechead" style={{ margin: 0 }}><h3>Award leaders (B2)</h3><span className="chips">{presentable && <button className="chip on" onClick={() => setShow(0)}>Present</button>}<select aria-label="Award season" value={season} onChange={(e) => setSel(e.target.value)}>{all.data.seasons.map((s) => <option key={s.season}>{s.season}</option>)}</select></span></div>
+      {show != null && <AwardShow season={season} rows={rows} i={show} set={setShow} />}
       {rows.map(([k, v, pending]) => <div key={k} className="ev"><div><div className="what">{k}{pending && <span className="tag tent">pending official selection</span>}</div><div style={{ fontSize: 13.5 }}>{v}</div></div><Link className="mono" to="/rules/B2">B2</Link></div>)}
       <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>Leaders by the B2 wording, regular season unless noted. Most Improved uses wins first, then points. Free Agent Acquisition counts points scored for the acquiring team after the pickup. Rookie of the Year uses that season’s draft picks. Officials make the final selections.</p>
     </section>
+  );
+}
+
+/** Full-screen, one award at a time, for the meeting TV. */
+function AwardShow({ season, rows, i, set }: { season: string; rows: [string, ReactNode, boolean?][]; i: number; set: (n: number | null) => void }) {
+  const [k, v, pending] = rows[i];
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') set(null); if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); set(Math.min(i + 1, rows.length - 1)); } if (e.key === 'ArrowLeft') set(Math.max(0, i - 1)); };
+    window.addEventListener('keydown', key); document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('keydown', key); document.body.style.overflow = ''; };
+  }, [i, rows.length, set]);
+  return createPortal(
+    <div className="stage" role="dialog" aria-modal="true" aria-label={`${season} awards`}>
+      <div className="stage-tools"><button onClick={() => set(null)}>Close</button></div>
+      <div className="eyebrow" style={{ color: 'var(--gold)', letterSpacing: '.2em' }}>{season} GLDL awards · {i + 1} of {rows.length}</div>
+      <div key={i} className="award-card">
+        <div className="aw">{k}</div>
+        <div className="nm" style={{ fontSize: 'clamp(26px, 5vw, 48px)' }}>{v}</div>
+        {pending && <div className="tag tent">pending official selection</div>}
+      </div>
+      <div className="chips"><button className="chip" disabled={i === 0} onClick={() => set(i - 1)}>Back</button><button className="chip on big" onClick={() => (i < rows.length - 1 ? set(i + 1) : set(null))}>{i < rows.length - 1 ? 'Next award' : 'Done'}</button></div>
+    </div>,
+    document.body,
   );
 }

@@ -25,7 +25,9 @@ beforeAll(async () => {
   db = new PGlite({ extensions: { pgcrypto } });
   await db.exec(read('test/auth_stub.sql'));
   await db.exec(read('migrations/20261219000001_gldl.sql'));
+  await db.exec(read('migrations/20261219000002_join_code.sql'));
   await db.exec(read('seed.sql'));
+  await db.exec(`select public.admin_set_join_code('lake-effect-27')`);
   const people = ['ryan-gaunder', 'alex-warman', 'kyle-gaunder', 'lucas-meyer', 'colin-brushwyler', 'john-baird', 'jake-taylor', 'kyle-krager', 'creighton-lee', 'curtis-elliot', 'josiah-goff'];
   for (const [i, p] of people.entries()) {
     ids[p] = uid(i + 1);
@@ -241,5 +243,35 @@ describe('schedule (C2) on the server', () => {
     await as('kyle-gaunder', `select public.reveal_schedule_week('2027', 3)`);
     pub = (await as(null, `select public.published_schedule('2027') s`)).rows[0] as typeof pub;
     expect(pub.s.weeks).toHaveLength(3);
+  });
+});
+
+describe('joining with the league code', () => {
+  it('keeps the setup function out of reach of the website', async () => {
+    await fails(as('kyle-gaunder', `select public.admin_set_join_code('hacked-code')`), /permission denied/);
+    await fails(as(null, `select public.claim_member('lake-effect-27', 'lucas-meyer')`), /permission denied/);
+  });
+  it('lets a new account claim a freed name with the right code, once', async () => {
+    await as('kyle-gaunder', `select public.unlink_member((select id from public.members where person_id = 'lucas-meyer'))`);
+    const spots = await as(null, `select person_id from public.open_spots()`);
+    expect(spots.rows.map((r) => (r as { person_id: string }).person_id)).toEqual(['lucas-meyer']);
+    ids['newbie'] = uid(77);
+    await db.exec(`insert into auth.users values ('${ids.newbie}', 'Lucas.New@Example.com')`);
+    const bad = await as('newbie', `select (public.claim_member('wrong-code', 'lucas-meyer')).id`);
+    expect((bad.rows[0] as { id: string | null }).id).toBeNull();
+    await fails(as('newbie', `select public.claim_member('lake-effect-27', 'ryan-gaunder')`), /already has an account/);
+    const ok = await as('newbie', `select (public.claim_member('lake-effect-27', 'lucas-meyer')).email`);
+    expect((ok.rows[0] as { email: string }).email).toBe('lucas.new@example.com');
+    await fails(as('newbie', `select public.claim_member('lake-effect-27', 'lucas-meyer')`), /already linked/);
+    await fails(as('stranger', `select public.claim_member('lake-effect-27', 'lucas-meyer')`), /already has an account/);
+  });
+  it('locks out after five wrong codes in an hour', async () => {
+    for (let i = 0; i < 5; i++) await as('stranger', `select public.claim_member('nope-nope', 'josiah-goff')`);
+    await fails(as('stranger', `select public.claim_member('lake-effect-27', 'lucas-meyer')`), /Too many wrong codes/);
+  });
+  it('only officials change the code or free a name', async () => {
+    await fails(as('lucas-meyer', `select public.set_join_code('new-code-99')`), /League Officials only/);
+    await fails(as('jake-taylor', `select public.unlink_member((select id from public.members where person_id = 'john-baird'))`), /League Officials only/);
+    await as('alex-warman', `select public.set_join_code('new-code-99')`);
   });
 });

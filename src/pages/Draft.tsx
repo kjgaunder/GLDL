@@ -7,6 +7,7 @@ import { teamPeopleLabel } from '../lib/model';
 import { allEvents } from '../lib/calendar';
 import { Countdown, DataStatus, EventRow, People, realError } from '../components/ui';
 import { Reveal } from '../components/Reveal';
+import { LotteryStage } from '../components/LotteryStage';
 import { cryptoRng, exactOdds, keeperCuts, simulateDraw, type DrawResult } from '../lib/lottery';
 import { draftCenter, teamLabelById, type TradedPick } from '../lib/draftCenter';
 import { api, backendReady } from '../lib/backend';
@@ -32,6 +33,7 @@ export default function Draft() {
   const label = (id: string) => (cur ? teamLabelById(cur.teams, id) : id);
   const odds = dc ? exactOdds(dc.picks) : {};
   const [sim, setSim] = useState<DrawResult[] | null>(null);
+  const [stage, setStage] = useState<{ results: DrawResult[]; title: string } | null>(null);
   const drawn = official.data?.status === 'drawn' ? official.data.results ?? null : null;
   const order = dc?.order(drawn ? drawn.map((r) => r.original_team) : undefined);
   const owner = (rid: number) => { const t = cur?.teams.find((x) => x.rosterId === rid); return t ? teamPeopleLabel(t.people) : `Roster ${rid}`; };
@@ -39,6 +41,7 @@ export default function Draft() {
 
   return (
     <>
+      {stage && <LotteryStage results={stage.results} title={stage.title} label={label} onClose={() => setStage(null)} />}
       <div className="pagehead"><div><div className="eyebrow">Draft Center</div><h1>{dc ? `${dc.draftSeason} draft` : 'Draft'}</h1></div><DataStatus states={[current]} /></div>
       <div className="grid g2">
         <div>
@@ -69,7 +72,10 @@ export default function Draft() {
           {drawn && dc && (
             <section>
               <div className="sechead"><h2>Official results</h2><span className="eyebrow">Drawn {official.data?.drawn_at ? `${fmtDate(new Date(official.data.drawn_at))} · ${fmtTime(new Date(official.data.drawn_at))} ET` : ''}</span></div>
-              <div className="card pad"><Reveal results={drawn} label={label} pool={dc.picks.map((p) => p.current_team)} /></div>
+              <div className="card pad">
+                <button className="chip on big" onClick={() => setStage({ results: drawn, title: `${dc.draftSeason} lottery` })} style={{ marginBottom: 12 }}>Watch the reveal</button>
+                <Reveal results={drawn} label={label} pool={dc.picks.map((p) => p.current_team)} />
+              </div>
               <details className="card pad" style={{ marginTop: 8 }}><summary style={{ cursor: 'pointer', fontWeight: 700 }}>Results receipt</summary>
                 <p style={{ fontSize: 13 }}>Inputs locked {official.data?.locked_at ? fmtDate(new Date(official.data.locked_at)) : ''}. Drawn once on the server with secure random numbers; this page replays the saved outcome.</p>
                 <table className="tbl"><thead><tr><th>Slot</th><th>Pick</th><th className="num">Entries</th><th className="num">Ticket</th></tr></thead>
@@ -85,7 +91,10 @@ export default function Draft() {
               <div className="sechead"><h2>Lottery simulator</h2><span className="tag">just for fun</span></div>
               <div className="card pad">
                 <p style={{ marginTop: 0, fontSize: 14 }}>Run as many practice draws as you like. Simulations only illustrate the odds; they can’t prove the official draw was fair, and nothing here is saved.</p>
-                <button className="chip on" onClick={() => setSim(simulateDraw(dc.picks, cryptoRng))}>{sim ? 'Run another simulation' : 'Simulate a draw'}</button>
+                <div className="chips">
+                  <button className="chip on" onClick={() => { const r = simulateDraw(dc.picks, cryptoRng); setSim(r); setStage({ results: r, title: 'Practice draw' }); }}>{sim ? 'Run another simulation' : 'Simulate a draw'}</button>
+                  <button className="chip" onClick={() => setSim(simulateDraw(dc.picks, cryptoRng))}>Quick result</button>
+                </div>
                 {sim && <div style={{ marginTop: 12 }}><Reveal key={JSON.stringify(sim)} results={sim} label={label} pool={dc.picks.map((p) => p.current_team)} autoStart /></div>}
               </div>
             </section>
