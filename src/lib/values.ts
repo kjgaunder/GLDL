@@ -49,8 +49,8 @@ export interface PVal {
  * `now` the Win-Now rating, both on the 0–10,000 scale, so every screen that reads values uses the same numbers.
  */
 export function playerValues(players: Record<string, SPlayer>, cur: SStatLine[] | undefined, prev: SStatLine[] | undefined, scoring: Record<string, number>, _slots: string[], teams: number,
-  opts: { ageOffset?: number; prev2?: SStatLine[]; rostered?: Set<string>; weekly?: Map<string, number[]>; seasons?: string[] } = {}): Map<string, PVal> {
-  const res = runValuation({ players, stats: [cur, prev, opts.prev2], seasons: opts.seasons ?? ['cur', 'prev', 'prev2'], scoring, rostered: opts.rostered ?? new Set(), weekly: opts.weekly, ageOffset: opts.ageOffset, teams });
+  opts: { ageOffset?: number; prev2?: SStatLine[]; rostered?: Set<string>; weekly?: Map<string, number[]>; seasons?: string[]; market?: { values: Map<string, number>; label: string } } = {}): Map<string, PVal> {
+  const res = runValuation({ players, stats: [cur, prev, opts.prev2], seasons: opts.seasons ?? ['cur', 'prev', 'prev2'], scoring, rostered: opts.rostered ?? new Set(), weekly: opts.weekly, ageOffset: opts.ageOffset, teams, market: opts.market });
   const out = new Map<string, PVal>();
   for (const [pid, v] of res) {
     const established = v.games >= 4 && v.diag.blend != null;

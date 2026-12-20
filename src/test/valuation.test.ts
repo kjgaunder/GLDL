@@ -79,3 +79,35 @@ describe('valuation v2 (fixture league)', () => {
     expect(spike.dyn - base.dyn).toBeLessThan(1500);
   });
 });
+
+import { parseRosterAudit, parseDynastyDealer } from '../lib/market';
+describe('valuation v2.1: outside market and gone/idle players', () => {
+  it('players with no NFL team keep only a fraction; inactive players have none', () => {
+    const L = league(); L.players.r1 = { ...L.players.r1, team: null }; L.players.r2 = { ...L.players.r2, active: false };
+    const v = run(L), base = run(league());
+    expect(v.get('r1')!.dyn).toBeLessThan(base.get('r1')!.dyn * 0.35);
+    expect(v.get('r2')!.trade).toBe(0);
+  });
+  it('a healthy player with a team who has not played this season cannot coast on last season', () => {
+    const L = league(); L.cur.splice(L.cur.findIndex((x) => x.player_id === 'r3'), 1);
+    const base = run(league()).get('r3')!, idle = run(L).get('r3')!;
+    expect(idle.diag.ppg).toBeLessThan(base.diag.ppg);
+  });
+  it('the market pulls Dynasty and Trade toward what managers pay, and K/DEF stay model-only', () => {
+    const L = league();
+    const market = { values: new Map([['r50', 7000], ['r0', 2000], ['k0', 9000]]), label: 'test' };
+    const v = runValuation({ players: L.players, stats: [L.cur, L.prev, undefined], seasons: ['2026', '2025', '2024'], scoring: { pts: 1 }, rostered: L.rostered, teams: 10, market });
+    const b = run(L);
+    expect(v.get('r50')!.trade).toBeGreaterThan(b.get('r50')!.trade + 3000); // undervalued by stats, priced by market
+    expect(v.get('r0')!.trade).toBeLessThan(b.get('r0')!.trade);
+    expect(v.get('k0')!.trade).toBe(b.get('k0')!.trade);
+    expect(v.get('r10')!.trade).toBeLessThan(b.get('r10')!.trade); // not on the market list → market says ~0
+  });
+  it('parses both market feeds and rejects junk', () => {
+    const ra: Record<string, unknown> = {}; for (let i = 0; i < 150; i++) ra[String(1000 + i)] = { sf: i * 10, '1qb': 5 };
+    expect(parseRosterAudit(ra)!.get('1005')).toBe(50);
+    expect(parseRosterAudit({ a: 1 })).toBeNull();
+    const dd = { players: Array.from({ length: 150 }, (_, i) => ({ sleeper_id: String(i), position: i === 0 ? 'QB' : 'WR', current_value: 5000 })) };
+    expect(parseDynastyDealer(dd)!.get('0')).toBe(6500); expect(parseDynastyDealer(dd)!.get('1')).toBe(5000);
+  });
+});

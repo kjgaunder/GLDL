@@ -38,3 +38,29 @@ export function tradePartners(events: MoveEvent[]) {
   }
   return [...m.values()];
 }
+
+/** One received item, explained plainly: what it scored for this team (directly, or as the player a pick became),
+ *  what happened to it, and what the team still holds because of it. */
+export interface ItemLine {
+  asset: string; became: string | null; // the player a pick turned into
+  points: number; started: number; weeks: number; // with this team, directly (pick: through the drafted player)
+  fate: 'held' | 'traded' | 'dropped' | 'pick' | 'unknown';
+  fateEvent?: MoveEvent; flippedFor: string[]; // what came back when this team traded it on
+  flipStarted: number; // lineup points this team later got from those flips
+  stillHeld: string[]; // assets this team holds today because of this item
+}
+export function itemLines(side: { roster: number; received: TreeNode[] }, wr: WeekRoster[]): ItemLine[] {
+  return side.received.map((n) => {
+    let main = n, became: string | null = null;
+    if (n.outcome.kind === 'drafted' && n.outcome.player.holder === side.roster) { main = n.outcome.player; became = main.asset; }
+    const p = nodeProduction(wr, main);
+    const o = main.outcome;
+    const fate: ItemLine['fate'] = o.kind === 'held' ? (isPick(main.asset) ? 'pick' : 'held') : o.kind === 'traded' ? 'traded' : o.kind === 'dropped' ? 'dropped' : 'unknown';
+    const later = o.kind === 'traded' ? o.received.flatMap((c) => flatten(c)).filter((x) => x.holder === side.roster) : [];
+    const seen = new Set<string>(); let flipStarted = 0;
+    for (const x of later) { const k = `${x.asset}|${x.since.ts}`; if (seen.has(k)) continue; seen.add(k); const q = nodeProduction(wr, x); if (q) flipStarted += q.started; }
+    const stillHeld = flatten(main).filter((x) => x.holder === side.roster && x.outcome.kind === 'held').map((x) => x.asset);
+    return { asset: n.asset, became, points: p?.total ?? 0, started: p?.started ?? 0, weeks: p?.weeks ?? 0, fate, fateEvent: o.kind === 'traded' || o.kind === 'dropped' ? o.event : undefined,
+      flippedFor: o.kind === 'traded' ? o.received.map((c) => c.asset) : [], flipStarted, stillHeld: [...new Set(stillHeld)] };
+  });
+}

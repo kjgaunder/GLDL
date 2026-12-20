@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
-import { HashRouter, Link, Route, Routes, useLocation } from 'react-router-dom';
+import { HashRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { LeagueProvider, useLeague } from './lib/context';
 import { BottomNav, Masthead } from './components/ui';
 import Home from './pages/Home';
@@ -40,6 +40,8 @@ const NewsPage = lazy(() => import('./pages/News'));
 const PlayersHub = lazy(() => import('./pages/Players'));
 const Rosters = lazy(() => import('./pages/Rosters'));
 const TradeLab = lazy(() => import('./pages/TradeLab'));
+const More = lazy(() => import('./pages/More'));
+import { HubBar } from './components/hubs';
 
 function ScrollTop() {
   const { pathname } = useLocation();
@@ -87,6 +89,7 @@ function Shell() {
       <Masthead seasonLabel={s ? `${s} SEASON` : undefined} />
       <main id="main" tabIndex={-1}>
         <Gate>
+        <HubBar />
         <Suspense fallback={<div style={{ paddingTop: 20 }}><Skeleton rows={6} /></div>}>
         <Routes>
           <Route path="/" element={<Home />} />
@@ -125,6 +128,11 @@ function Shell() {
           <Route path="/players/values" element={<ValuesPage />} />
           <Route path="/rosters" element={<Rosters />} />
           <Route path="/trade-lab" element={<TradeLab />} />
+          <Route path="/more" element={<More />} />
+          <Route path="/history" element={<Navigate to="/explore" replace />} />
+          <Route path="/insights" element={<Navigate to="/league/around" replace />} />
+          <Route path="/trades" element={<Navigate to="/explore/trades" replace />} />
+          <Route path="/records" element={<Navigate to="/explore/records" replace />} />
           <Route path="/draft" element={<Draft />} />
           <Route path="/rules" element={<Rules />} />
           <Route path="/rules/:id" element={<Rules />} />

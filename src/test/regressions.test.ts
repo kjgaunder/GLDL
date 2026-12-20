@@ -465,3 +465,30 @@ describe('Around the League on a full synthetic season', () => {
     expect(new Set(d.rows.map((r) => r.finish)).size).toBe(40);
   });
 });
+
+import { itemLines } from '../lib/tradeStats';
+describe('trade breakdown: what each side got out of each item', () => {
+  const st = (season: string, leg: number, ts: number) => ({ season, leg, ts });
+  const ev = (id: string, ts: number) => ({ id, kind: 'trade' as const, season: '2025', leg: 6, ts, legs: [] });
+  const wr = [1, 2, 3, 4].map((w) => ({ season: '2025', week: w + 5, roster: 1, players: ['p1', 'p2', 'p9'], starters: ['p1', 'p2', 'p9'], pp: { p1: 10, p2: 5, p9: 7 } }));
+  it('credits a pick through the drafted player, follows flips, and lists what is still held', () => {
+    const held = { asset: 'player:p1', holder: 1, since: st('2025', 6, 1), outcome: { kind: 'held' as const }, sharedWith: 0 };
+    const drafted = { asset: 'pick:2025:1:3', holder: 1, since: st('2025', 6, 1), outcome: { kind: 'drafted' as const, event: ev('d', 0), player: { asset: 'player:p9', holder: 1, since: st('2025', 6, 2), outcome: { kind: 'held' as const }, sharedWith: 0 } }, sharedWith: 0 };
+    const flipped = { asset: 'player:p2', holder: 1, since: st('2025', 6, 1), outcome: { kind: 'traded' as const, event: { ...ev('t2', 3), leg: 8 }, packageOut: ['player:p2'], received: [{ asset: 'player:p5', holder: 1, since: st('2025', 8, 3), outcome: { kind: 'held' as const }, sharedWith: 0 }] }, sharedWith: 0 };
+    const lines = itemLines({ roster: 1, received: [held, drafted, flipped] as never }, wr as never);
+    expect(lines[0]).toMatchObject({ fate: 'held', stillHeld: ['player:p1'] });
+    expect(lines[0].started).toBeGreaterThan(0);
+    expect(lines[1].became).toBe('player:p9');
+    expect(lines[2]).toMatchObject({ fate: 'traded', flippedFor: ['player:p5'], stillHeld: ['player:p5'] });
+  });
+});
+
+import { packageValue as pkgV } from '../pages/TradeLab';
+describe('trade calculator package math', () => {
+  it('four depth players do not add up to a star; a fair 2-for-1 stays close', () => {
+    expect(pkgV([2000, 2000, 2000, 2000], 8000)).toBeLessThan(8000);
+    const two = pkgV([5000, 4500], 7000), one = pkgV([7000], 7000);
+    expect(Math.abs(two - one) / one).toBeLessThan(0.25);
+    expect(pkgV([], 5000)).toBe(0);
+  });
+});

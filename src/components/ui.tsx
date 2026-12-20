@@ -1,5 +1,6 @@
+import { tabFor, type Tab } from './hubs';
 import { useState, type ReactNode } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { personById, type PersonId } from '../data/league';
 import type { AsyncState } from '../lib/hooks';
 import { useNow, usePrefersReducedMotion } from '../lib/hooks';
@@ -15,13 +16,12 @@ import { gameOdds, ownerLabel, roundedPair, type SideOdds } from '../lib/matchod
 const base = import.meta.env.BASE_URL;
 export const asset = (p: string) => base + p;
 
-const NAV = [
-  { to: '/', label: 'Home', icon: <path d="M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6h-6v6H4a1 1 0 01-1-1z" /> },
-  { to: '/league', label: 'League', icon: <path d="M4 20V10h4v10M10 20V4h4v16M16 20v-7h4v7" /> },
-  { to: '/players', label: 'Players', icon: <><circle cx="12" cy="7" r="4" /><path d="M4 21v-1a6 6 0 0112 0v1M17 11l2 2 3-4" /></> },
-  { to: '/explore', label: 'Explore', icon: <><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.5-4.5" /></> },
-  { to: '/draft', label: 'Draft', icon: <path d="M5 4h14v16H5zM9 8h6M9 12h6M9 16h3" /> },
-  { to: '/rules', label: 'Rules', icon: <path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7" /> },
+const NAV: { to: string; tab: Tab; label: string; icon: ReactNode }[] = [
+  { to: '/', tab: 'home', label: 'Home', icon: <path d="M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6h-6v6H4a1 1 0 01-1-1z" /> },
+  { to: '/league', tab: 'league', label: 'League', icon: <path d="M4 20V10h4v10M10 20V4h4v16M16 20v-7h4v7" /> },
+  { to: '/players', tab: 'players', label: 'Players', icon: <><circle cx="12" cy="7" r="4" /><path d="M4 21v-1a6 6 0 0112 0v1M17 11l2 2 3-4" /></> },
+  { to: '/explore', tab: 'history', label: 'History', icon: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></> },
+  { to: '/more', tab: 'more', label: 'More', icon: <><circle cx="5" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="19" cy="12" r="1.5" /></> },
 ];
 
 export function Masthead({ seasonLabel }: { seasonLabel?: string }) {
@@ -47,10 +47,12 @@ export function Masthead({ seasonLabel }: { seasonLabel?: string }) {
 }
 
 export function BottomNav() {
+  const { pathname } = useLocation();
+  const tab = tabFor(pathname);
   return (
     <nav className="bnav" aria-label="Main">
       {NAV.map((n) => (
-        <NavLink key={n.to} to={n.to} end={n.to === '/'} className={({ isActive }) => (isActive ? 'on' : '')}>
+        <NavLink key={n.to} to={n.to} end className={() => (n.tab === tab ? 'on' : '')} aria-current={n.tab === tab ? 'page' : undefined}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{n.icon}</svg>
           {n.label}
         </NavLink>

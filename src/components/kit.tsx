@@ -139,3 +139,14 @@ export function DataTable<T>({ rows, cols, rowKey, initial, rowClass, caption, l
     </>
   );
 }
+
+/** Long explanations collapse to one line with an info button, so pages lead with the numbers. */
+export function Fold({ children, style }: { children: ReactNode; style?: React.CSSProperties }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`fold muted ${open ? 'open' : ''}`} style={style}>
+      <button className="fold-btn" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={open ? 'Hide explanation' : 'Show explanation'}>{open ? '−' : 'ⓘ'}</button>
+      <div className="fold-body" onClick={() => setOpen(true)}>{children}</div>
+    </div>
+  );
+}

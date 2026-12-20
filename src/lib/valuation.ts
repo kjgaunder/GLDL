@@ -9,13 +9,17 @@ import type { SPlayer, SStatLine } from './sleeper';
 import { fantasyPoints } from './scoring';
 
 export const MODEL = {
-  version: '2.0.0',
+  version: '2.1.0',
   scale: { max: 10000, surplusAtMax: 15, curve: 0.85 }, // score = 10000 · min(1, surplus/15)^0.85 (fixed, so the scale is stable)
   seasonWeights: [0.55, 0.3, 0.15], // this season (scaled by games, full at 8), last season, two seasons ago
   recentWeight: 0.25,               // last five GLDL weeks, when at least three are known
   shrinkGames: 3,                   // small samples pulled toward the position's roster-replacement level
   futureWeights: [1, 0.9, 0.8, 0.65, 0.5, 0.35],
   trade: { dynasty: 0.45, winNow: 0.3, market: 0.2, gldl: 0.05 },
+  // with an outside market connected: Dynasty = 45% GLDL model + 55% market; Trade = 25% model Dynasty + 20% Win-Now + 55% market
+  withMarket: { dynModel: 0.45, dynMarket: 0.55, tradeDyn: 0.25, tradeWin: 0.2, tradeMarket: 0.55 },
+  noTeam: { win: 0.15, dyn: 0.3 },   // no NFL team (free agent or retired): most of the value goes
+  missedSeasonWeight: 0.5,          // a healthy player with a team who hasn't played this season: half-weight zero
   injuryTradeFloor: 0.5,            // an injury-only drop in Win-Now keeps half its healthy value inside Trade
   waiverRank: 3,                    // waiver replacement = the 3rd-best free agent with 4+ games
   prospectBlend: [[0, 1], [4, 0.8], [8, 0.6], [17, 0.35], [34, 0.1]] as [number, number][], // games → prospect share
@@ -36,6 +40,7 @@ export interface Diag {
   waiver: { ppg: number; pool: number; fallback: boolean; pid?: string }; surplus: number; availability: number; status: string | null;
   ageNow?: number; ageMults: number[]; seasonSurplus: number[]; dynSurplus: number; prospectShare: number; prospectSurplus: number | null;
   keeperScore: number; healthyWin: number; consistency: { sd: number; mean: number; n: number } | null; missing: string[];
+  market?: number | null; dynModel?: number;
 }
 export interface Valuation {
   pid: string; pos: Pos; win: number; dyn: number; trade: number; tier: string; conf: Confidence; confWhy: string;
@@ -69,6 +74,7 @@ const CONF: Confidence[] = ['Very High', 'High', 'Moderate', 'Low', 'Very Low'];
 export interface EngineInput {
   players: Record<string, SPlayer>; stats: (SStatLine[] | undefined)[]; seasons: string[]; scoring: Record<string, number>;
   rostered: Set<string>; weekly?: Map<string, number[]>; ageOffset?: number; teams?: number; ownerOf?: Map<string, number>;
+  market?: { values: Map<string, number>; label: string };
 }
 
 export function runValuation(inp: EngineInput): Map<string, Valuation> {
@@ -77,6 +83,7 @@ export function runValuation(inp: EngineInput): Map<string, Valuation> {
   const lines = inp.stats.map((ls) => { const m = new Map<string, { pts: number; gp: number }>(); for (const l of ls ?? []) { const gp = l.stats?.gp ?? 0; if (gp > 0) m.set(l.player_id, { pts: fantasyPoints(l.stats, scoring), gp }); } return m; });
   const ageOf = (p: SPlayer) => (p.age == null ? undefined : p.age - (inp.ageOffset ?? 0));
   type Row = { pid: string; pos: Pos; seasons: Diag['seasons']; games: number; blend: number | null };
+  const seasonUnderway = lines[0].size >= 200;
   const rows: Row[] = [];
   for (const [pid, p] of Object.entries(P)) {
     const pos = posOf(p); if (!(POSITIONS as readonly string[]).includes(pos)) continue;
@@ -84,6 +91,8 @@ export function runValuation(inp: EngineInput): Map<string, Valuation> {
     const games = seasons.reduce((s, x) => s + x.games, 0);
     let wsum = 0, acc = 0;
     seasons.forEach((x, i) => { if (x.ppg == null) return; const w = MODEL.seasonWeights[i] * (i === 0 ? Math.min(1, x.games / 8) : 1); wsum += w; acc += w * x.ppg; });
+    // a healthy player who hasn't played at all this season doesn't get to coast on old seasons
+    if (wsum > 0 && seasonUnderway && seasons[0].games === 0 && !p.injury_status && pos !== 'DEF') wsum += MODEL.seasonWeights[0] * MODEL.missedSeasonWeight;
     rows.push({ pid, pos, seasons, games, blend: wsum ? acc / wsum : null });
   }
   // replacement benchmarks per position from actual GLDL ownership
@@ -135,7 +144,7 @@ export function runValuation(inp: EngineInput): Map<string, Valuation> {
   const out = new Map<string, Valuation>();
   for (const r of rows) {
     const p = P[r.pid]; const x = pre.get(r.pid)!; const d = x.d as Diag; const age = ageOf(p);
-    const missing: string[] = ['External dynasty market (not connected)', 'GLDL trade-market premiums (too few trades yet)', 'Usage and snap share', 'Remaining schedule'];
+    const missing: string[] = [...(inp.market ? [] : ['Outside dynasty market (didn’t load)']), 'GLDL trade-market premiums (too few trades yet)', 'Usage and snap share', 'Remaining schedule'];
     if (!inp.weekly?.get(r.pid)?.length) missing.push('Weekly scores (only known while on a GLDL roster)');
     const share = r.games >= 34 ? 0 : prospectShare(r.games);
     const rank = p.search_rank ?? 9999;
@@ -143,12 +152,18 @@ export function runValuation(inp: EngineInput): Map<string, Valuation> {
     if (share > 0 && rank < 9999 && p.team) prospectSurplus = sortedBy.get(r.pos)![estBy.get(r.pos)!.filter((e) => e.rank < rank).length] ?? 0;
     const dynBlend = prospectSurplus == null ? x.dynSurplus : x.dynSurplus * (1 - share) + prospectSurplus * share;
     const keeperScore = Math.max(0, Math.min(1, (keepCut * 1.25 - (dynRank.get(r.pid) ?? keepCut * 2)) / (keepCut * 0.5)));
-    const win = scoreOf(x.surplus);
-    const dyn = Math.round(scoreOf(dynBlend) * (0.95 + 0.05 * keeperScore));
+    const gone = p.active === false ? 0 : !p.team && r.pos !== 'DEF' ? 1 : 2; // 0 inactive, 1 no NFL team, 2 normal
+    const nt = MODEL.noTeam;
+    const win = gone === 0 ? 0 : Math.round(scoreOf(x.surplus) * (gone === 1 ? nt.win : 1));
+    const dynModel = gone === 0 ? 0 : Math.round(scoreOf(dynBlend) * (0.95 + 0.05 * keeperScore) * (gone === 1 ? nt.dyn : 1));
     const healthyWin = scoreOf(x.healthy);
-    const wForTrade = x.surplus < x.healthy ? Math.max(win, healthyWin * MODEL.injuryTradeFloor) : win;
-    const t = MODEL.trade; const tw = t.dynasty + t.winNow; // market and GLDL-market inputs aren't connected yet
-    const trade = Math.round((t.dynasty * dyn + t.winNow * wForTrade) / tw);
+    const wForTrade = x.surplus < x.healthy && gone === 2 ? Math.max(win, healthyWin * MODEL.injuryTradeFloor) : win;
+    const t = MODEL.trade; const tw = t.dynasty + t.winNow;
+    // outside market: K and DEF aren't priced by dynasty markets, so they stay model-only
+    const mk = inp.market && r.pos !== 'K' && r.pos !== 'DEF' ? (inp.market.values.get(r.pid) ?? 0) : null;
+    const wm = MODEL.withMarket;
+    const dyn = mk == null ? dynModel : Math.round(wm.dynModel * dynModel + wm.dynMarket * mk);
+    const trade = mk == null ? Math.round((t.dynasty * dynModel + t.winNow * wForTrade) / tw) : Math.round(wm.tradeDyn * dynModel + wm.tradeWin * wForTrade + wm.tradeMarket * mk);
     // confidence
     let ci = r.games >= 34 ? 0 : r.games >= 17 ? 1 : r.games >= 8 ? 2 : r.games >= 1 ? 3 : 4;
     let why = r.games >= 34 ? 'Lots of recent NFL games.' : r.games >= 17 ? 'About a season of recent games.' : r.games >= 8 ? 'Under a season of recent games.' : r.games >= 1 ? 'Only a few NFL games; much of the value is a prospect estimate.' : 'No recent NFL games; value is a prospect estimate or nothing.';
@@ -161,11 +176,14 @@ export function runValuation(inp: EngineInput): Map<string, Valuation> {
     if (age != null && r.pos !== 'DEF') { const a = MODEL.aging[r.pos]; drivers.push({ dir: age < a[1] ? 'up' : age <= a[2] ? 'info' : 'down', text: age < a[1] ? `Age ${age}: still developing; ${r.pos}s usually peak from ${a[1]} to ${a[2]}.` : age <= a[2] ? `Age ${age}: in the usual ${r.pos} prime (${a[1]}–${a[2]}).` : `Age ${age}: past the usual ${r.pos} prime (ends ${a[2]}), so future seasons count for less.` }); }
     if (d.status) drivers.push({ dir: 'down', text: `Listed ${d.status}: this season’s availability set to ${Math.round(d.availability * 100)}%. Dynasty only discounts the current season.` });
     if (prospectSurplus != null && share > 0.05) drivers.push({ dir: 'info', text: `${r.games} recent NFL games, so ${Math.round(share * 100)}% of Dynasty comes from a prospect estimate (Sleeper player rank placed against established players at his position).` });
+    if (mk != null) drivers.push({ dir: mk >= dynModel ? 'up' : 'down', text: `Outside dynasty market: ${mk.toLocaleString()} (${inp.market!.label}). It makes up 55% of Dynasty and Trade; GLDL’s own model says ${dynModel.toLocaleString()}.` });
+    if (gone === 1) drivers.push({ dir: 'down', text: 'No NFL team right now (free agent or retired), so most of his value is removed.' });
+    if (gone === 0) drivers.push({ dir: 'down', text: 'Sleeper lists him as inactive.' });
     if (r.pos === 'K' || r.pos === 'DEF') drivers.push({ dir: 'down', text: `Replaceable position: the free-agent ${r.pos} scores close to most starters, so the edge is small.` });
     if (keeperScore < 0.5 && r.blend != null) drivers.push({ dir: 'down', text: 'Outside the group GLDL teams would likely keep under the 20-player limit.' });
     out.set(r.pid, {
       pid: r.pid, pos: r.pos, win, dyn, trade, tier: tierOf(trade), conf: CONF[ci], confWhy: why, drivers, games: r.games, ppg: d.ppg, age, rookie: p.years_exp === 0, team: p.team,
-      diag: { ...d, prospectShare: share, prospectSurplus, keeperScore, healthyWin, missing } as Diag,
+      diag: { ...d, prospectShare: share, prospectSurplus, keeperScore, healthyWin, missing, market: mk, dynModel } as Diag,
     });
   }
   return out;

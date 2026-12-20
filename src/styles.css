@@ -618,3 +618,25 @@ td .b, .b { font-weight: 800; }
 .nowrap { white-space: nowrap; }
 @media (min-width: 900px) { .sticky-meter { position: sticky; top: 86px; z-index: 5; box-shadow: 0 8px 18px rgba(0,0,0,.08); } }
 @media (max-width: 700px) { .tb-tools .chip { padding: 4px 9px; } }
+
+/* Hubs: pages that belong together share one strip */
+.hubbar { margin: 10px 0 2px; }
+.hub-groups { display: flex; gap: 14px; overflow-x: auto; scrollbar-width: none; padding: 0 2px 4px; }
+.hub-groups a { font-family: var(--head); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; font-size: 12.5px; color: var(--muted, #6b7280); text-decoration: none; white-space: nowrap; padding: 2px 0; border-bottom: 2px solid transparent; }
+.hub-groups a.on { color: var(--ink); border-color: var(--orange, #f36032); }
+.hub-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 4px 0 6px; border-bottom: 1px solid var(--line); }
+.hub-groups::-webkit-scrollbar, .hub-tabs::-webkit-scrollbar { display: none; }
+.hub-tabs a { white-space: nowrap; padding: 6px 12px; border-radius: 999px; font-size: 13.5px; text-decoration: none; color: inherit; background: color-mix(in srgb, currentColor 6%, transparent); }
+.hub-tabs a.on { background: var(--navy); color: #fffcf1; }
+.bnav { grid-template-columns: repeat(5, 1fr); }
+.g3e { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.tb-totals { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; margin: 4px 0 8px; }
+.tb-totals b { font-size: 18px; }
+.tb-items { margin: 0 0 8px; }
+.tb-items td { vertical-align: top; padding: 8px 6px; }
+.tb-items td:first-child { width: 60%; }
+.home-links { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 6px; }
+.fold { display: flex; gap: 6px; align-items: flex-start; font-size: 13px; margin: 6px 0 10px; }
+.fold-btn { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: inherit; cursor: pointer; font-size: 12px; line-height: 1; padding: 0; }
+.fold-body { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; cursor: pointer; }
+.fold.open .fold-body { display: block; }
