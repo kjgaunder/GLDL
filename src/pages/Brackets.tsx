@@ -3,7 +3,7 @@ import { useLeague } from '../lib/context';
 import { useAll } from './exploreData';
 import { DIVISIONAL_FROM, type SeasonData, type SeasonGames } from '../lib/model';
 import { DataStatus } from '../components/ui';
-import { Skeleton } from '../components/kit';
+import { Fold, Skeleton } from '../components/kit';
 import { PastBrackets, PlayoffBrackets } from './Home';
 import { payouts } from '../data/seasonRules';
 
@@ -24,13 +24,13 @@ export default function Brackets() {
     <>
       <div className="pagehead"><div><div className="eyebrow">Postseason</div><h1>Brackets</h1></div><DataStatus states={[current, all]} /></div>
       <div className="chips" role="tablist" aria-label="Season">{seasons.map((s) => <button key={s} role="tab" aria-selected={s === season} className={`chip ${s === season ? 'on' : ''}`} onClick={() => setSp({ season: s }, { replace: true })}>{s}</button>)}</div>
-      {season && <p className="muted" style={{ fontSize: 13.5 }}>
+      {season && <Fold>
         {Number(season) >= DIVISIONAL_FROM
           ? <>Six-team divisional playoff (<Link to="/rules/F1">F1–F2</Link>): each division winner gets a bye, seeds 2 and 3 play a Wild Card, and the division winners meet in the Championship. Seeds 4 and 5 go to the Toilet Bowl, whose loser finishes last.</>
           : <>Four-team playoff with two-week matchups (2024 rulebook III.3–III.4). The losers bracket set the next draft lottery order.</>}
         {pay && <> Payouts: champion {pay.champion}, runner-up {pay.runnerUp}, third place {pay.third} ({pay.source}).</>}
         {season === '2021' && ' 2021 was played before the league moved to Sleeper; only the champion is recorded.'}
-      </p>}
+      </Fold>}
       {!sd || !sg ? (season === '2021' ? <div className="card empty">No bracket data for 2021.</div> : <Skeleton rows={6} />)
         : !started ? <div className="card empty">The {season} postseason starts in Week {start}. The bracket fills in as seeds are set.</div>
         : Number(season) >= DIVISIONAL_FROM ? <PlayoffBrackets cur={sd} sg={sg} week={isCur ? week : 99} />

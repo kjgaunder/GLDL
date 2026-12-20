@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { useLeague } from '../lib/context';
 import { useAsync } from '../lib/hooks';
 import { sleeper } from '../lib/sleeper';
-import { teamPeopleLabel } from '../lib/model';
+import { teamPeopleLabel, type SeasonData } from '../lib/model';
 import { allEvents } from '../lib/calendar';
 import { Countdown, DataStatus, EventRow, People, realError } from '../components/ui';
 import { Reveal } from '../components/Reveal';
@@ -34,9 +34,10 @@ export default function Draft() {
   const [sim, setSim] = useState<DrawResult[] | null>(null);
   const [stage, setStage] = useState<{ results: DrawResult[]; title: string } | null>(null);
   const drawn = official.data?.status === 'drawn' ? official.data.results ?? null : null;
-  const finalOrder = dc?.order(drawn ? drawn.map((r) => r.original_team) : undefined);
+  const finalOrder = drawn ? dc?.order(drawn.map((r) => r.original_team)) : null;
   const order = finalOrder ?? dc?.projected ?? null;
   const isProjected = !finalOrder && !!order;
+  const lotteryProjected = !drawn; // 1.01–1.04 are a projection until the official draw
   const [fOwner, setFOwner] = useState('all'); const [fRound, setFRound] = useState('all'); const [fTraded, setFTraded] = useState(false);
   const owner = (rid: number) => { const t = cur?.teams.find((x) => x.rosterId === rid); return t ? teamPeopleLabel(t.people) : `Roster ${rid}`; };
   const seasons = cur ? [0, 1, 2].map((i) => String(Number(cur.season) + 1 + i)) : [];
@@ -59,11 +60,10 @@ export default function Draft() {
             <div className="sechead"><h2>Lottery odds</h2><span className="eyebrow">{dc ? `${dc.dr.lotteryRule} · ${dc.dr.label}` : 'exact'}</span></div>
             {dc && dc.picks.length === 4 ? (
               <div className="tbl-wrap card"><table className="tbl">
-                <thead><tr><th>Rank</th><th>Original owner</th><th className="hide-m">Current owner</th><th className="num" title="Entries from overall rank">Base</th><th className="num" title="Toilet Bowl bonus entries">Bonus</th><th className="num">Total</th><th className="num">1.01</th><th className="num hide-m">1.02</th><th className="num hide-m">1.03</th><th className="num hide-m">1.04</th></tr></thead>
+                <thead><tr><th>Rank</th><th>Pick owner</th><th className="num" title="Entries from overall rank">Base</th><th className="num" title="Toilet Bowl bonus entries">Bonus</th><th className="num">Total</th><th className="num">1.01</th><th className="num hide-m">1.02</th><th className="num hide-m">1.03</th><th className="num hide-m">1.04</th></tr></thead>
                 <tbody>{dc.picks.map((p) => (
                   <tr key={p.pick_id}><td className="rk">{p.rank}th</td>
-                    <td className="mgr">{label(p.original_team)}<span className="sub">{p.traded ? TRADED_LABEL : 'Bonus eligible'}{p.traded && <span className="show-m"> · now {label(p.current_team)}</span>}</span></td>
-                    <td className="hide-m">{p.traded ? <b>{label(p.current_team)}</b> : <span className="muted">same</span>}</td>
+                    <td className="mgr"><b>{label(p.current_team)}</b><span className="sub">{p.traded ? `${label(p.original_team)}’s pick · ${TRADED_LABEL}` : 'Own pick · bonus eligible'}</span></td>
                     <td className="num">{p.base}</td><td className="num">{p.traded ? <span className="muted" title={TRADED_LABEL}>none</span> : p.bonusKnown ? `+${p.bonus}` : <span className="muted">pending</span>}</td><td className="num"><b>{p.entries}</b></td>
                     {odds[p.pick_id].map((o, i) => <td key={i} className={`num ${i ? 'hide-m' : ''}`}>{(o * 100).toFixed(1)}%</td>)}</tr>
                 ))}</tbody>
@@ -107,13 +107,15 @@ export default function Draft() {
           <section>
             <div className="sechead"><h2>Draft order</h2><span className="eyebrow">{dc?.dr.book === '2026' ? 'E3, F6 · 2026–27 edition' : 'G2'} · seven rounds, linear</span></div>
             {dc?.dr.book === '2026' && <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>Picks 1.05–1.10 follow reverse Championship bracket finish, so the fifth-place game counts. Rounds 2–7 follow reverse final standings. The 2027–28 rulebook changes this from the 2028 draft on.</p>}
-            {isProjected && <div className="notice info" style={{ marginBottom: 8 }}><b>Projected.</b> Placements aren’t final yet, so this order uses today’s standings: playoff teams by overall record, then the rest. Picks 1.01–1.04 are decided by the lottery. Current owners include every traded pick Sleeper reports.</div>}
+            {(isProjected || lotteryProjected) && <p className="muted small" style={{ marginTop: 0 }}><b>Projected</b>{isProjected ? ' from today’s standings' : ''}{lotteryProjected ? '; 1.01–1.04 assume the most likely lottery result (most entries picks first)' : ''}. It becomes exact after the season ends and after the lottery. Owners include every traded pick.</p>}
             {order ? order.map((round, i) => (
               <details key={i} className="rule" open={i === 0}><summary><span className="id">R{i + 1}</span><span className="ti">Round {i + 1}</span></summary>
-                <div className="body"><table className="tbl"><tbody>{round.map((p) => <tr key={p.pick}><td className="rk">{p.pick}</td><td className="mgr">{p.current === 'TBD' ? <span className="muted">Lottery</span> : label(p.current)}</td><td className="muted">{p.current !== p.original && p.original !== 'TBD' ? `via ${label(p.original)}` : ''}{isProjected && <span className="tag tent" style={{ marginLeft: 6 }}>projected</span>}</td></tr>)}</tbody></table></div>
+                <div className="body"><table className="tbl"><tbody>{round.map((p, k) => <tr key={p.pick}><td className="rk">{p.pick}</td><td className="mgr">{p.current === 'TBD' ? <span className="muted">Lottery</span> : <b>{label(p.current)}</b>}</td><td className="muted small">{p.current !== p.original && p.original !== 'TBD' ? `via ${label(p.original)}` : ''}{(isProjected || (lotteryProjected && i === 0 && k < 4)) && <span className="tag tent" style={{ marginLeft: 6 }}>{i === 0 && k < 4 && lotteryProjected ? 'lottery guess' : 'projected'}</span>}</td></tr>)}</tbody></table></div>
               </details>
             )) : <div className="card empty">The full order appears once the postseason has final placements.</div>}
           </section>
+
+          {picks.data && cur && <PicksOwned cur={cur} traded={picks.data} seasons={seasons} />}
 
           <section>
             <div className="sechead"><h2>Future pick ownership</h2><span className="eyebrow">Traded picks from Sleeper</span></div>
@@ -152,6 +154,26 @@ export default function Draft() {
         </aside>
       </div>
     </>
+  );
+}
+
+/** Every pick each team owns, at a glance. */
+function PicksOwned({ cur, traded, seasons }: { cur: SeasonData; traded: TradedPick[]; seasons: string[] }) {
+  const ord = (r: number) => ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th'][r - 1];
+  const name = (rid: number) => teamPeopleLabel(cur.teams.find((t) => t.rosterId === rid)?.people ?? []);
+  const ownerOf = (s: string, round: number, rid: number) => traded.find((p) => p.season === s && p.round === round && p.roster_id === rid)?.owner_id ?? rid;
+  return (
+    <section>
+      <div className="sechead"><h2>Picks owned</h2><span className="eyebrow">Next three drafts</span></div>
+      <div className="tbl-wrap card"><table className="tbl picks-owned">
+        <thead><tr><th>Team</th>{seasons.map((s) => <th key={s}>{s}</th>)}<th className="num">Total</th></tr></thead>
+        <tbody>{cur.teams.map((t) => {
+          const cells = seasons.map((s) => cur.teams.flatMap((o) => [1, 2, 3, 4, 5, 6, 7].filter((r) => ownerOf(s, r, o.rosterId) === t.rosterId).map((r) => ({ r, o: o.rosterId }))).sort((a, b) => a.r - b.r));
+          return <tr key={t.rosterId}><td className="mgr">{teamPeopleLabel(t.people)}</td>{cells.map((c, i) => <td key={i} className="small">{c.length ? c.map((x, k) => <span key={k} className={x.o !== t.rosterId ? 'pk-in' : ''} title={x.o !== t.rosterId ? `${name(x.o)}’s pick` : 'Own pick'}>{ord(x.r)}{x.o !== t.rosterId ? '*' : ''}{k < c.length - 1 ? ', ' : ''}</span>) : <span className="muted">none</span>}</td>)}<td className="num">{cells.reduce((a, c) => a + c.length, 0)}</td></tr>;
+        })}</tbody>
+      </table></div>
+      <p className="muted small">* acquired from another team (hover or tap for whose). Each team starts with seven picks a year.</p>
+    </section>
   );
 }
 

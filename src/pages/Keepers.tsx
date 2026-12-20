@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, backendReady, teamIdFor, type KeeperRow } from '../lib/backend';
-import { useAuth } from '../lib/auth';
 import { useAsync } from '../lib/hooks';
 import { useLeague } from '../lib/context';
 import { usePlayers } from './exploreData';
@@ -10,8 +9,9 @@ import { teamPeopleLabel, type SeasonData, type Team } from '../lib/model';
 import { fmtDate, fmtTime } from '../lib/time';
 import { Countdown, DataStatus, RuleLinks } from '../components/ui';
 import { Skeleton, TeamBadge } from '../components/kit';
-import { NotConnected, useUpcomingSeason } from './Owners';
+import { useUpcomingSeason } from './Owners';
 import type { SPlayer } from '../lib/sleeper';
+import { useValues } from './valueData';
 
 export const MAX_KEEPERS = 20;
 const POS_LIMIT: Record<string, number> = { QB: 5, K: 3, DEF: 3 };
@@ -45,29 +45,47 @@ function useKeeperData() {
   return { cur: current.data, season, players, deadline, rows, states: [current, players, rows] };
 }
 
-/** Owner page: pick up to 20 keepers before the D2 deadline. */
+/** Keeper tracker. Cuts happen in Sleeper (D2), so nothing is submitted here: the page shows where every roster stands
+ *  against the 20-player limit, who looks like a keeper by long-term value, and who is on the bubble. */
 export default function Keepers() {
-  const { member } = useAuth();
-  const K = useKeeperData();
-  if (!backendReady) return <><div className="pagehead"><div><div className="eyebrow">D2</div><h1>Keepers</h1></div></div><NotConnected what="Keeper selection" /></>;
-  const cur = K.cur;
-  const myTeam = cur && member ? cur.teams.find((t) => teamIdFor(t.people) === member.team_id) : undefined;
-  const dl = K.deadline.data ? new Date(K.deadline.data) : null;
-  const closed = !!dl && Date.now() > dl.getTime();
+  const { current } = useLeague();
+  const players = usePlayers();
+  const V = useValues();
+  const season = useUpcomingSeason();
+  const cur = current.data;
+  const [open, setOpen] = useState<number | null>(null);
+  const dl = new Date(`${season}-06-30T23:59:00-04:00`);
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow">{K.season} keepers · <RuleLinks text="D2" /></div><h1>Keepers</h1></div><DataStatus states={K.states} /></div>
+      <div className="pagehead"><div><div className="eyebrow">{season} keepers · <RuleLinks text="D2" /></div><h1>Keeper tracker</h1></div><DataStatus states={[current, players]} /></div>
       <section className="hero rise">
-        <div className="eyebrow">Deadline</div>
-        <div style={{ fontFamily: 'var(--head)', fontStyle: 'italic', fontWeight: 700, fontSize: 24 }}>{dl ? `${fmtDate(dl)} at ${fmtTime(dl)} ET` : 'June 30 at 11:59 PM ET'}</div>
-        {dl && !closed && <Countdown to={dl} />}
-        <p style={{ margin: '8px 0 0', opacity: .85, fontSize: 14 }}>Keep up to {MAX_KEEPERS} players at any position, within the D1 limits (at most 5 QBs, 3 kickers and 3 defenses). Return IR players to your roster before cutting. Everyone else goes back into the player pool. You can change your picks until the deadline; other teams’ lists stay private until then.</p>
+        <div className="eyebrow">Cut-down deadline</div>
+        <div style={{ fontFamily: 'var(--head)', fontStyle: 'italic', fontWeight: 700, fontSize: 24 }}>{fmtDate(dl)} at 11:59 PM ET</div>
+        {Date.now() < dl.getTime() && <Countdown to={dl} />}
+        <p style={{ margin: '8px 0 0', opacity: .85, fontSize: 14 }}>Cut down to {MAX_KEEPERS} in Sleeper (at most 5 QBs, 3 kickers, 3 defenses). This page just tracks it.</p>
       </section>
-      {!member ? <div className="card empty"><Link to="/signin">Sign in</Link> to pick your keepers.</div>
-        : !cur || !K.players.data ? <Skeleton rows={8} />
-        : !myTeam ? <div className="card empty">Couldn’t match your account to a team in Sleeper.</div>
-        : <KeeperPicker cur={cur} team={myTeam} season={K.season} players={K.players.data} row={K.rows.data?.find((r) => r.mine)} closed={closed} onSaved={() => K.rows.refresh()} />}
-      {closed && <AllKeepers cur={cur} rows={K.rows.data ?? []} players={K.players.data} />}
+      {!cur || !players.data ? <Skeleton rows={8} /> : (
+        <div className="tbl-wrap card"><table className="tbl">
+          <thead><tr><th>Team</th><th className="num">On roster</th><th className="num">To cut</th><th>Bubble (likely 18–22 by long-term value)</th><th /></tr></thead>
+          <tbody>{cur.teams.map((t) => {
+            const ids = rosterOf(cur, t);
+            const ranked = [...ids].sort((a, b) => (V.vals?.get(b)?.dyn ?? 0) - (V.vals?.get(a)?.dyn ?? 0));
+            const w = keeperWarnings(ids.length > MAX_KEEPERS ? ranked.slice(0, MAX_KEEPERS) : ids, ids, players.data, (id) => playerName(players.data, id)).filter((x) => !x.startsWith('No longer'));
+            const cut = Math.max(0, ids.length - MAX_KEEPERS);
+            return (<Fragment key={t.rosterId}>
+              <tr>
+                <td className="mgr"><span className="who"><TeamBadge people={t.people} size="sm" />{teamPeopleLabel(t.people)}</span></td>
+                <td className="num">{ids.length}</td>
+                <td className="num">{cut ? <b className="down">{cut}</b> : <span className="up">✓</span>}</td>
+                <td className="small">{V.vals ? ranked.slice(17, 22).map((id) => playerName(players.data, id)).join(', ') : <span className="muted">needs player values</span>}{w.length > 0 && <div className="down">{w.join(' ')}</div>}</td>
+                <td><button className="chip" onClick={() => setOpen(open === t.rosterId ? null : t.rosterId)}>{open === t.rosterId ? 'Hide' : 'Roster'}</button></td>
+              </tr>
+              {open === t.rosterId && <tr><td colSpan={5}><ol className="small keep-list">{ranked.map((id, k) => <li key={id} className={k >= MAX_KEEPERS ? 'muted' : ''}>{playerName(players.data, id)} <span className="muted">{playerPositions(players.data, id)[0]}{V.vals?.get(id) ? ` · ${Math.round(V.vals.get(id)!.dyn).toLocaleString()}` : ''}</span>{k === MAX_KEEPERS - 1 && <hr />}</li>)}</ol></td></tr>}
+            </Fragment>);
+          })}</tbody>
+        </table></div>
+      )}
+      <p className="muted small">Order is by long-term value, so it’s a guess at who each team keeps, not their real choice. Rosters update from Sleeper.</p>
     </>
   );
 }
@@ -131,26 +149,6 @@ export function KeeperPicker({ cur, team, season, players, row, closed, onSaved,
       {msg.ok && <div className="notice info" role="status" style={{ marginTop: 8 }}>{msg.ok}</div>}
       {msg.err && <div className="notice" role="alert" style={{ marginTop: 8 }}>{msg.err}</div>}
       {locked && !official && <p className="muted" style={{ fontSize: 13 }}>{row?.status === 'final' ? 'A League Official finalized your keepers.' : 'The deadline has passed. Ask the Commissioner about changes.'}</p>}
-    </section>
-  );
-}
-
-function AllKeepers({ cur, rows, players }: { cur?: SeasonData; rows: KeeperRow[]; players?: Record<string, SPlayer> }) {
-  if (!cur) return null;
-  return (
-    <section>
-      <div className="sechead"><h2>Every team’s keepers</h2></div>
-      <div className="grid g2e">
-        {cur.teams.map((t) => {
-          const k = rows.find((r) => r.team_id === teamIdFor(t.people));
-          return (
-            <div key={t.key} className="card pad">
-              <div className="who"><TeamBadge people={t.people} size="sm" /><b>{teamPeopleLabel(t.people)}</b><span className="tag">{k ? `${k.player_ids.length} kept · ${k.status}` : 'no list'}</span></div>
-              <div style={{ fontSize: 13, marginTop: 6 }}>{k?.player_ids.map((id) => playerName(players, id)).join(', ') || <span className="muted">Nothing submitted.</span>}</div>
-            </div>
-          );
-        })}
-      </div>
     </section>
   );
 }

@@ -7,8 +7,10 @@ import { divisionalBracket, standings, DIVISIONAL_FROM, teamPeopleLabel, type Ga
 import { upcoming } from '../lib/calendar';
 import { useAsync, useNow } from '../lib/hooks';
 import { HISTORY } from '../data/history';
-import { MatchRows, BracketGame, Countdown, DataStatus, People, Trophy, realError } from '../components/ui';
+import { MatchRows, Countdown, DataStatus, People, Trophy, realError } from '../components/ui';
 import { MyTeamPicker, WeekGames } from './HomeParts';
+import { BracketTree, BMini } from '../components/BracketTree';
+import { NewsTicker } from './News';
 import { SeasonReview } from './SeasonReview';
 import { StandingsTables } from './League';
 import { api, backendReady } from '../lib/backend';
@@ -45,6 +47,7 @@ export default function Home() {
       )}
       <Announcements />
       {cur && (phase === 'regular' || phase === 'playoffs') && <Suspense fallback={null}><HomeAround /></Suspense>}
+      <NewsTicker />
       {cur && (phase === 'regular' || phase === 'playoffs') && <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, margin: '-4px 0 8px', flexWrap: 'wrap' }}><MyTeamPicker cur={cur} /><Link to="/scores" className="eyebrow">All weeks & scores ›</Link></div>}
       {err && !cur && <ErrorPanel error={err} />}
       {cur && sg && phase === 'playoffs' && week <= 17 && <WeekGames cur={cur} sg={sg} week={week} sel={week} title={`Week ${week} games`} labels={sg.games} />}
@@ -104,10 +107,14 @@ export function PlayoffBrackets({ cur, sg, week, noScores }: { cur: SeasonData; 
     <>
       <section>
         <div className="sechead"><h2>Championship bracket</h2><span className="eyebrow">Weeks {start}–{start + 2}</span></div>
-        <div className="bracket">
-          <div className="bcol"><h4>Week {start} · Wild Card</h4><BracketGame g={G.wc1} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} /><BracketGame g={G.wc2} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} /></div>
-          <div className="bcol"><h4>Week {start + 1} · Semifinals and 5th place</h4><BracketGame g={G.sf1} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} /><BracketGame g={G.sf2} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} /></div>
-          <div className="bcol"><h4>Week {start + 2} · Championship and 3rd place</h4><BracketGame g={G.ch} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} payout={`Champion ${pay.champion} · Runner-up ${pay.runnerUp}`} /><BracketGame g={G.p3} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} payout={`Third place ${pay.third}`} /><BracketGame g={G.p5} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} /></div>
+        <BracketTree teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} rounds={[
+          { title: `Wk ${start} · Wild Card`, games: [G.wc1, G.wc2] },
+          { title: `Wk ${start + 1} · Semifinals`, games: [G.sf1, G.sf2] },
+          { title: `Wk ${start + 2} · Championship`, games: [G.ch], notes: [`🏆 ${pay.champion} · runner-up ${pay.runnerUp}`] },
+        ]} />
+        <div className="bt-extra">
+          <BMini g={G.p3} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} title={`Wk ${start + 2} · 3rd place`} note={`${pay.third}`} />
+          <BMini g={G.p5} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} title={`Wk ${start + 1} · 5th place`} />
         </div>
         <Fold>
           First-round byes: {byes.map((t, i) => t && <span key={i}>{i > 0 && ' and '}<b>{teamPeopleLabel(t.people)}</b></span>)}.{' '}
@@ -118,10 +125,11 @@ export function PlayoffBrackets({ cur, sg, week, noScores }: { cur: SeasonData; 
       </section>
       <section>
         <div className="sechead"><h2>Toilet Bowl</h2><span className="eyebrow">Weeks {start}–{start + 1}</span></div>
-        <div className="bracket two">
-          <div className="bcol"><h4>Week {start} · Toilet Bowl opening round</h4><BracketGame g={G.lb1} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} /><BracketGame g={G.lb2} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} /></div>
-          <div className="bcol"><h4>Week {start + 1} · Toilet Bowl Final and 7th place</h4><BracketGame g={G.tb} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} /><BracketGame g={G.p7} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} /></div>
-        </div>
+        <BracketTree teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} rounds={[
+          { title: `Wk ${start} · Opening round`, games: [G.lb1, G.lb2] },
+          { title: `Wk ${start + 1} · Toilet Bowl Final`, games: [G.tb], notes: ['Loser finishes 10th'] },
+        ]} />
+        <div className="bt-extra"><BMini g={G.p7} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} title={`Wk ${start + 1} · 7th place`} /></div>
         {(() => { const p = HISTORY.find((h) => h.season === cur.season)?.punishment; return p && <div className="notice" style={{ marginTop: 10 }}><b>On the line:</b> the Toilet Bowl Final loser finishes tenth and must {p.charAt(0).toLowerCase() + p.slice(1)} by June 30 (<Link to={rulesForSeason(cur.season).book === '2026' ? ruleHref('F10', '2026') : '/rules/B3'}>{rulesForSeason(cur.season).book === '2026' ? 'F10' : 'B3'}</Link>). The winner finishes ninth and walks away with dignity, mostly.</div>; })()}
       </section>
     </>

@@ -85,106 +85,104 @@ function Builder({ A, sp, set }: { A: LabData; sp: URLSearchParams; set: (k: str
   const cur = A.cur!;
   const [me] = useMyPerson();
   const mine = cur.teams.find((t) => me && t.people.includes(me as never));
-  const ra = Number(sp.get('a') ?? mine?.rosterId ?? cur.teams[0].rosterId);
-  const rb = Number(sp.get('b') ?? cur.teams.find((t) => t.rosterId !== ra)!.rosterId);
-  const giveRaw = (sp.get('give') ?? '').split(',').filter(Boolean);
-  const getRaw = (sp.get('get') ?? '').split(',').filter(Boolean);
-  const toggle = (k: 'give' | 'get', id: string) => { const s = new Set(k === 'give' ? give : get); if (s.has(id)) s.delete(id); else s.add(id); set(k, [...s].join(',')); };
-  const ta = cur.teams.find((t) => t.rosterId === ra)!, tb = cur.teams.find((t) => t.rosterId === rb)!;
-  const la = A.assets.get(ra) ?? [], lb = A.assets.get(rb) ?? [];
-  // Ownership check: only assets the team actually owns count. Anything else in the link is dropped and listed.
-  const give = new Set(giveRaw.filter((id) => la.some((x) => x.id === id)));
-  const get = new Set(getRaw.filter((id) => lb.some((x) => x.id === id)));
-  const dropped = [...giveRaw.filter((id) => !give.has(id)), ...getRaw.filter((id) => !get.has(id))];
+  const valid = (r: number) => cur.teams.some((t) => t.rosterId === r);
+  // Teams in the deal: ?teams=7,3,5 (any number from 2 up). Older links with ?a=&b= still work.
+  let rids = (sp.get('teams') ?? '').split(',').map(Number).filter(valid);
+  if (rids.length < 2) { const a = Number(sp.get('a') ?? mine?.rosterId ?? cur.teams[0].rosterId); const b = Number(sp.get('b') ?? cur.teams.find((t) => t.rosterId !== a)!.rosterId); rids = [a, b].filter(valid); }
+  rids = [...new Set(rids)];
+  const lists = new Map(rids.map((r) => [r, A.assets.get(r) ?? []]));
+  const ownerOf = (id: string) => rids.find((r) => lists.get(r)!.some((x) => x.id === id));
+  // Moves: ?m=asset~toRoster,…  (older give/get links convert)
+  const raw = new Map<string, number>();
+  for (const part of (sp.get('m') ?? '').split(',').filter(Boolean)) { const [id, to] = part.split('~'); raw.set(id, Number(to)); }
+  for (const id of (sp.get('give') ?? '').split(',').filter(Boolean)) raw.set(id, rids[1]);
+  for (const id of (sp.get('get') ?? '').split(',').filter(Boolean)) raw.set(id, rids[0]);
+  const moves = new Map<string, number>(); const dropped: string[] = [];
+  for (const [id, to] of raw) { const from = ownerOf(id); if (from == null) { dropped.push(id); continue; } moves.set(id, rids.includes(to) && to !== from ? to : rids.find((r) => r !== from)!); }
+  const write = (m: Map<string, number>, teams = rids) => setAll({ teams: teams.join(','), m: [...m].map(([id, to]) => `${id}~${to}`).join(',') || null, give: null, get: null, a: null, b: null });
+  const setAll = (kv: Record<string, string | null>) => { const n = new URLSearchParams(sp); for (const [k, v] of Object.entries(kv)) { if (v == null || v === '') n.delete(k); else n.set(k, v); } set('__all', n.toString()); };
+  const toggle = (id: string) => { const m = new Map(moves); if (m.has(id)) m.delete(id); else { const from = ownerOf(id)!; m.set(id, rids.find((r) => r !== from)!); } write(m); };
+  const setDest = (id: string, to: number) => { const m = new Map(moves); m.set(id, to); write(m); };
+  const changeTeam = (k: number, rid: number) => { const t = [...rids]; const old = t[k]; t[k] = rid; const m = new Map([...moves].filter(([id, to]) => ownerOf(id) !== old && to !== old)); write(m, t); };
+  const addTeam = () => { const next = cur.teams.find((t) => !rids.includes(t.rosterId)); if (next) write(moves, [...rids, next.rosterId]); };
+  const removeTeam = (rid: number) => { if (rids.length <= 2) return; const m = new Map([...moves].filter(([id, to]) => ownerOf(id) !== rid && to !== rid)); write(m, rids.filter((r) => r !== rid)); };
   const lens = (sp.get('lens') ?? 'trade') as 'trade' | 'win' | 'dyn';
-  // the same assets seen through a different rating: Win-Now gives picks nothing (they can't play this season)
   const lv = (x: Asset) => (lens === 'trade' ? x.value : x.kind === 'pick' ? (lens === 'win' ? 0 : x.value) : (A.vals!.get(x.id.slice(7))?.[lens] ?? 0));
-  const sa = la.filter((x) => give.has(x.id)), sb = lb.filter((x) => get.has(x.id));
-  const topAll = Math.max(0, ...sa.map(lv), ...sb.map(lv));
-  const va = packageValue(sa.map(lv), topAll), vb = packageValue(sb.map(lv), topAll);
+  const assetOf = (id: string) => lists.get(ownerOf(id)!)!.find((x) => x.id === id)!;
+  const moved = [...moves.keys()].map(assetOf);
+  const topAll = Math.max(0, ...moved.map(lv));
+  const sides = rids.map((r) => {
+    const out = moved.filter((x) => ownerOf(x.id) === r), inn = moved.filter((x) => moves.get(x.id) === r);
+    const vin = packageValue(inn.map(lv), topAll), vout = packageValue(out.map(lv), topAll);
+    return { r, t: cur.teams.find((t) => t.rosterId === r)!, out, inn, vin, vout, net: vin - vout };
+  });
+  const big = Math.max(1, ...sides.map((x) => Math.max(x.vin, x.vout)));
+  const fair = sides.every((x) => Math.abs(x.net) / big <= 0.1);
+  const winner = [...sides].sort((a, b) => b.net - a.net)[0], loser = [...sides].sort((a, b) => a.net - b.net)[0];
+  const two = rids.length === 2;
+  // balancing ideas (two-team deals): the team that's ahead adds something near the gap
+  const balancers = two && !fair && moved.length ? (lists.get(winner.r) ?? []).filter((x) => !moves.has(x.id) && lv(x) > 0).map((x) => ({ x, off: Math.abs(lv(x) * 0.88 - Math.abs(winner.net)) })).sort((p, q) => p.off - q.off).slice(0, 4).map((p) => p.x) : [];
   const [copied, setCopied] = useState(false);
-  const swap = () => { const n = new URLSearchParams(sp); n.set('a', String(rb)); n.set('b', String(ra)); n.set('give', [...get].join(',')); n.set('get', [...give].join(',')); ['give', 'get'].forEach((k) => { if (!n.get(k)) n.delete(k); }); set('__all', n.toString()); };
   const copy = async () => { try { await navigator.clipboard.writeText(location.href); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { prompt('Copy this link', location.href); } };
-  const diff = vb - va, big = Math.max(va, vb, 1);
-  const fair = Math.abs(diff) / big <= 0.1;
-  // balancing ideas: the side getting more adds something near the gap
-  const gapSide = diff > 0 ? 'a' : 'b';
-  const pool = (gapSide === 'a' ? la.filter((x) => !give.has(x.id)) : lb.filter((x) => !get.has(x.id))).filter((x) => lv(x) > 0);
-  const gap = Math.abs(diff);
-  const balancers = pool.map((x) => ({ x, off: Math.abs(lv(x) * 0.88 - gap) })).sort((p, q) => p.off - q.off).slice(0, 4).map((p) => p.x);
+  const name = (r: number) => teamPeopleLabel(cur.teams.find((t) => t.rosterId === r)!.people);
   return (
     <>
       <div className="trade-meter card pad sticky-meter">
-        <div className="tm-side"><TeamBadge people={ta.people} size="sm" /> <b>{teamPeopleLabel(ta.people)}</b> gets <span className="mono">{Math.round(vb)}</span></div>
-        <div className="tm-bar"><i style={{ width: `${(vb / (va + vb || 1)) * 100}%` }} /><span className="tm-mid" /></div>
-        <div className="tm-side r"><b>{teamPeopleLabel(tb.people)}</b> gets <span className="mono">{Math.round(va)}</span> <TeamBadge people={tb.people} size="sm" /></div>
-        <div className="tm-verdict">{!sa.length && !sb.length ? 'Pick assets from both sides.' : fair ? 'Within 10%: even by the model.' : <>{diff > 0 ? teamPeopleLabel(ta.people) : teamPeopleLabel(tb.people)} comes out about <b>{Math.round(gap)}</b> ahead ({Math.round(gap / big * 100)}%).</>}</div>
-        {!fair && (sa.length > 0 || sb.length > 0) && balancers.length > 0 && <div className="muted" style={{ fontSize: 13 }}>To even it, {gapSide === 'a' ? teamPeopleLabel(ta.people) : teamPeopleLabel(tb.people)} could add: {balancers.map((x, i) => <span key={x.id}>{i > 0 && ', '}<button className="linkbtn" onClick={() => toggle(gapSide === 'a' ? 'give' : 'get', x.id)}>{x.label} ({Math.round(lv(x))})</button></span>)}</div>}
+        <div className="tm-nets">{sides.map((x) => (
+          <div key={x.r} className="tm-net"><TeamBadge people={x.t.people} size="sm" /><b>{teamPeopleLabel(x.t.people)}</b>
+            <span className="muted small">gets {Math.round(x.vin).toLocaleString()} · gives {Math.round(x.vout).toLocaleString()}</span>
+            <span className={`mono ${Math.abs(x.net) / big <= 0.1 ? '' : x.net > 0 ? 'up' : 'down'}`}>{x.net >= 0 ? '+' : '−'}{Math.round(Math.abs(x.net)).toLocaleString()}</span></div>))}</div>
+        <div className="tm-verdict">{!moved.length ? 'Tap players or picks on any team to move them.' : fair ? 'Every team is within 10%: even by the model.' : <><b>{teamPeopleLabel(winner.t.people)}</b> comes out ahead{two ? '' : `; ${teamPeopleLabel(loser.t.people)} gives up the most`}.</>}</div>
+        {balancers.length > 0 && <div className="muted" style={{ fontSize: 13 }}>To even it, {name(winner.r)} could add: {balancers.map((x, i) => <span key={x.id}>{i > 0 && ', '}<button className="linkbtn" onClick={() => toggle(x.id)}>{x.label} ({Math.round(lv(x))})</button></span>)}</div>}
       </div>
       <div className="chips tb-tools" style={{ alignItems: 'center', margin: '8px 0' }}>
         <span className="eyebrow">Judge by</span>
-        {([['trade', 'Trade'], ['win', 'Win-Now'], ['dyn', 'Dynasty']] as const).map(([k, l]) => <button key={k} className={`chip ${lens === k ? 'on' : ''}`} onClick={() => set('lens', k === 'trade' ? null : k)}>{l}</button>)}
+        {([['trade', 'Value'], ['win', 'This season'], ['dyn', 'Long term']] as const).map(([k, l]) => <button key={k} className={`chip ${lens === k ? 'on' : ''}`} onClick={() => set('lens', k === 'trade' ? null : k)}>{l}</button>)}
         <span style={{ flex: 1 }} />
-        <button className="chip" onClick={swap}>⇄ Swap sides</button>
+        {rids.length < cur.teams.length && <button className="chip" onClick={addTeam}>+ Add a team</button>}
+        {two && <button className="chip" onClick={() => write(moves, [rids[1], rids[0]])}>⇄ Swap sides</button>}
         <button className="chip" onClick={copy}>{copied ? 'Link copied' : 'Copy link'}</button>
-        {(give.size > 0 || get.size > 0) && <button className="chip" onClick={() => { set('give', null); set('get', null); }}>Start over</button>}
+        {moves.size > 0 && <button className="chip" onClick={() => write(new Map())}>Start over</button>}
       </div>
-      {lens !== 'trade' && <p className="muted small" style={{ margin: '0 0 8px' }}>{lens === 'win' ? 'Win-Now: help this season only. Picks count as zero here.' : 'Dynasty: value over the next six seasons. Picks keep their Trade value.'} Asset lists below still show Trade values.</p>}
-      {dropped.length > 0 && <div className="notice" style={{ margin: '8px 0' }}>{dropped.length} asset{dropped.length > 1 ? 's' : ''} from the link {dropped.length > 1 ? 'aren’t' : 'isn’t'} on that team’s roster anymore and {dropped.length > 1 ? 'were' : 'was'} left out.</div>}
-      <div className="grid g2e">
-        <TradeSide cur={cur} t={ta} list={la} chosen={give} other={rb} onTeam={(rid) => { set('a', String(rid)); set('give', null); }} onToggle={(id) => toggle('give', id)} onClear={() => set('give', null)} />
-        <TradeSide cur={cur} t={tb} list={lb} chosen={get} other={ra} onTeam={(rid) => { set('b', String(rid)); set('get', null); }} onToggle={(id) => toggle('get', id)} onClear={() => set('get', null)} />
+      {lens === 'win' && <p className="muted small" style={{ margin: '0 0 8px' }}>This season only: picks count as zero.</p>}
+      {dropped.length > 0 && <div className="notice" style={{ margin: '8px 0' }}>{dropped.length} asset{dropped.length > 1 ? 's' : ''} from the link {dropped.length > 1 ? 'aren’t' : 'isn’t'} on these rosters anymore and {dropped.length > 1 ? 'were' : 'was'} left out.</div>}
+      <div className={rids.length > 2 ? 'g3e' : 'grid g2e'}>
+        {rids.map((r, k) => (
+          <TradeSide key={k} cur={cur} t={cur.teams.find((t) => t.rosterId === r)!} list={lists.get(r)!} chosen={new Set([...moves.keys()].filter((id) => ownerOf(id) === r))}
+            others={rids.filter((x) => x !== r)} onTeam={(rid) => changeTeam(k, rid)} onToggle={toggle} onClear={() => write(new Map([...moves].filter(([id]) => ownerOf(id) !== r)))}
+            destOf={(id) => moves.get(id)} onDest={setDest} onRemove={rids.length > 2 ? () => removeTeam(r) : undefined} />
+        ))}
       </div>
-      <ImpactTable cur={cur} vals={A.vals!} ra={ra} rb={rb} give={give} get={get} />
+      <ImpactTable cur={cur} vals={A.vals!} sides={sides.map((x) => ({ rid: x.r, out: x.out.map((a) => a.id), inn: x.inn.map((a) => a.id) }))} />
       <ValueNote />
     </>
   );
 }
 
-/** How the trade moves each team's position ranks. */
-function ImpactTable({ cur, vals, ra, rb, give, get }: { cur: SeasonData; vals: Map<string, PVal>; ra: number; rb: number; give: Set<string>; get: Set<string> }) {
-  const players = (s: Set<string>) => [...s].filter((x) => x.startsWith('player:')).map((x) => x.slice(7));
-  const pg = players(give), pr = players(get);
-  if (!pg.length && !pr.length) return null;
+type SideIO = { rid: number; out: string[]; inn: string[] };
+/** How the trade moves each team's position ranks, lineup and best 20. */
+function ImpactTable({ cur, vals, sides }: { cur: SeasonData; vals: Map<string, PVal>; sides: SideIO[] }) {
+  const pl = (l: string[]) => l.filter((x) => x.startsWith('player:')).map((x) => x.slice(7));
+  if (!sides.some((x) => pl(x.out).length || pl(x.inn).length)) return null;
   const before = teamStrength(cur, vals);
-  const after = teamStrength({ ...cur, rosters: cur.rosters.map((r) => r.roster_id === ra ? { ...r, players: [...(r.players ?? []).filter((p) => !pg.includes(p)), ...pr] } : r.roster_id === rb ? { ...r, players: [...(r.players ?? []).filter((p) => !pr.includes(p)), ...pg] } : r) }, vals);
-  const row = (rid: number) => { const b = before.find((x) => x.team.rosterId === rid)!, a = after.find((x) => x.team.rosterId === rid)!; return { b, a }; };
+  const by = new Map(sides.map((x) => [x.rid, { out: pl(x.out), inn: pl(x.inn) }]));
+  const after = teamStrength({ ...cur, rosters: cur.rosters.map((r) => { const io = by.get(r.roster_id); return io ? { ...r, players: [...(r.players ?? []).filter((p) => !io.out.includes(p)), ...io.inn] } : r; }) }, vals);
   const fmt = (b: Strength, a: Strength, p: VPos) => { const d = b.rank[p] - a.rank[p]; return <span>{a.rank[p]}{d ? <span className={d > 0 ? 'up' : 'down'}> {d > 0 ? '▲' : '▼'}{Math.abs(d)}</span> : null}</span>; };
-  return (
-    <section>
-      <TradeContext cur={cur} vals={vals} ra={ra} rb={rb} pg={pg} pr={pr} before={before} after={after} />
-      <div className="sechead"><h3>Position ranks after the trade</h3></div>
-      <div className="tbl-wrap card"><table className="tbl">
-        <thead><tr><th>Team</th>{(['QB', 'RB', 'WR', 'TE'] as VPos[]).map((p) => <th key={p} className="num">{p}</th>)}<th className="num">Starters</th></tr></thead>
-        <tbody>{[ra, rb].map((rid) => { const { a, b } = row(rid); return <tr key={rid}><td className="mgr">{teamPeopleLabel(a.team.people)}</td>{(['QB', 'RB', 'WR', 'TE'] as VPos[]).map((p) => <td key={p} className="num">{fmt(b, a, p)}</td>)}<td className="num">{Math.round(b.starters)} → <b>{Math.round(a.starters)}</b></td></tr>; })}</tbody>
-      </table></div>
-    </section>
-  );
-}
-
-/**
- * Raw totals hide roster context. This compares each team's best legal lineup (Win-Now) and its best 20 players
- * by Dynasty (the keeper limit) before and after, so a pile of depth can't buy a star on paper alone.
- */
-function TradeContext({ cur, vals, ra, rb, pg, pr, before, after }: { cur: SeasonData; vals: Map<string, PVal>; ra: number; rb: number; pg: string[]; pr: string[]; before: Strength[]; after: Strength[] }) {
   const keep20 = (ids: string[]) => ids.map((id) => vals.get(id)?.dyn ?? 0).sort((a, b) => b - a).slice(0, 20).reduce((a, c) => a + c, 0);
-  const roster = (rid: number, out: string[], inn: string[]) => { const r = cur.rosters.find((x) => x.roster_id === rid); const ids = [...new Set([...(r?.players ?? []), ...(r?.reserve ?? [])])]; return { b: ids, a: [...ids.filter((x) => !out.includes(x)), ...inn] }; };
-  const rows = [{ rid: ra, out: pg, inn: pr }, { rid: rb, out: pr, inn: pg }].map(({ rid, out, inn }) => {
-    const t = cur.teams.find((x) => x.rosterId === rid)!; const R = roster(rid, out, inn);
-    const sb = before.find((x) => x.team.rosterId === rid)!, sa = after.find((x) => x.team.rosterId === rid)!;
-    return { t, raw: inn.reduce((s2, id) => s2 + (vals.get(id)?.trade ?? 0), 0) - out.reduce((s2, id) => s2 + (vals.get(id)?.trade ?? 0), 0), win: sa.winNow - sb.winNow, keep: keep20(R.a) - keep20(R.b), spots: inn.length - out.length };
-  });
   const f = (n: number) => `${n >= 0 ? '+' : '−'}${Math.round(Math.abs(n)).toLocaleString()}`;
-  const score = (r: typeof rows[number]) => r.win + r.keep;
-  const [x, y] = rows; const gap = score(x) - score(y);
+  const rows = sides.map((x) => {
+    const io = by.get(x.rid)!; const r = cur.rosters.find((y) => y.roster_id === x.rid); const ids = [...new Set([...(r?.players ?? []), ...(r?.reserve ?? [])])];
+    const b = before.find((y) => y.team.rosterId === x.rid)!, a = after.find((y) => y.team.rosterId === x.rid)!;
+    return { x, b, a, win: a.winNow - b.winNow, keep: keep20([...ids.filter((y) => !io.out.includes(y)), ...io.inn]) - keep20(ids), spots: io.inn.length - io.out.length };
+  });
   return (
     <section>
-      <div className="sechead"><h3>In context</h3><span className="eyebrow">Raw totals vs what each roster actually gains</span></div>
+      <div className="sechead"><h3>What each roster actually gains</h3></div>
       <div className="tbl-wrap card"><table className="tbl">
-        <thead><tr><th>Team</th><th className="num">Raw Trade value</th><th className="num">Best lineup (Win-Now)</th><th className="num">Best 20 (Dynasty)</th><th className="num">Roster spots</th></tr></thead>
-        <tbody>{rows.map((r) => <tr key={r.t.rosterId}><td className="mgr">{teamPeopleLabel(r.t.people)}</td><td className="num">{f(r.raw)}</td><td className={`num ${r.win > 0 ? 'up' : r.win < 0 ? 'down' : ''}`}>{f(r.win)}</td><td className={`num ${r.keep > 0 ? 'up' : r.keep < 0 ? 'down' : ''}`}>{f(r.keep)}</td><td className="num">{r.spots > 0 ? `+${r.spots} (needs room)` : r.spots < 0 ? `${r.spots} (frees space)` : '0'}</td></tr>)}</tbody>
+        <thead><tr><th>Team</th><th className="num">Best lineup</th><th className="num">Best 20</th>{(['QB', 'RB', 'WR', 'TE'] as VPos[]).map((p) => <th key={p} className="num">{p} rank</th>)}<th className="num">Spots</th></tr></thead>
+        <tbody>{rows.map((r) => <tr key={r.x.rid}><td className="mgr">{teamPeopleLabel(r.a.team.people)}</td><td className={`num ${r.win > 0 ? 'up' : r.win < 0 ? 'down' : ''}`}>{f(r.win)}</td><td className={`num ${r.keep > 0 ? 'up' : r.keep < 0 ? 'down' : ''}`}>{f(r.keep)}</td>{(['QB', 'RB', 'WR', 'TE'] as VPos[]).map((p) => <td key={p} className="num">{fmt(r.b, r.a, p)}</td>)}<td className="num">{r.spots > 0 ? `+${r.spots}` : r.spots}</td></tr>)}</tbody>
       </table></div>
-      <p className="small" style={{ margin: '6px 0 0' }}>{Math.abs(gap) < 400 ? 'In roster context the deal is close to even.' : <><b>{teamPeopleLabel((gap > 0 ? x : y).t.people)}</b> gains more once lineups and the 20-keeper limit are counted ({f(Math.abs(gap))}).</>} <span className="muted">Best lineup: the legal lineup the Win-Now ratings would start. Best 20: the top 20 players by Dynasty, the most any team can keep. Players beyond either add nothing here, which is how consolidation shows up. Raw totals stay visible above.</span></p>
+      <p className="muted small" style={{ margin: '6px 0 0' }}>Best lineup: change in the lineup this team would start (this-season values). Best 20: change in its top 20 by long-term value, the most anyone can keep. Extra depth adds nothing to either, which is how a pile of bench players fails to buy a star.</p>
     </section>
   );
 }
@@ -192,7 +190,7 @@ function TradeContext({ cur, vals, ra, rb, pg, pr, before, after }: { cur: Seaso
 const POS_FILTERS = ['All', 'QB', 'RB', 'WR', 'TE', 'K', 'DEF', 'Picks'] as const;
 
 /** One side of the builder: pick the team, find assets fast, see what's being sent. Kept outside the builder so typing in search never loses focus. */
-function TradeSide({ cur, t, list, chosen, other, onTeam, onToggle, onClear }: { cur: SeasonData; t: Team; list: Asset[]; chosen: Set<string>; other: number; onTeam: (rid: number) => void; onToggle: (id: string) => void; onClear: () => void }) {
+function TradeSide({ cur, t, list, chosen, others, onTeam, onToggle, onClear, destOf, onDest, onRemove }: { cur: SeasonData; t: Team; list: Asset[]; chosen: Set<string>; others: number[]; onTeam: (rid: number) => void; onToggle: (id: string) => void; onClear: () => void; destOf: (id: string) => number | undefined; onDest: (id: string, to: number) => void; onRemove?: () => void }) {
   const [q, setQ] = useState('');
   const [pos, setPos] = useState<typeof POS_FILTERS[number]>('All');
   const [sort, setSort] = useState<'value' | 'name'>('value');
@@ -203,15 +201,18 @@ function TradeSide({ cur, t, list, chosen, other, onTeam, onToggle, onClear }: {
   return (
     <div className="card pad tside">
       <div className="tside-teams" role="radiogroup" aria-label="Team">
-        {cur.teams.filter((x) => x.rosterId !== other).map((x) => (
+        {cur.teams.filter((x) => !others.includes(x.rosterId)).map((x) => (
           <button key={x.rosterId} role="radio" aria-checked={x.rosterId === t.rosterId} className={`tside-team ${x.rosterId === t.rosterId ? 'on' : ''}`} onClick={() => onTeam(x.rosterId)} title={x.teamName}>
             <TeamBadge people={x.people} size="sm" /><span>{teamPeopleLabel(x.people)}</span>
           </button>
         ))}
       </div>
+      {onRemove && <button className="linkbtn small" style={{ float: 'right' }} onClick={onRemove}>Remove team</button>}
       <div className="tside-sending">
         <div className="eyebrow">{teamPeopleLabel(t.people)} sends {sel.length ? `· ${sel.length} asset${sel.length > 1 ? 's' : ''} · ${Math.round(total)}` : ''}</div>
-        {sel.length ? <div className="chips">{sel.map((x) => <button key={x.id} className="chip on" onClick={() => onToggle(x.id)} aria-label={`Remove ${x.label}`}>{x.label} <span className="mono">{Math.round(x.value)}</span> ×</button>)}<button className="chip" onClick={onClear}>Clear</button></div>
+        {sel.length ? <div className="chips">{sel.map((x) => <span key={x.id} className="chip on tsend">{x.label} <span className="mono">{Math.round(x.value)}</span>
+            {others.length > 1 && <select aria-label={`Send ${x.label} to`} value={destOf(x.id)} onChange={(e) => onDest(x.id, Number(e.target.value))}>{others.map((r) => <option key={r} value={r}>to {teamPeopleLabel(cur.teams.find((y) => y.rosterId === r)!.people)}</option>)}</select>}
+            <button className="linkbtn" onClick={() => onToggle(x.id)} aria-label={`Remove ${x.label}`}>×</button></span>)}<button className="chip" onClick={onClear}>Clear</button></div>
           : <div className="muted small">Nothing yet. Tap a player or pick below.</div>}
       </div>
       <div className="chips" style={{ alignItems: 'center', marginTop: 8 }}>

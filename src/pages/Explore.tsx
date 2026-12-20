@@ -28,6 +28,19 @@ export function ExploreHub() {
     <>
       <div className="pagehead"><div><div className="eyebrow">Since 2021</div><h1>History</h1></div><DataStatus states={[all]} /></div>
       {coverageNote(all.data, realError(all))}
+      <section>
+        <div className="sechead"><h2>Trophy room</h2></div>
+        <div className="trophy-shelf">
+          {titles.map((t, i) => (
+            <Link key={i} to={`/explore/season/${t.season}`} className="card pad trophy-card">
+              <span className="eyebrow">{t.season} · {t.label ?? 'Champion'}</span>
+              <b><People ids={t.people} /></b>
+              {t.points != null && <span className="mono small">{t.points.toFixed(2)}</span>}
+            </Link>
+          ))}
+        </div>
+        <CoChampions2022 />
+      </section>
       <div className="grid g2">
         <div>
           <div className="sechead"><h2>Seasons</h2><span className="eyebrow">2021–{HISTORY[0].season}</span></div>
@@ -35,16 +48,6 @@ export function ExploreHub() {
           <Rivalries games={all.data?.games} />
         </div>
         <aside>
-          <div className="sechead"><h2>Trophy room</h2></div>
-          <div className="card pad">
-            {titles.map((t, i) => (
-              <div className="ev" key={i}>
-                <div><div className="what"><People ids={t.people} /></div><div className="when">{t.label ?? 'Champion'}{t.points != null ? ` · ${t.points.toFixed(2)}` : ''}</div></div>
-                <Link className="mono" to={`/explore/season/${t.season}`}>{t.season}</Link>
-              </div>
-            ))}
-            <CoChampions2022 />
-          </div>
           <div className="sechead"><h3>Most titles</h3></div>
           <MostTitles lines={lines} />
         </aside>
@@ -55,7 +58,10 @@ export function ExploreHub() {
 
 /** Everyone with a title, most first. Tied leaders all get the crown; former managers count too. */
 export function MostTitles({ lines }: { lines: { person: PersonId; titles: string[] }[] }) {
-  const withTitles = lines.filter((l) => l.titles.length).sort((a, b) => b.titles.length - a.titles.length || personName(a.person).localeCompare(personName(b.person)));
+  const [former, setFormer] = useState(false);
+  const allWith = lines.filter((l) => l.titles.length).sort((a, b) => b.titles.length - a.titles.length || personName(a.person).localeCompare(personName(b.person)));
+  const hidden = allWith.filter((l) => personById(l.person)?.former);
+  const withTitles = former ? allWith : allWith.filter((l) => !personById(l.person)?.former);
   const top = withTitles[0]?.titles.length ?? 0;
   const leaders = withTitles.filter((l) => l.titles.length === top);
   return (
@@ -67,6 +73,7 @@ export function MostTitles({ lines }: { lines: { person: PersonId; titles: strin
           <div className="mono">{l.titles.length} · {[...l.titles].sort().join(', ')}</div>
         </div>
       ))}
+      {hidden.length > 0 && <button className="linkbtn small" onClick={() => setFormer(!former)}>{former ? 'Hide former managers' : `Show former managers (${hidden.length})`}</button>}
       <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>The 2022 co-championship counts as a title for both managers.</p>
     </div>
   );
@@ -316,8 +323,16 @@ export function Records() {
   return (
     <>
       <div className="pagehead"><div><div className="eyebrow">Records</div><h1>Record book</h1></div><DataStatus states={[all]} /></div>
+      <div className="intro-card card pad">
+        <b>GLDL’s all-time records in one place.</b>
+        <ul>
+          <li><b>Single games:</b> highest and lowest scores, biggest blowouts, closest games, most points in a loss, fewest in a win, highest combined score.</li>
+          <li><b>Seasons and streaks:</b> best regular-season records, most points in a season, longest winning and losing streaks.</li>
+          <li><b>See more</b> under any record for the top 10; tap a record to open that game. Two-team records show who won and who lost.</li>
+        </ul>
+      </div>
       {coverageNote(all.data, realError(all))}
-      <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>Single-week records use one-week games from Sleeper (2022 onward). Two-week playoff totals from 2022–2025 are excluded from single-week marks. Tap a record to open that game. For filters by week, season or range, and upsets and bench mistakes, see <Link to="/explore/score-records">Score records</Link>.</p>
+      <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>Single-week records use one-week games from Sleeper (2022 onward). Two-week playoff totals from 2022–2025 are excluded from single-week marks. Tap a record to open that game. For filters by week, season or range, and upsets and bench mistakes, see <Link to="/explore/score-records">Score records</Link>.</p>
       <div className="grid g2e">
         {Object.entries(book).map(([title, list]) => (
           <section key={title} className="card pad">

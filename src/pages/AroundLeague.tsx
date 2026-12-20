@@ -3,10 +3,12 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAll, useMoves, usePlayers } from './exploreData';
 import { useAssets } from './TradeLab';
 import { playerName, playerPositions, type AllData, type MovesData } from '../lib/allData';
-import { regularWeeks, teamPeopleLabel, type SeasonData, type Team } from '../lib/model';
+import { regularWeeks, teamPeopleLabel, type Game, type SeasonData } from '../lib/model';
+import type { SPlayer } from '../lib/sleeper';
 import { closeGames, closeRecord, core, coreAge, deadWeight, draftClass, gradeClasses, leagueMvps, startsFor, weeklyMvps, windowLabel, type StoryCtx } from '../lib/seasonStories';
 import { teamStrength } from './Rosters';
 import { isFixtureMode } from '../lib/fixtures';
+import { AwardsPanel } from './Insights';
 import { DataStatus, matchupLink, h2hLink } from '../components/ui';
 import { Skeleton, TeamBadge, Fold } from '../components/kit';
 
@@ -48,6 +50,7 @@ export default function AroundLeague() {
       </div>
       <div className="chips" role="tablist" style={{ marginTop: 6 }}>{[['league', 'League-wide'], ['report', team(rid) ? `${teamPeopleLabel(team(rid)!.people)}’s season report` : 'Season report']].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => set('tab', k)}>{l}</button>)}</div>
       {S.partial && S.lastWeek > 0 && <p className="muted small">Season in progress: through Week {S.lastWeek}. Stories cover completed regular-season games only.</p>}
+      {tab === 'league' && <section><AwardsPanel /></section>}
       {!S.ctx ? <Skeleton rows={8} /> : !S.hasLineups ? <NoLineups season={season} />
         : tab === 'league' ? <LeagueWide S={S} pick={(r) => { set('team', String(r)); set('tab', 'report'); }} /> : <SeasonReport S={S} rid={rid} />}
     </>
@@ -104,7 +107,7 @@ function LeagueWide({ S, pick }: { S: S; pick: (rid: number) => void }) {
           <div className="grid g2e">
             <div className="card pad">{grades.map((g) => <div key={g.rid} className="ev"><span>{tn(g.rid)} <span className="muted small">{g.picks.length} picks</span></span><b className="mono">{g.grade ?? 'Too few'}</b></div>)}</div>
             <div className="card pad small">
-              {(() => { const scored = draft.rows.filter((r) => r.surplus != null); const steal = [...scored].sort((a, b) => b.surplus! - a.surplus!)[0], bust = [...scored].sort((a, b) => a.surplus! - b.surplus!)[0], top = [...draft.rows].sort((a, b) => b.pts - a.pts)[0], big = [...draft.rows].sort((a, b) => b.best - a.best)[0];
+              {(() => { const pl = draft.rows.filter((r) => !['K', 'DEF'].includes(c.pos(r.pid))); const scored = pl.filter((r) => r.surplus != null); const steal = [...scored].sort((a, b) => b.surplus! - a.surplus!)[0], bust = [...scored].sort((a, b) => a.surplus! - b.surplus!)[0], top = [...pl].sort((a, b) => b.pts - a.pts)[0], big = [...pl].sort((a, b) => b.best - a.best)[0];
                 return <>
                   {steal && <p><b>Steal:</b> {nm(steal.pid)} ({steal.round}.{String(steal.slot).padStart(2, '0')}, {tn(steal.to)}) · {draft.basis === 'expected' ? `+${f1(steal.surplus!)} pts vs expected` : `${steal.surplus! > 0 ? '+' : ''}${steal.surplus} places vs pick`}</p>}
                   {bust && bust !== steal && <p><b>Bust:</b> {nm(bust.pid)} ({bust.round}.{String(bust.slot).padStart(2, '0')}, {tn(bust.to)}) · {draft.basis === 'expected' ? `${f1(bust.surplus!)} pts vs expected` : `${bust.surplus} places vs pick`}</p>}
@@ -145,8 +148,8 @@ export function useCards(S: S, rid: number): Card[] | null {
       body: <MvpBody mv={mv} league={leagueMvps(c)} nm={nm} tn={(r) => teamPeopleLabel(S.sd!.teams.find((t) => t.rosterId === r)?.people ?? [])} rid={rid} /> });
     cards.push({ key: 'wire', title: 'Down to the wire', big: `${cr.w}–${cr.l}${cr.t ? `–${cr.t}` : ''}`, headline: cr.games.length ? `${cr.w}–${cr.l} in games decided by under 10` : 'No games decided by under 10',
       body: <><ul className="small">{cr.games.map((x) => <li key={x.g.id}><Link to={matchupLink(c.season, x.g.weeks[0], x.g.id.split('-').pop()!)}><b className={x.r === 'W' ? 'up' : x.r === 'L' ? 'down' : ''}>{x.r}</b> Wk {x.g.weeks[0]} vs {teamPeopleLabel((x.g.a.rosterId === rid ? x.g.b : x.g.a).people)}: {f2((x.g.a.rosterId === rid ? x.g.a : x.g.b).points)}–{f2((x.g.a.rosterId === rid ? x.g.b : x.g.a).points)} · margin {f2(x.margin)}</Link> · <Link to={h2hLink(x.g.a.people, x.g.b.people)}>H2H</Link></li>)}</ul><p className="muted small">Final scores, margin strictly under 10.00.</p></> });
-    { const mine = dc.rows.filter((r) => r.to === rid); const sc = dc.rows.filter((r) => r.surplus != null);
-      const steal = [...sc].sort((a, b) => b.surplus! - a.surplus!)[0], bust = [...sc].sort((a, b) => a.surplus! - b.surplus!)[0], top = [...dc.rows].sort((a, b) => b.pts - a.pts)[0];
+    { const mine = dc.rows.filter((r) => r.to === rid); const plr = dc.rows.filter((r) => !['K', 'DEF'].includes(c.pos(r.pid))); const sc = plr.filter((r) => r.surplus != null);
+      const steal = [...sc].sort((a, b) => b.surplus! - a.surplus!)[0], bust = [...sc].sort((a, b) => a.surplus! - b.surplus!)[0], top = [...plr].sort((a, b) => b.pts - a.pts)[0];
       const won = [steal?.to === rid && ['Steal of the draft', steal], top?.to === rid && ['Top-scoring pick', top], bust?.to === rid && ['Bust of the draft', bust]].filter(Boolean) as [string, typeof steal][];
       const bestMine = [...mine].sort((a, b) => (b.surplus ?? 0) - (a.surplus ?? 0))[0];
       const pk = (p: typeof steal) => `${p.round}.${String(p.slot).padStart(2, '0')} ${nm(p.pid)}`;
@@ -278,30 +281,68 @@ export function Wrapped() {
   );
 }
 
-/** Two or three rotating highlights for Home after each completed week. */
-export function AroundHighlights({ all, moves }: { all?: AllData; moves?: MovesData }) {
+/** Rotating highlights for Home: the latest week's story first, then the season so far. */
+export function aroundItems(all: AllData, moves: MovesData | undefined, players?: Record<string, SPlayer>): { text: string; to: string; tag: string }[] {
+  const sd: SeasonData = all.seasons[0];
+  const c: StoryCtx = { season: sd.season, games: all.games.filter((g) => g.season === sd.season), wr: moves?.wr ?? [], regWeeks: regularWeeks(sd.league), pos: () => '?' };
+  const done = c.games.filter((g) => g.final && g.weeks.length === 1).sort((a, b) => a.weeks[0] - b.weeks[0]);
+  if (!done.length) return [];
+  const lw = done[done.length - 1].weeks[0];
+  const nmT = (s: { people: string[] }) => teamPeopleLabel(s.people as never);
+  const link = (g: Game) => matchupLink(c.season, g.weeks[0], g.id.split('-').pop()!);
+  const wk = done.filter((g) => g.weeks[0] === lw);
+  const sides = (gs: Game[]) => gs.flatMap((g) => [{ g, me: g.a, op: g.b }, { g, me: g.b, op: g.a }]);
+  const out: { text: string; to: string; tag: string }[] = [];
+  const W = `Week ${lw}`;
+  // this week
+  const top = sides(wk).sort((a, b) => b.me.points - a.me.points)[0];
+  if (top) out.push({ tag: W, text: `${nmT(top.me)} put up the week’s top score: ${f2(top.me.points)}`, to: link(top.g) });
+  const low = sides(wk).sort((a, b) => a.me.points - b.me.points)[0];
+  if (low && low !== top) out.push({ tag: W, text: `${nmT(low.me)} managed just ${f2(low.me.points)}, the week’s lowest`, to: link(low.g) });
+  const blow = [...wk].sort((a, b) => Math.abs(b.a.points - b.b.points) - Math.abs(a.a.points - a.b.points))[0];
+  if (blow) { const [w, l] = blow.a.points > blow.b.points ? [blow.a, blow.b] : [blow.b, blow.a]; out.push({ tag: W, text: `Blowout: ${nmT(w)} beat ${nmT(l)} by ${f2(w.points - l.points)}`, to: link(blow) }); }
+  const close = closeGames(c).filter((x) => x.g.weeks[0] === lw)[0];
+  if (close) { const g = close.g; const [w, l] = g.a.points > g.b.points ? [g.a, g.b] : [g.b, g.a]; out.push({ tag: W, text: `Photo finish: ${nmT(w)} edged ${nmT(l)} by ${f2(close.margin)}`, to: link(g) }); }
+  // upset: the team with the worse record going in won
+  const recBefore = (rid: number) => done.filter((g) => g.weeks[0] < lw && g.type === 'regular' && (g.a.rosterId === rid || g.b.rosterId === rid)).reduce((a, g) => { const me = g.a.rosterId === rid ? g.a : g.b, op = me === g.a ? g.b : g.a; return a + (me.points > op.points ? 1 : me.points < op.points ? -1 : 0); }, 0);
+  const ups = wk.map((g) => { const [w, l] = g.a.points > g.b.points ? [g.a, g.b] : [g.b, g.a]; return { g, w, l, d: recBefore(l.rosterId) - recBefore(w.rosterId) }; }).filter((x) => x.d >= 4).sort((a, b) => b.d - a.d)[0];
+  if (ups) out.push({ tag: W, text: `Upset: ${nmT(ups.w)} knocked off ${nmT(ups.l)}`, to: link(ups.g) });
+  // player of the week (needs lineups)
+  const lm = leagueMvps(c).find((x) => x.week === lw);
+  if (lm?.pid && players) out.push({ tag: W, text: `${playerName(players, lm.pid)} was GLDL’s top starter with ${f1(lm.pts)} for ${teamPeopleLabel(sd.teams.find((t) => t.rosterId === lm.rid)?.people ?? [])}`, to: `/explore/player/${lm.pid}` });
+  // season so far
+  const reg = done.filter((g) => g.type === 'regular');
+  const hi = sides(reg).sort((a, b) => b.me.points - a.me.points)[0];
+  if (hi) out.push({ tag: 'Season', text: `Season high: ${nmT(hi.me)}’s ${f2(hi.me.points)} in Week ${hi.g.weeks[0]}`, to: link(hi.g) });
+  const streak = (rid: number) => { let n = 0, kind = ''; for (const g of [...done].reverse()) { if (g.a.rosterId !== rid && g.b.rosterId !== rid) continue; const me = g.a.rosterId === rid ? g.a : g.b, op = me === g.a ? g.b : g.a; const r = me.points > op.points ? 'W' : 'L'; if (!kind) kind = r; if (r !== kind) break; n++; } return { n, kind }; };
+  const st = sd.teams.map((t) => ({ t, ...streak(t.rosterId) }));
+  const hot = st.filter((x) => x.kind === 'W').sort((a, b) => b.n - a.n)[0], cold = st.filter((x) => x.kind === 'L').sort((a, b) => b.n - a.n)[0];
+  if (hot && hot.n >= 3) out.push({ tag: 'Streak', text: `${nmT(hot.t)} has won ${hot.n} straight`, to: `/team/${sd.season}/${hot.t.rosterId}` });
+  if (cold && cold.n >= 3) out.push({ tag: 'Streak', text: `${nmT(cold.t)} has lost ${cold.n} in a row`, to: `/team/${sd.season}/${cold.t.rosterId}` });
+  const recs = sd.teams.map((t) => ({ t, r: closeRecord(closeGames(c), t.rosterId) })).filter((x) => x.r.games.length >= 2);
+  const clutch = [...recs].sort((a, b) => b.r.w - b.r.l - (a.r.w - a.r.l))[0]; const unlucky = [...recs].sort((a, b) => a.r.w - a.r.l - (b.r.w - b.r.l))[0];
+  if (clutch && clutch.r.w > clutch.r.l) out.push({ tag: 'Clutch', text: `${nmT(clutch.t)} is ${clutch.r.w}–${clutch.r.l} in games decided by under 10`, to: `/league/around?team=${clutch.t.rosterId}&tab=report` });
+  if (unlucky && unlucky !== clutch && unlucky.r.l > unlucky.r.w) out.push({ tag: 'Heartbreak', text: `${nmT(unlucky.t)} has lost ${unlucky.r.l} games by under 10`, to: `/league/around?team=${unlucky.t.rosterId}&tab=report` });
+  const pa = [...sd.teams].sort((a, b) => b.pa - a.pa)[0];
+  if (pa) out.push({ tag: 'Season', text: `Nobody has faced tougher opponents than ${teamPeopleLabel(pa.people)}: ${f2(pa.pa)} points against`, to: `/team/${sd.season}/${pa.rosterId}` });
+  return out;
+}
+
+export function AroundHighlights({ all, moves, players }: { all?: AllData; moves?: MovesData; players?: Record<string, SPlayer> }) {
   const [k, setK] = useState(0);
-  const items = useMemo(() => {
-    if (!all || !moves) return [];
-    const sd: SeasonData = all.seasons[0]; const c: StoryCtx = { season: sd.season, games: all.games.filter((g) => g.season === sd.season), wr: moves.wr, regWeeks: regularWeeks(sd.league), pos: () => '?' };
-    const done = c.games.filter((g) => g.type === 'regular' && g.final); const lw = Math.max(0, ...done.map((g) => g.weeks[0])); if (!lw) return [];
-    const nmT = (t: { people: string[] }) => teamPeopleLabel(t.people as never);
-    const out: { text: string; to: string }[] = [];
-    const wk = closeGames(c).filter((x) => x.g.weeks[0] === lw);
-    if (wk[0]) { const g = wk[0].g; const [w, l] = g.a.points > g.b.points ? [g.a, g.b] : [g.b, g.a]; out.push({ text: `A ${f2(wk[0].margin)}-point finish in Week ${lw}: ${nmT(w)} over ${nmT(l)}`, to: matchupLink(c.season, lw, g.id.split('-').pop()!) }); }
-    const recs = sd.teams.map((t: Team) => ({ t, r: closeRecord(closeGames(c), t.rosterId) })).filter((x) => x.r.games.length >= 2);
-    const clutch = [...recs].sort((a, b) => b.r.w - b.r.l - (a.r.w - a.r.l))[0]; const unlucky = [...recs].sort((a, b) => a.r.w - a.r.l - (b.r.w - b.r.l))[0];
-    if (clutch && clutch.r.w > clutch.r.l) out.push({ text: `${nmT(clutch.t)} is ${clutch.r.w}–${clutch.r.l} in games decided by under 10`, to: `/league/around?team=${clutch.t.rosterId}&tab=report` });
-    if (unlucky && unlucky !== clutch && unlucky.r.l > unlucky.r.w) out.push({ text: `${nmT(unlucky.t)} has lost ${unlucky.r.l} heartbreakers (under 10)`, to: `/league/around?team=${unlucky.t.rosterId}&tab=report` });
-    return out.slice(0, 3);
-  }, [all, moves]);
-  useEffect(() => { if (items.length < 2) return; const t = setInterval(() => setK((x) => (x + 1) % items.length), 7000); return () => clearInterval(t); }, [items.length]);
+  const [paused, setPaused] = useState(false);
+  const items = useMemo(() => (all ? aroundItems(all, moves, players) : []), [all, moves, players]);
+  useEffect(() => { if (items.length < 2 || paused) return; const t = setInterval(() => setK((x) => (x + 1) % items.length), 6000); return () => clearInterval(t); }, [items.length, paused]);
   if (!items.length) return null;
   const it = items[k % items.length];
   return (
-    <Link to={it.to} className="card around-hl"><span className="eyebrow">Around the League</span><b>{it.text}</b><span className="muted small">{items.length > 1 ? `${(k % items.length) + 1} of ${items.length}` : ''} ›</span></Link>
+    <div className="card around-hl" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
+      <div className="ahl-top"><span className="eyebrow">Around the League · {it.tag}</span>
+        <span className="ahl-nav"><button aria-label="Previous" onClick={() => setK((x) => (x - 1 + items.length) % items.length)}>‹</button><span className="mono small">{(k % items.length) + 1}/{items.length}</span><button aria-label="Next" onClick={() => setK((x) => (x + 1) % items.length)}>›</button></span></div>
+      <Link to={it.to} className="ahl-text"><b>{it.text}</b> ›</Link>
+    </div>
   );
 }
 
 /** Home entry point: loads league history in the background, then rotates highlights. */
-export function HomeAround() { const all = useAll(); const moves = useMoves(all.data); return <AroundHighlights all={all.data} moves={moves.data} />; }
+export function HomeAround() { const all = useAll(); const moves = useMoves(all.data); const players = usePlayers(); return <AroundHighlights all={all.data} moves={moves.data} players={players.data} />; }

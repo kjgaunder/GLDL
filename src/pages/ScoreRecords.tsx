@@ -1,3 +1,4 @@
+import { Fold } from '../components/kit';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAll, usePlayers } from './exploreData';
@@ -33,7 +34,15 @@ export default function ScoreRecords() {
   return (
     <>
       <div className="pagehead"><div><div className="eyebrow">Records</div><h1>Score records</h1></div><DataStatus states={[all]} /></div>
-      <p className="muted" style={{ marginTop: 0, fontSize: 14 }}>Rebuilt from every individual Sleeper matchup since 2022, compared to the hundredth of a point before anything is rounded. Two-week finals count as two separate weeks here. 2021 isn’t included because its scores weren’t recorded.</p>
+      <div className="intro-card card pad">
+        <b>Every single-game score in GLDL history, ranked.</b>
+        <ul>
+          <li><b>{cats.length || 'All'} categories:</b> highest and lowest scores, biggest blowouts, closest games, highest losing scores, lowest winning scores and more, top 5 each.</li>
+          <li><b>Filter it:</b> all-time, one season, one week, a range of weeks, regular season or playoffs, or just one manager.</li>
+          <li><b>Tap any game</b> to open the full matchup.</li>
+        </ul>
+        <Fold>Rebuilt from every individual Sleeper matchup since 2022, compared to the hundredth of a point before anything is rounded. Two-week finals count as two separate weeks here. 2021 isn’t included because its scores weren’t recorded.</Fold>
+      </div>
       <div className="chips" style={{ alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <select aria-label="Time period" value={range} onChange={(e) => set('range', e.target.value)}>{RANGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
         {range !== 'all' && <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value)}>{seasons.map((s) => <option key={s}>{s}</option>)}</select>}

@@ -6,13 +6,13 @@ import { teamPeopleLabel } from '../lib/model';
 import { DataTable, Skeleton, TeamBadge, Fold } from '../components/kit';
 import { DataStatus } from '../components/ui';
 import { VPOS, type PVal } from '../lib/values';
-import { MODEL, TIERS } from '../lib/valuation';
+import { MODEL, TIER_LABELS } from '../lib/valuation';
 import { useSnapshotSaver, useValueChanges } from '../lib/snapshots';
 import { useAuth } from '../lib/auth';
 
 const PAGE = 50;
 type Rating = 'trade' | 'dyn' | 'win';
-const RLABEL: Record<Rating, string> = { trade: 'Trade', dyn: 'Dynasty', win: 'Win-Now' };
+const RLABEL: Record<Rating, string> = { trade: 'Value', dyn: 'Long term', win: 'This season' };
 const fmt = (n: number) => Math.round(n).toLocaleString();
 const tierClass = (t: string) => `tier t-${t.split(/[ /]/)[0].toLowerCase()}`;
 export const TierBadge = ({ t }: { t: string }) => <span className={tierClass(t)} title="Value tier from the selected rating">{t}</span>;
@@ -52,14 +52,14 @@ export default function ValuesPage() {
   return (
     <>
       <div className="pagehead"><div><div className="eyebrow">Values · model {MODEL.version}</div><h1>Player values</h1></div><DataStatus states={states} /></div>
-      <p className="muted" style={{ marginTop: 0, fontSize: 13.5 }}>One 0–10,000 scale. <b>Trade</b>: neutral price · <b>Win-Now</b>: this season · <b>Dynasty</b>: next six seasons. <MarketNote market={market} loading={marketLoading} /></p>
+      <p className="muted" style={{ marginTop: 0, fontSize: 13.5 }}><b>Value</b> is what a player is worth in a GLDL trade (0–10,000). <b>This season</b> and <b>Long term</b> split it into now vs. the next six years. <MarketNote market={market} loading={marketLoading} /></p>
       <div className="chips" role="tablist" aria-label="Rating">{(['trade', 'win', 'dyn'] as Rating[]).map((r) => <button key={r} role="tab" aria-selected={rating === r} className={`chip ${rating === r ? 'on' : ''}`} onClick={() => set('r', r, 'trade')}>{RLABEL[r]}</button>)}</div>
       <div className="chips" style={{ alignItems: 'center', marginTop: 6 }}>
         <input type="search" placeholder="Search any player" aria-label="Search players" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: '1 1 180px', fontSize: 15 }} />
         <select aria-label="Position" value={pos} onChange={(e) => set('pos', e.target.value, 'ALL')}>{['ALL', ...VPOS].map((p) => <option key={p} value={p}>{p === 'ALL' ? 'All positions' : p}</option>)}</select>
         <select aria-label="Whose players" value={who} onChange={(e) => set('who', e.target.value, 'all')}><option value="all">Everyone</option><option value="rostered">On GLDL rosters</option><option value="fa">Free agents</option></select>
         <select aria-label="GLDL team" value={owner} onChange={(e) => set('owner', e.target.value, 'all')}><option value="all">Any GLDL team</option>{cur?.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>
-        <select aria-label="Tier" value={tier} onChange={(e) => set('tier', e.target.value, 'all')}><option value="all">Any tier</option>{TIERS.slice(0, -1).map(([, t]) => <option key={t}>{t}</option>)}</select>
+        <select aria-label="Tier" value={tier} onChange={(e) => set('tier', e.target.value, 'all')}><option value="all">Any tier</option>{TIER_LABELS.map((t) => <option key={t}>{t}</option>)}</select>
         <select aria-label="Age" value={`${amin}-${amax}`} onChange={(e) => { const [a, b] = e.target.value.split('-'); const n = new URLSearchParams(sp); if (a === '0') n.delete('amin'); else n.set('amin', a); if (b === '99') n.delete('amax'); else n.set('amax', b); n.delete('page'); setSp(n, { replace: true }); }}>
           <option value="0-99">Any age</option><option value="0-24">24 and under</option><option value="25-28">25–28</option><option value="29-99">29 and over</option>
         </select>
@@ -77,9 +77,9 @@ export default function ValuesPage() {
             { key: 'owner', label: 'GLDL team', value: (x) => team(ownerOf.get(x.v.pid))?.teamName ?? '', render: (x) => { const t = team(ownerOf.get(x.v.pid)); return t ? <span className="who"><TeamBadge people={t.people} size="sm" /><span className="hide-m">{teamPeopleLabel(t.people)}</span></span> : <span className="muted">Free agent</span>; }, hideMobile: true },
             { key: 'age', label: 'Age', num: true, value: (x) => x.v.age ?? null, render: (x) => x.v.age ?? '—', hideMobile: true },
             { key: 'ppg', label: 'PPG', num: true, value: (x) => x.v.ppg, render: (x) => (x.v.games ? x.v.ppg.toFixed(1) : '—'), hideMobile: true, info: 'Production estimate in GLDL points per game: this season and the two before, weighted, plus recent GLDL weeks.' },
-            { key: 'win', label: 'Win-Now', num: true, value: (x) => x.v.win, render: (x) => <span className={rating === 'win' ? 'b' : ''}>{fmt(x.v.win)}</span>, hideMobile: rating !== 'win', info: 'Help to a contender this season (0–10,000).' },
-            { key: 'dyn', label: 'Dynasty', num: true, value: (x) => x.v.dyn, render: (x) => <span className={rating === 'dyn' ? 'b' : ''}>{fmt(x.v.dyn)}</span>, hideMobile: rating !== 'dyn', info: 'Value over the next six seasons, weighted 100/90/80/65/50/35% (0–10,000).' },
-            { key: 'trade', label: 'Trade', num: true, value: (x) => x.v.trade, render: (x) => <span className={rating === 'trade' ? 'b' : ''}>{fmt(x.v.trade)}</span>, hideMobile: rating !== 'trade', info: 'Neutral GLDL exchange value: 60% Dynasty + 40% Win-Now while no market feed is connected.' },
+            { key: 'win', label: 'This season', num: true, value: (x) => x.v.win, render: (x) => <span className={rating === 'win' ? 'b' : ''}>{fmt(x.v.win)}</span>, hideMobile: rating !== 'win', info: 'Help to a contender this season (0–10,000).' },
+            { key: 'dyn', label: 'Long term', num: true, value: (x) => x.v.dyn, render: (x) => <span className={rating === 'dyn' ? 'b' : ''}>{fmt(x.v.dyn)}</span>, hideMobile: rating !== 'dyn', info: 'Value over the next six seasons, weighted 100/90/80/65/50/35% (0–10,000).' },
+            { key: 'trade', label: 'Value', num: true, value: (x) => x.v.trade, render: (x) => <span className={rating === 'trade' ? 'b' : ''}>{fmt(x.v.trade)}</span>, hideMobile: rating !== 'trade', info: 'What he’s worth in a GLDL trade: outside dynasty market blended with GLDL scoring.' },
             { key: 'd30', label: '30D', num: true, value: (x) => delta.get(x.v.pid) ?? null, render: (x) => { const d = delta.get(x.v.pid); return d == null ? <span className="muted">—</span> : <span className={d > 0 ? 'up' : d < 0 ? 'down' : ''}>{d > 0 ? '↑' : d < 0 ? '↓' : ''} {fmt(Math.abs(d))}</span>; }, info: 'Change in Trade value over 30 days, from recorded daily snapshots of this model version only.' },
             { key: 'conf', label: 'Confidence', value: (x) => x.v.conf, render: (x) => <span className="muted small" title={x.v.confWhy}>{x.v.conf}</span>, hideMobile: true, info: 'How sure the estimate is, separate from how good the player is. Hover for the reason.' },
           ]} />
@@ -190,7 +190,7 @@ function Method() {
         <li><b>Replacement:</b> value is what a player scores above the <b>best realistic free agent</b> at his position (the 3rd-best unrostered player with 4+ games, from actual GLDL ownership). Starting QBs are all rostered in a superflex league, so the free-agent QB line is low and good QBs carry big surplus. Kickers and defenses on waivers score close to most starters, so their edge is small.</li>
         <li><b>Win-Now:</b> surplus × this season’s availability (injury status), turned into 0–10,000 with a fixed curve so the scale doesn’t drift.</li>
         <li><b>Dynasty:</b> six seasons ahead, weighted 100/90/80/65/50/35%. Each season applies a smooth age curve by position (RB prime 23–26, WR 24–28, TE 25–29, QB 25–32, K 26–34) and the chance he’s still playing. Injury only discounts the current season. Players with few NFL games blend in a prospect estimate (Sleeper player rank placed against established players at his position): 100% at 0 games, 60% at 8, 35% at 17, 10% at 34. Players outside what GLDL teams would keep under the 20-keeper limit lose up to 5%.</li>
-        <li><b>Outside market:</b> superflex dynasty values from <a href="https://rosteraudit.com" target="_blank" rel="noreferrer">RosterAudit.com</a> (built from real dynasty trades and rankings), refreshed twice a day. They make up 55% of Dynasty and Trade, so GLDL’s numbers stay close to what managers everywhere actually pay. Kickers and defenses aren’t priced by the market and use GLDL’s model only.</li>
+        <li><b>Outside market:</b> superflex dynasty values from <a href="https://rosteraudit.com" target="_blank" rel="noreferrer">RosterAudit.com</a> (built from real dynasty trades and rankings), refreshed twice a day. They make up 55% of Dynasty and Trade, so GLDL’s numbers stay close to what managers everywhere actually pay. Kickers and defenses aren’t priced by the market. They’re nearly interchangeable, so only the top 2 kickers and top 4 defenses keep a small trade value (600 at most); the rest have none.</li>
         <li><b>Trade:</b> 55% outside market + 25% GLDL Dynasty + 20% Win-Now. If the market can’t load, it’s 60% Dynasty + 40% Win-Now from GLDL data alone. If injury alone lowered Win-Now, Trade keeps half of his healthy Win-Now.</li>
         <li><b>Gone or idle:</b> players with no NFL team keep only a fraction of their value; inactive players have none; a healthy player who hasn’t played this season can’t coast on old seasons.</li>
         <li><b>Confidence</b> reflects games played, injuries and missing age, not how good he is.</li>

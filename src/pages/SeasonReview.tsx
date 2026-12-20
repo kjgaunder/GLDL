@@ -77,7 +77,7 @@ export function SeasonReview({ season }: { season: string }) {
       }
       out.push({ label: 'Moves', big: String(moves.data.events.filter((e) => e.season === season && isManagerMove(e)).length), text: `${trades.length} trades, ${moves.data.events.filter((e) => e.season === season && e.kind === 'waiver').length} waiver claims, ${moves.data.events.filter((e) => e.season === season && e.kind === 'free_agent').length} free-agent adds` });
     }
-    const dr = picks.rows.filter((r) => r.season === season);
+    const dr = picks.rows.filter((r) => r.season === season && !r.specialist); // awards go to players, never K/DEF
     if (dr.length) {
       const steal = [...dr].sort((a, b) => b.over - a.over)[0];
       const miss = [...dr].filter((r) => r.round === 1).sort((a, b) => a.over - b.over)[0];

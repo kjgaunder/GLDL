@@ -7,7 +7,7 @@ import { teamPeopleLabel, type SeasonData } from '../lib/model';
 import { DataTable, Skeleton, TeamBadge } from '../components/kit';
 import { pickLabel, PICK_LABELS } from '../lib/draftGrades';
 
-export interface PickRow { e: MoveEvent; pid: string; season: string; round: number; slot: number; pickNo: number; people: string[]; teamName: string; orig: number; to: number; counted: number; total: number; value: number; expected: number; over: number }
+export interface PickRow { e: MoveEvent; pid: string; season: string; round: number; slot: number; pickNo: number; people: string[]; teamName: string; orig: number; to: number; counted: number; total: number; value: number; expected: number; over: number; specialist: boolean }
 
 /** Every GLDL draft pick with what it produced for the drafter, what it's worth now, and value over what that slot usually gives. */
 export function usePickRows() {
@@ -23,9 +23,9 @@ export function usePickRows() {
       const total = m.wr.filter((w) => w.season >= e.season && w.players.includes(pid)).reduce((s, w) => s + (w.pp[pid] ?? 0), 0);
       const value = V.vals?.get(pid)?.value ?? 0;
       const expected = V.curve?.curve[e.draft!.pickNo - 1] ?? 0;
-      return { e, pid, season: e.season, round: e.draft!.round, slot: e.draft!.slot, pickNo: e.draft!.pickNo, people: t?.people ?? [], teamName: t?.teamName ?? '', orig: parsePick(e.draft!.pick).orig, to, counted, total: Math.round(total * 100) / 100, value, expected, over: value - expected };
+      return { e, pid, season: e.season, round: e.draft!.round, slot: e.draft!.slot, pickNo: e.draft!.pickNo, people: t?.people ?? [], teamName: t?.teamName ?? '', orig: parsePick(e.draft!.pick).orig, to, counted, total: Math.round(total * 100) / 100, value, expected, over: value - expected, specialist: ['K', 'DEF'].includes(playerPositions(V.players.data, pid)[0] ?? (/^[A-Z]{2,3}$/.test(pid) ? 'DEF' : '')) };
     });
-  }, [V.moves.data, V.all.data, V.vals, V.curve]);
+  }, [V.moves.data, V.all.data, V.vals, V.curve, V.players.data]);
   return { ...V, rows };
 }
 
@@ -42,7 +42,7 @@ const pickCols = (players: Parameters<typeof playerName>[0], showSeason: boolean
 
 export function BestPicks() {
   const { rows, players, loading, cur } = usePickRows();
-  const top = [...rows].sort((a, b) => b.over - a.over).slice(0, 25);
+  const top = rows.filter((r) => !r.specialist).sort((a, b) => b.over - a.over).slice(0, 25);
   return (
     <section>
       <div className="sechead"><h2>Best draft picks</h2><span className="eyebrow">By value over the slot</span></div>
@@ -61,7 +61,7 @@ export function DraftClass({ season }: { season: string }) {
   for (const r of list) {
     const k = r.people.join('+');
     const x = by.get(k) ?? { people: r.people, teamName: r.teamName, picks: 0, counted: 0, value: 0, over: 0 };
-    x.picks++; x.counted += r.counted; x.value += r.value; x.over += r.over; if (!x.best || r.value > x.best.value) x.best = r;
+    x.picks++; x.counted += r.counted; x.value += r.value; x.over += r.over; if (!r.specialist && (!x.best || r.value > x.best.value)) x.best = r;
     by.set(k, x);
   }
   const drafters = [...by.values()];

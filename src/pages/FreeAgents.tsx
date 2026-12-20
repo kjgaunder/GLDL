@@ -76,16 +76,20 @@ export default function FreeAgents() {
   return (
     <>
       <div className="pagehead"><div><div className="eyebrow">{season} · Not on any GLDL roster</div><h1>Free agents</h1></div><DataStatus states={[current, players, stats]} /></div>
-      <div className="notice info">Claims happen in Sleeper. Waivers follow <RuleLinks text="E1" /> (GLDL uses waiver priority, not FAAB bidding). Points are worked out from Sleeper’s stat lines using GLDL scoring, so they can differ from the Sleeper app by a decimal.</div>
-      <div className="toolbar" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '12px 0' }}>
-        <input type="search" placeholder="Search players" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search free agents" style={{ flex: '1 1 180px' }} />
+      <p className="muted small" style={{ margin: '0 0 8px' }}>Claims happen in Sleeper by waiver priority (<RuleLinks text="E1" />). Tap a column header to sort.</p>
+      <div className="fa-bar">
+        <input type="search" placeholder="Search free agents" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search free agents" />
         <div className="weeksel" role="tablist" aria-label="Position">{POS.map((p) => <button key={p} role="tab" aria-selected={pos === p} className={`chip ${pos === p ? 'on' : ''}`} onClick={() => setPos(p)}>{p}</button>)}</div>
-        <label className="muted" style={{ fontSize: 13 }}><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Include deep players</label>
-        <label className="muted" style={{ fontSize: 13 }}><input type="checkbox" checked={rookieOnly} onChange={(e) => setRookieOnly(e.target.checked)} /> Rookies only</label>
-        <select aria-label="Recent weeks" value={span} onChange={(e) => setSpan(Number(e.target.value))}>{[3, 5, 8].map((n) => <option key={n} value={n}>Last {n} weeks</option>)}</select>
-        <select aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}><option value="season">Sort: season points</option><option value="recent">Sort: recent points</option><option value="value">Sort: dynasty value</option>{nextWeek > 0 && <option value="proj">Sort: projection</option>}<option value="adds">Sort: Sleeper adds (24h)</option></select>
       </div>
-      <p className="muted" style={{ fontSize: 12, margin: '-4px 0 8px' }}>FLEX shows RB, WR and TE; SUPERFLEX adds QB. Sleeper doesn’t publish ownership percentages, so trends use Sleeper-wide adds and drops in the last 24 hours instead. Filters combine.</p>
+      <details className="fa-more"><summary>More filters</summary>
+        <div className="chips" style={{ alignItems: 'center', marginTop: 6 }}>
+          <label className="small"><input type="checkbox" checked={rookieOnly} onChange={(e) => setRookieOnly(e.target.checked)} /> Rookies only</label>
+          <label className="small"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Include deep players</label>
+          <select aria-label="Recent weeks" value={span} onChange={(e) => setSpan(Number(e.target.value))}>{[3, 5, 8].map((n) => <option key={n} value={n}>Recent = last {n} weeks</option>)}</select>
+          <select aria-label="Top 200 by" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}><option value="season">Top 200 by season points</option><option value="recent">by recent points</option><option value="value">by value</option>{nextWeek > 0 && <option value="proj">by projection</option>}<option value="adds">by Sleeper adds</option></select>
+        </div>
+        <p className="muted small" style={{ margin: '6px 0 0' }}>FLEX = RB, WR, TE; SUPERFLEX adds QB. Trend = adds and drops across all Sleeper leagues in the last 24 hours. Points use GLDL scoring, so they can differ from the Sleeper app by a decimal.</p>
+      </details>
       {statsMissing && <div className="notice">Sleeper’s season stats didn’t load, so points show as 0. Projections and names still work.</div>}
       {!players.data || stats.loading ? <Skeleton rows={8} /> : (
         <DataTable rows={shown} rowKey={(r) => r.pid} initial={{ key: 'season', dir: 'desc' }} legend={<>Showing {shown.length} of {rows.length} available</>} cols={[
@@ -97,7 +101,7 @@ export default function FreeAgents() {
           { key: 'value', label: 'Value', num: true, value: (r) => r.value, render: (r) => (r.value == null ? '—' : Math.round(r.value)), hideMobile: true, info: 'Trade value on the 0–10,000 scale (Players → Player values explains it).' },
           { key: 'trend', label: 'Trend', num: true, value: (r) => (r.adds ?? 0) - (r.drops ?? 0), render: (r) => (r.adds || r.drops ? <span className="mono" style={{ fontSize: 12 }}>{r.adds ? <span className="up">+{r.adds}</span> : null}{r.adds && r.drops ? ' / ' : ''}{r.drops ? <span className="down">−{r.drops}</span> : null}</span> : '—'), hideMobile: true, info: 'Adds and drops across all Sleeper leagues in the last 24 hours (Sleeper’s top 100 each way).' },
           ...(nextWeek ? [{ key: 'opp', label: `Wk ${nextWeek}`, value: (r: FRow) => r.opp ?? '', render: (r: FRow) => r.opp ?? <span className="muted">bye/—</span>, hideMobile: true, info: 'NFL opponent next week from Sleeper’s schedule.' }] : []),
-          { key: 'last', label: `Wk ${lastWeek}`, num: true, value: (r) => r.last, render: (r) => (r.last == null ? '—' : r.last.toFixed(1)), info: `Points in NFL Week ${lastWeek}.` },
+          { key: 'last', label: `Wk ${lastWeek}`, num: true, hideMobile: true, value: (r) => r.last, render: (r) => (r.last == null ? '—' : r.last.toFixed(1)), info: `Points in NFL Week ${lastWeek}.` },
           ...(nextWeek ? [{ key: 'proj', label: `Wk ${nextWeek} proj`, num: true, value: (r: FRow) => r.proj, render: (r: FRow) => (r.proj == null ? '—' : r.proj.toFixed(1)), info: `RotoWire projection for Week ${nextWeek} via Sleeper, in GLDL scoring.` }] : []),
           { key: 'age', label: 'Age', num: true, value: (r) => r.age ?? null, render: (r) => r.age ?? '—', hideMobile: true },
         ]} />
