@@ -37,7 +37,7 @@ export default function Meeting() {
       </div>
       {!official && <div className="status" style={{ marginBottom: 8 }}>Following the officials’ screen. Updates every few seconds.</div>}
       {err && <div className="notice" role="alert">{err}</div>}
-      {stage === 'agenda' && <><Agenda /><ExpectedFromLeague /></>}
+      {stage === 'agenda' && <><AgendaBuilder season={season} /><Agenda /><ExpectedFromLeague /></>}
       {stage === 'awards' && <AwardsPanel presentable />}
       {stage === 'punishment' && <PunishmentStage season={season} onError={setErr} />}
       {stage === 'proposals' && <ProposalsStage season={season} />}
@@ -50,6 +50,51 @@ export default function Meeting() {
 
 function Head({ season, children }: { season: string; children?: React.ReactNode }) {
   return <div className="pagehead"><div><div className="eyebrow">Annual meeting · {season}</div><h1>Meeting mode</h1></div>{children}</div>;
+}
+
+/** One agenda for the night, built from what's already in the app: rule proposals, open votes, awards,
+ * punishment submissions, draft and schedule. Officials can tick items off and reorder; the list is kept on this device. */
+function AgendaBuilder({ season }: { season: string }) {
+  const props = useAsync(() => (backendReady ? api.proposals(season) : Promise.resolve([])), [season]);
+  const ballots = useAsync(() => (backendReady ? api.ballots(season) : Promise.resolve([])), [season]);
+  const pun = useAsync(() => (backendReady ? api.punishment(season) : Promise.resolve(null)), [season]);
+  const rules = (props.data ?? []).filter((p) => p.kind === 'rule' && p.source === 'official');
+  const waiting = (ballots.data ?? []).filter((b) => b.status !== 'closed');
+  const punCount = pun.data?.proposals?.length ?? (props.data ?? []).filter((p) => p.kind === 'punishment').length;
+  const base: { id: string; title: string; note: string; sub?: string[] }[] = [
+    { id: 'open', title: 'Call to order', note: 'Roll call: all 10 teams. Note anyone absent.' },
+    { id: 'awards', title: 'Season awards', note: 'MVP, Manager of the Year and the rest, from the awards page.' },
+    { id: 'punishment', title: 'Last-place punishment', note: punCount ? `${punCount} submission${punCount === 1 ? '' : 's'} to reveal and vote on.` : 'No submissions in the app yet.' },
+    { id: 'rules', title: 'Rule proposals', note: rules.length ? `${rules.length} to present.` : 'None submitted yet.', sub: rules.map((r) => r.title) },
+    { id: 'votes', title: 'Votes', note: waiting.length ? `${waiting.length} vote${waiting.length === 1 ? '' : 's'} not closed yet.` : 'No open votes.', sub: waiting.map((b) => b.title) },
+    { id: 'draft', title: 'Draft order and lottery', note: 'Confirm the lottery and rookie draft date.' },
+    { id: 'schedule', title: 'Schedule reveal', note: 'Reveal next season’s weeks one at a time.' },
+    { id: 'other', title: 'Open floor', note: 'Anything else from the league.' },
+  ];
+  const key = `gldl.agenda.${season}`;
+  const load = () => { try { return JSON.parse(localStorage.getItem(key) ?? '{}') as { order?: string[]; done?: string[]; extra?: string[] }; } catch { return {}; } };
+  const [st, setSt] = useState(load);
+  const save = (n: typeof st) => { setSt(n); try { localStorage.setItem(key, JSON.stringify(n)); } catch { /* private mode */ } };
+  const [txt, setTxt] = useState('');
+  const items: typeof base = [...base, ...(st.extra ?? []).map((t, i) => ({ id: `x${i}`, title: t, note: 'Added item' }))];
+  const order = [...(st.order ?? []).filter((id) => items.some((x) => x.id === id)), ...items.map((x) => x.id).filter((id) => !(st.order ?? []).includes(id))];
+  const done = new Set(st.done ?? []);
+  const move = (id: string, d: number) => { const o = [...order]; const i = o.indexOf(id); const j = i + d; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; save({ ...st, order: o }); };
+  return (
+    <div className="card pad agenda">
+      <div className="row-between"><h2 style={{ margin: 0 }}>Tonight’s agenda</h2><button className="chip" onClick={() => window.print()}>Print</button></div>
+      <p className="muted small">Built from the proposals, votes and submissions in the app. Tick items off as you go; order and ticks stay on this device.</p>
+      <ol className="agenda-list">
+        {order.map((id, n) => { const it = items.find((x) => x.id === id)!; return (
+          <li key={id} className={done.has(id) ? 'done' : ''}>
+            <label className="agenda-main"><input type="checkbox" checked={done.has(id)} onChange={() => { const d = new Set(done); if (d.has(id)) d.delete(id); else d.add(id); save({ ...st, done: [...d] }); }} /><span><b>{n + 1}. {it.title}</b><span className="muted small" style={{ display: 'block' }}>{it.note}</span>{it.sub && it.sub.length > 0 && <ul className="small">{it.sub.map((x, k) => <li key={k}>{x}</li>)}</ul>}</span></label>
+            <span className="agenda-move"><button className="chip" aria-label="Move up" onClick={() => move(id, -1)}>↑</button><button className="chip" aria-label="Move down" onClick={() => move(id, 1)}>↓</button></span>
+          </li>
+        ); })}
+      </ol>
+      <form className="chips" onSubmit={(e) => { e.preventDefault(); if (!txt.trim()) return; save({ ...st, extra: [...(st.extra ?? []), txt.trim().slice(0, 120)] }); setTxt(''); }}><input type="text" style={{ flex: 1, minWidth: 160 }} value={txt} onChange={(e) => setTxt(e.target.value)} placeholder="Add an item" /><button className="chip on">Add</button>{(st.extra?.length || st.done?.length || st.order?.length) ? <button type="button" className="chip" onClick={() => save({})}>Reset</button> : null}</form>
+    </div>
+  );
 }
 
 function Agenda() {

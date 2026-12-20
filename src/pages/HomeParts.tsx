@@ -72,12 +72,12 @@ export function WeekSummary({ pairs, season, week }: { pairs: ReturnType<typeof 
   const unlucky = pairs.map((p) => (p.a.points < p.b.points ? p.a : p.b.points < p.a.points ? p.b : null)).filter((x): x is typeof sides[number] => !!x).sort((x, y) => y.points - x.points)[0];
   return (
     <div className="h2h-grid" style={{ marginBottom: 12 }}>
-      <Link to={`/team/${season}/${hi.rosterId}`} className="h2h-cell"><span className="eyebrow">High score</span><b className="mono">{hi.points.toFixed(2)}</b><span className="muted" style={{ fontSize: 12 }}>{nm(hi)}</span></Link>
-      <Link to={`/team/${season}/${lo.rosterId}`} className="h2h-cell"><span className="eyebrow">Low score</span><b className="mono">{lo.points.toFixed(2)}</b><span className="muted" style={{ fontSize: 12 }}>{nm(lo)}</span></Link>
-      <div className="h2h-cell"><span className="eyebrow">League average</span><b className="mono">{avg.toFixed(1)}</b><span className="muted" style={{ fontSize: 12 }}>median {median.toFixed(1)}</span></div>
-      <Link to={matchupLink(season, week, close.matchupId)} className="h2h-cell"><span className="eyebrow">Closest game</span><b className="mono">{Math.abs(close.a.points - close.b.points).toFixed(2)}</b><span className="muted" style={{ fontSize: 12 }}>{nm(close.a)} vs {nm(close.b)}</span></Link>
-      <Link to={matchupLink(season, week, blow.matchupId)} className="h2h-cell"><span className="eyebrow">Biggest margin</span><b className="mono">{Math.abs(blow.a.points - blow.b.points).toFixed(2)}</b><span className="muted" style={{ fontSize: 12 }}>{nm(blow.a.points > blow.b.points ? blow.a : blow.b)} won</span></Link>
-      {unlucky && <Link to={`/team/${season}/${unlucky.rosterId}`} className="h2h-cell"><span className="eyebrow">Best losing score</span><b className="mono">{unlucky.points.toFixed(2)}</b><span className="muted" style={{ fontSize: 12 }}>{nm(unlucky)}{unlucky.points > median ? ', above the median' : ''}</span></Link>}
+      <Link to={`/team/${season}/${hi.rosterId}`} className="h2h-cell"><span className="eyebrow">High score</span><b className="mono">{hi.points.toFixed(0)}</b><span className="muted" style={{ fontSize: 12 }}>{nm(hi)}</span></Link>
+      <Link to={`/team/${season}/${lo.rosterId}`} className="h2h-cell"><span className="eyebrow">Low score</span><b className="mono">{lo.points.toFixed(0)}</b><span className="muted" style={{ fontSize: 12 }}>{nm(lo)}</span></Link>
+      <div className="h2h-cell"><span className="eyebrow">League average</span><b className="mono">{avg.toFixed(0)}</b><span className="muted" style={{ fontSize: 12 }}>median {median.toFixed(0)}</span></div>
+      <Link to={matchupLink(season, week, close.matchupId)} className="h2h-cell"><span className="eyebrow">Closest game</span><b className="mono">{Math.abs(close.a.points - close.b.points).toFixed(0)}</b><span className="muted" style={{ fontSize: 12 }}>{nm(close.a)} vs {nm(close.b)}</span></Link>
+      <Link to={matchupLink(season, week, blow.matchupId)} className="h2h-cell"><span className="eyebrow">Biggest margin</span><b className="mono">{Math.abs(blow.a.points - blow.b.points).toFixed(0)}</b><span className="muted" style={{ fontSize: 12 }}>{nm(blow.a.points > blow.b.points ? blow.a : blow.b)} won</span></Link>
+      {unlucky && <Link to={`/team/${season}/${unlucky.rosterId}`} className="h2h-cell"><span className="eyebrow">Best losing score</span><b className="mono">{unlucky.points.toFixed(0)}</b><span className="muted" style={{ fontSize: 12 }}>{nm(unlucky)}{unlucky.points > median ? ', above the median' : ''}</span></Link>}
     </div>
   );
 }

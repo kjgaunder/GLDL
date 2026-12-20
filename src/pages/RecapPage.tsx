@@ -1,3 +1,4 @@
+import { margin } from '../lib/format';
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useAll, useMoves, usePlayers, useSeasonParam } from './exploreData';
@@ -13,7 +14,7 @@ import { DataStatus, MatchCard, matchupLink, h2hLink } from '../components/ui';
 import { Skeleton, TeamBadge } from '../components/kit';
 import { WeeklyAwards } from './HomeParts';
 
-const f2 = (x: number) => x.toFixed(2);
+const f2 = (x: number) => margin(x);
 
 /** A sports-page recap for any week of any Sleeper season. */
 export default function RecapPage() {
@@ -108,7 +109,7 @@ export default function RecapPage() {
                 </section>
                 {r.duds.length > 0 && <section className="card pad">
                   <h3>Disappointments</h3>
-                  {r.duds.map((p) => <div key={p.pid} className="ev"><div className="what"><Link to={`/explore/player/${p.pid}`}>{playerName(players.data, p.pid)}</Link><div className="when">{lbl(p.rid)} · averaging {p.avg.toFixed(1)} before this week</div></div><div className="mono down">{f2(p.pts)}</div></div>)}
+                  {r.duds.map((p) => <div key={p.pid} className="ev"><div className="what"><Link to={`/explore/player/${p.pid}`}>{playerName(players.data, p.pid)}</Link><div className="when">{lbl(p.rid)} · averaging {p.avg.toFixed(0)} before this week</div></div><div className="mono down">{f2(p.pts)}</div></div>)}
                 </section>}
                 <section className="card pad">
                   <h3>Lineup calls</h3>
@@ -153,13 +154,13 @@ function ScoreBars({ games, median, label }: { games: Game[]; median: number; la
   const max = Math.max(...sides.map((x) => x.s.points), 1);
   return (
     <section className="card pad" style={{ margin: '10px 0' }}>
-      <div className="sechead" style={{ marginTop: 0 }}><h3>The scoreboard</h3><span className="eyebrow">Dashed line: league median {median.toFixed(2)}</span></div>
+      <div className="sechead" style={{ marginTop: 0 }}><h3>The scoreboard</h3><span className="eyebrow">Dashed line: league median {median.toFixed(0)}</span></div>
       <div className="sbars">
         {sides.map((x) => (
           <div key={x.s.rosterId} className="sbar-row">
             <span className="sbar-name">{label(x.s.rosterId)}</span>
             <span className="sbar-track"><i className={x.won ? 'won' : ''} style={{ width: `${(x.s.points / max) * 100}%` }} /><em style={{ left: `${(median / max) * 100}%` }} /></span>
-            <b className="mono">{x.s.points.toFixed(2)}</b>
+            <b className="mono">{x.s.points.toFixed(0)}</b>
           </div>
         ))}
       </div>

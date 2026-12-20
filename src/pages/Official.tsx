@@ -1,3 +1,5 @@
+import { Suspense, lazy } from 'react';
+const RebuildValues = lazy(() => import('./RebuildValues'));
 import { Fold } from '../components/kit';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -61,7 +63,7 @@ export default function Official() {
       {tab === 'Keepers' && <KeepersAdmin />}
       {tab === 'Members' && <Members />}
       {tab === 'Requests' && <RetireAdmin />}
-      {tab === 'Settings' && <SettingsTab />}
+      {tab === 'Settings' && <><SettingsTab /><Suspense fallback={null}><RebuildValues /></Suspense></>}
       <p className="muted" style={{ fontSize: 12 }}>Every action here is checked on the server and logged. Nothing is ever written to Sleeper.</p>
     </>
   );

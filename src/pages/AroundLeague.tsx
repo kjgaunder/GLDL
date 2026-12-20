@@ -1,3 +1,4 @@
+import { margin } from '../lib/format';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAll, useMoves, usePlayers } from './exploreData';
@@ -12,7 +13,7 @@ import { AwardsPanel } from './Insights';
 import { DataStatus, matchupLink, h2hLink } from '../components/ui';
 import { Skeleton, TeamBadge, Fold } from '../components/kit';
 
-const f1 = (x: number) => x.toFixed(1), f2 = (x: number) => x.toFixed(2);
+const f1 = (x: number) => margin(x), f2 = (x: number) => margin(x);
 const pctS = (x: number | null) => (x == null ? '—' : `${Math.round(x * 100)}%`);
 
 /** Everything the seven stories need for one season, computed once and shared by every view. */
@@ -242,6 +243,9 @@ export function Wrapped() {
   const { season = '', rid = '0' } = useParams();
   const S = useStories(season);
   const cards = useCards(S, Number(rid));
+  const [cmp, setCmp] = useState<'none' | 'all' | number>('none');
+  const otherCards = useCards(S, typeof cmp === 'number' ? cmp : Number(rid));
+  const V = useAssets();
   const nav = useNavigate();
   const [qs] = useSearchParams();
   const [i, setI] = useState(() => Math.max(0, Number(qs.get('card')) || 0));
@@ -263,21 +267,63 @@ export function Wrapped() {
       <div className="eyebrow">{season} · {S.partial ? 'Season so far' : 'Season Wrapped'}</div>
       <h1 style={{ margin: '2px 0 8px' }}>{t ? <span className="who"><TeamBadge people={t.people} size="sm" />{teamPeopleLabel(t.people)}</span> : ''}</h1>
       {S.ctx && !S.hasLineups ? <NoLineups season={season} /> : !cards ? <Skeleton rows={4} /> : (
-        <section className="card pad wr-card" key={i} aria-live="polite">
-          <div className="eyebrow">{i + 1} / {n} · {cards[i].title}</div>
-          <div className="story-big">{cards[i].big}</div>
-          <h2 style={{ marginTop: 0 }}>{cards[i].headline}</h2>
-          {cards[i].body}
-        </section>
+        <div className={typeof cmp === 'number' ? 'wr-pair' : ''}>
+          <section className="card pad wr-card" key={i} aria-live="polite">
+            <div className="eyebrow">{i + 1} / {n} · {cards[i].title}</div>
+            <div className="story-big">{cards[i].big}</div>
+            <h2 style={{ marginTop: 0 }}>{cards[i].headline}</h2>
+            {cards[i].body}
+          </section>
+          {typeof cmp === 'number' && otherCards?.[i] && <section className="card pad wr-card" key={`o${i}`}>
+            <div className="eyebrow">{teamPeopleLabel(S.sd?.teams.find((x) => x.rosterId === cmp)?.people ?? [])} · {otherCards[i].title}</div>
+            <div className="story-big">{otherCards[i].big}</div>
+            <h2 style={{ marginTop: 0 }}>{otherCards[i].headline}</h2>
+            {otherCards[i].body}
+          </section>}
+        </div>
       )}
+      {cards && S.ctx && S.hasLineups && cmp === 'all' && <CompareAll S={S} V={V} cardKey={cards[i].key} me={Number(rid)} />}
       <div className="chips" style={{ justifyContent: 'center', marginTop: 10 }}>
         <button className="chip" disabled={i === 0} onClick={() => setI(i - 1)}>‹ Previous</button>
         <button className="chip" onClick={() => setPlay(!play)} aria-pressed={!play}>{play ? 'Pause' : 'Play'}</button>
         <button className="chip" disabled={i >= n - 1} onClick={() => setI(i + 1)}>Next ›</button>
         <button className="chip" onClick={share}>{copied ? 'Link copied' : 'Copy link to this card'}</button>
       </div>
+      <div className="chips" style={{ justifyContent: 'center', marginTop: 6, alignItems: 'center' }}>
+        <span className="eyebrow">Compare</span>
+        <button className={`chip ${cmp === 'none' ? 'on' : ''}`} onClick={() => setCmp('none')}>Off</button>
+        <button className={`chip ${cmp === 'all' ? 'on' : ''}`} onClick={() => { setCmp('all'); setPlay(false); }}>Every team</button>
+        <select aria-label="Compare with one team" value={typeof cmp === 'number' ? cmp : ''} onChange={(e) => { if (e.target.value) { setCmp(Number(e.target.value)); setPlay(false); } }}><option value="">One team…</option>{S.sd?.teams.filter((x) => x.rosterId !== Number(rid)).map((x) => <option key={x.rosterId} value={x.rosterId}>{teamPeopleLabel(x.people)}</option>)}</select>
+      </div>
       <p className="muted small" style={{ textAlign: 'center' }}>Swipe or use ← → keys · space pauses. Nothing is posted anywhere; sharing only copies a link.</p>
     </div>
+  );
+}
+
+/** The current card's story for every team, ranked, with this team highlighted. */
+function CompareAll({ S, V, cardKey, me }: { S: S; V: ReturnType<typeof useAssets>; cardKey: string; me: number }) {
+  const c = S.ctx!, sd = S.sd!;
+  const nm = (pid: string) => playerName(S.players.data, pid);
+  const dc = draftClass(c, S.moves.data!.events, S.lastWeek || c.regWeeks); const gr = gradeClasses(dc.rows);
+  const close = closeGames(c);
+  const str = V.vals && V.cur && S.all.data?.seasons[0]?.season === c.season ? teamStrength(V.cur, V.vals) : null;
+  const rows = sd.teams.map((t) => {
+    const st = startsFor(c, t.rosterId);
+    switch (cardKey) {
+      case 'core': { const co = core(st); return { t, text: `${pctS(co.top5)} from top 5${co.list[0] ? ` · led by ${nm(co.list[0].pid)}` : ''}`, score: co.top5 ?? 0 }; }
+      case 'dead': { const d = deadWeight(c, t.rosterId).raw[0]; return { t, text: d ? `${nm(d.pid)} · ${f1(d.pps)} a start` : 'nobody qualified', score: d ? -d.pps : -99 }; }
+      case 'mvp': { const m = weeklyMvps(c, t.rosterId).most; return { t, text: m ? `${nm(m.pid)} led ${m.weeks} weeks` : '—', score: m?.weeks ?? 0 }; }
+      case 'wire': { const r = closeRecord(close, t.rosterId); return { t, text: `${r.w}–${r.l}${r.t ? `–${r.t}` : ''} in close games`, score: r.w - r.l + r.w * 0.01 }; }
+      case 'awards': case 'draft': { const g = gr.find((x) => x.rid === t.rosterId); return { t, text: g ? `${g.grade ?? 'Too few'} · ${g.picks.length} picks` : 'No selections', score: g ? g.avg : -1e9 }; }
+      case 'outlook': { const x = str?.find((y) => y.team.rosterId === t.rosterId); return { t, text: x ? `${windowLabel(x.winNowRank, x.longTermRank, coreAge(st, (pid) => V.vals!.get(pid)?.age), str!.length)} · now ${x.winNowRank} · later ${x.longTermRank}` : '—', score: x ? -x.winNowRank - x.longTermRank : 0 }; }
+      default: return { t, text: '—', score: 0 };
+    }
+  }).sort((a, b) => b.score - a.score);
+  return (
+    <section className="card pad" style={{ marginTop: 10 }}>
+      <div className="eyebrow">Every team · this card</div>
+      <ol className="cmp-all">{rows.map((r) => <li key={r.t.rosterId} className={r.t.rosterId === me ? 'me' : ''}><span className="who"><TeamBadge people={r.t.people} size="sm" />{teamPeopleLabel(r.t.people)}</span><span className="small">{r.text}</span></li>)}</ol>
+    </section>
   );
 }
 

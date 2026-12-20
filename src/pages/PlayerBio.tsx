@@ -45,12 +45,12 @@ export function PlayerBio({ pid }: { pid: string }) {
         </div>
       </section>
       <section className="card pad">
-        <div className="sechead" style={{ margin: '0 0 6px' }}><h3>{season} by week</h3>{scored.length > 0 && <span className="mono muted">{total.toFixed(1)} pts · {(total / scored.length).toFixed(1)}/g</span>}</div>
+        <div className="sechead" style={{ margin: '0 0 6px' }}><h3>{season} by week</h3>{scored.length > 0 && <span className="mono muted">{total.toFixed(0)} pts · {(total / scored.length).toFixed(0)}/g</span>}</div>
         {weekly.loading && !weekly.data ? <Skeleton rows={1} h={110} /> : (
           <>
             <div className="wkbars" role="img" aria-label={`Weekly fantasy points in ${season}`}>
               {weeks.map((x) => (
-                <div key={x.w} className={`wkbar ${x.started ? 'st' : ''} ${x.w > reg ? 'po' : ''}`} title={`Week ${x.w}${x.opp ? ` vs ${x.opp}` : ''}: ${x.pts == null ? 'no game' : x.pts.toFixed(2)}${x.team ? (x.started ? ' · started' : ' · bench') : ''}`}>
+                <div key={x.w} className={`wkbar ${x.started ? 'st' : ''} ${x.w > reg ? 'po' : ''}`} title={`Week ${x.w}${x.opp ? ` vs ${x.opp}` : ''}: ${x.pts == null ? 'no game' : x.pts.toFixed(0)}${x.team ? (x.started ? ' · started' : ' · bench') : ''}`}>
                   <i style={{ height: `${x.pts == null ? 0 : Math.max(2, (Math.max(0, x.pts) / max) * 100)}%` }} />
                   <span>{x.w}</span>
                 </div>

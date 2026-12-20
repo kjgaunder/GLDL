@@ -1,3 +1,4 @@
+import { margin } from '../lib/format';
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import type { SMatchup } from '../lib/sleeper';
@@ -28,7 +29,7 @@ function enrich(cur: SeasonData, rows: Ranked<Team>[], games: Game[], mx?: Map<n
   });
 }
 
-const f2 = (x: number) => x.toFixed(2);
+const f2 = (x: number) => margin(x);
 const mxOk = (r: SRow) => !!r.mx && r.mx.weeks > 0;
 const rec = (t: Team) => `${t.wins}–${t.losses}${t.ties ? `–${t.ties}` : ''}`;
 
@@ -37,17 +38,17 @@ function standingCols(compact?: boolean, seedLabel = 'Seed', withDiv = false): C
     { key: 'rank', label: seedLabel, value: (r) => r.rank, desc: false, render: (r) => <span className="rk">{r.rank}</span>, info: 'Position after the tiebreakers. Sort another column and the seeds stay in their own column.' },
     { key: 'mgr', label: 'Manager', value: (r) => r.team.teamName, render: (r) => <span className="mgr"><Link to={`/team/${r.team.season}/${r.team.rosterId}`} style={{ color: 'inherit', textDecoration: 'none' }}><People ids={r.team.people} badge={!compact} plain /><span className="sub">{r.team.teamName}</span></Link>{r.note && <span className="sub" title="Tiebreaker">{r.note}{r.coinFlipNeeded ? ' — officials must record the flip' : ''}</span>}</span> },
     { key: 'wl', label: 'W–L', num: true, value: (r) => r.team.wins + r.team.ties / 2 - r.team.losses / 100, render: (r) => rec(r.team), info: 'Regular-season record.' },
-    { key: 'pf', label: 'PF', num: true, value: (r) => r.team.pf, render: (r) => r.team.pf.toFixed(2), info: 'Points for: everything your starters scored.' },
+    { key: 'pf', label: 'PF', num: true, value: (r) => r.team.pf, render: (r) => r.team.pf.toFixed(0), info: 'Points for: everything your starters scored.' },
   ];
   if (compact) return cols;
   cols.push(
     { key: 'pct', label: 'Win %', num: true, value: (r) => (r.gp ? (r.team.wins + r.team.ties / 2) / r.gp : null), render: (r) => (r.gp ? ((r.team.wins + r.team.ties / 2) / r.gp).toFixed(3).replace(/^0/, '') : '—'), info: 'Wins divided by games played; a tie counts as half a win.' },
-    { key: 'pa', label: 'PA', num: true, value: (r) => r.team.pa, render: (r) => r.team.pa.toFixed(2), info: 'Points against: what your opponents scored on you.' },
-    { key: 'diff', label: 'Diff', num: true, value: (r) => r.team.pf - r.team.pa, render: (r) => { const d = r.team.pf - r.team.pa; return `${d >= 0 ? '+' : ''}${d.toFixed(2)}`; }, info: 'Points for minus points against.' },
-    { key: 'ppg', label: 'PPG', num: true, value: (r) => (r.gp ? r.team.pf / r.gp : null), render: (r) => (r.gp ? (r.team.pf / r.gp).toFixed(2) : '—'), info: 'Points for per game played.' },
+    { key: 'pa', label: 'PA', num: true, value: (r) => r.team.pa, render: (r) => r.team.pa.toFixed(0), info: 'Points against: what your opponents scored on you.' },
+    { key: 'diff', label: 'Diff', num: true, value: (r) => r.team.pf - r.team.pa, render: (r) => { const d = r.team.pf - r.team.pa; return `${d >= 0 ? '+' : ''}${d.toFixed(0)}`; }, info: 'Points for minus points against.' },
+    { key: 'ppg', label: 'PPG', num: true, value: (r) => (r.gp ? r.team.pf / r.gp : null), render: (r) => (r.gp ? (r.team.pf / r.gp).toFixed(0) : '—'), info: 'Points for per game played.' },
     { key: 'maxpf', label: 'Max PF', num: true, value: (r) => (mxOk(r) ? r.mx!.maxPf : null), render: (r) => (mxOk(r) ? f2(r.mx!.maxPf) : '—'), hideMobile: true, info: 'What your best legal lineup would have scored each week, added up. Uses Sleeper’s points for every rostered player. Shows — until player data loads.' },
     { key: 'maxpa', label: 'Max PA', num: true, value: (r) => (mxOk(r) ? r.mx!.maxPa : null), render: (r) => (mxOk(r) ? f2(r.mx!.maxPa) : '—'), hideMobile: true, info: 'Your opponents’ best legal lineups in the weeks they played you, added up. Not their actual scores.' },
-    { key: 'eff', label: 'Eff.', num: true, value: (r) => (mxOk(r) && r.mx!.maxPf ? r.team.pf / r.mx!.maxPf : null), render: (r) => (mxOk(r) && r.mx!.maxPf ? `${((r.team.pf / r.mx!.maxPf) * 100).toFixed(1)}%` : '—'), hideMobile: true, info: 'Lineup efficiency: points for divided by Max PF. 100% means you started your best lineup every week.' },
+    { key: 'eff', label: 'Eff.', num: true, value: (r) => (mxOk(r) && r.mx!.maxPf ? r.team.pf / r.mx!.maxPf : null), render: (r) => (mxOk(r) && r.mx!.maxPf ? `${((r.team.pf / r.mx!.maxPf) * 100).toFixed(0)}%` : '—'), hideMobile: true, info: 'Lineup efficiency: points for divided by Max PF. 100% means you started your best lineup every week.' },
     { key: 'benchpts', label: 'Bench', num: true, value: (r) => (mxOk(r) ? r.mx!.bench : null), render: (r) => (mxOk(r) ? f2(r.mx!.bench) : '—'), hideMobile: true, info: 'Every point your bench scored. Some is unavoidable depth; Max PF shows what was actually usable.' },
     { key: 'divrec', label: 'Div rec', num: true, value: (r) => (r.div ? r.div.w + r.div.t / 2 : null), render: (r) => (r.div ? `${r.div.w}–${r.div.l}${r.div.t ? `–${r.div.t}` : ''}` : '—'), hideMobile: true, info: 'Record against your own division.' },
     { key: 'ap', label: 'All-play', num: true, value: (r) => r.an?.allPlayPct ?? null, render: (r) => r.an ? `${r.an.allPlayW}–${r.an.allPlayL}${r.an.allPlayT ? `–${r.an.allPlayT}` : ''}` : '—', hideMobile: true, info: 'Your record if you played every other team every week. Takes the schedule out of it.' },

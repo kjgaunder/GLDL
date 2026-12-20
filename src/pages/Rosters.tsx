@@ -12,7 +12,7 @@ import type { SPlayer } from '../lib/sleeper';
 import { auditRoster, crossRosterDuplicates, D1, IR_OK, type PosCount } from '../lib/rosterAudit';
 
 
-export interface Strength { team: Team; pos: Record<VPos, { start: number; depth: number; n: number }>; starters: number; depth: number; total: number; age: number | null; rank: Record<VPos, number>; winNow: number; longTerm: number; winNowRank: number; longTermRank: number }
+export interface Strength { team: Team; pos: Record<VPos, { start: number; depth: number; n: number }>; starters: number; depth: number; total: number; age: number | null; rank: Record<VPos, number>; winNow: number; longTerm: number; winNowRank: number; longTermRank: number; startersRank: number; depthRank: number }
 
 export function teamStrength(cur: SeasonData, vals: Map<string, PVal>): Strength[] {
   const dem = demand(cur.league.roster_positions, cur.teams.length);
@@ -23,8 +23,10 @@ export function teamStrength(cur: SeasonData, vals: Map<string, PVal>): Strength
     const pos = Object.fromEntries(VPOS.map((p) => [p, { start: 0, depth: 0, n: 0 }])) as Strength['pos'];
     const ages: number[] = [];
     for (const p of VPOS) {
-      const list = ids.map((id) => vals.get(id)).filter((v): v is PVal => !!v && v.pos === p).sort((a, b) => b.value - a.value);
-      list.forEach((v, i) => { if (i < per[p]) pos[p].start += v.value; else pos[p].depth += v.value; });
+      // kickers and defenses have almost no trade value, so they're rated on this-season value instead
+      const val = (v: PVal) => (p === 'K' || p === 'DEF' ? v.now : v.value);
+      const list = ids.map((id) => vals.get(id)).filter((v): v is PVal => !!v && v.pos === p).sort((a, b) => val(b) - val(a));
+      list.forEach((v, i) => { if (i < per[p]) pos[p].start += val(v); else pos[p].depth += val(v); });
       pos[p].n = list.length;
       list.slice(0, per[p]).forEach((v) => v.age && ages.push(v.age));
     }
@@ -40,11 +42,13 @@ export function teamStrength(cur: SeasonData, vals: Map<string, PVal>): Strength
     const best = optimalLineup(all, cur.league.roster_positions);
     const used = new Set(best.lineup.map((x) => x.id).filter(Boolean) as string[]);
     const longTerm = best.total + all.filter((x) => !used.has(x.id)).reduce((s2, x) => s2 + x.points * 0.5, 0);
-    return { team: t, pos, starters, depth, total: starters + depth, age: ages.length ? ages.reduce((a, b) => a + b, 0) / ages.length : null, rank: {} as Record<VPos, number>, winNow, longTerm, winNowRank: 0, longTermRank: 0 };
+    return { team: t, pos, starters, depth, total: starters + depth, age: ages.length ? ages.reduce((a, b) => a + b, 0) / ages.length : null, rank: {} as Record<VPos, number>, winNow, longTerm, winNowRank: 0, longTermRank: 0, startersRank: 0, depthRank: 0 };
   });
   for (const p of VPOS) [...rows].sort((a, b) => b.pos[p].start - a.pos[p].start).forEach((r, i) => { r.rank[p] = i + 1; });
   [...rows].sort((a, b) => b.winNow - a.winNow).forEach((r, i) => { r.winNowRank = i + 1; });
   [...rows].sort((a, b) => b.longTerm - a.longTerm).forEach((r, i) => { r.longTermRank = i + 1; });
+  [...rows].sort((a, b) => b.starters - a.starters).forEach((r, i) => { r.startersRank = i + 1; });
+  [...rows].sort((a, b) => b.depth - a.depth).forEach((r, i) => { r.depthRank = i + 1; });
   return rows;
 }
 
@@ -79,13 +83,12 @@ function StrengthTable({ str }: { str: Strength[] }) {
     <>
       <DataTable rows={str} rowKey={(r) => r.team.key} initial={{ key: 'winNow', dir: 'desc' }} cols={[
         { key: 'mgr', label: 'Team', value: (r) => r.team.teamName, render: (r) => <Link to={`/team/${r.team.season}/${r.team.rosterId}`} className="who" style={{ color: 'inherit', textDecoration: 'none' }}><TeamBadge people={r.team.people} size="sm" /><span><b>{r.team.teamName}</b><span className="sub" style={{ display: 'block' }}>{teamPeopleLabel(r.team.people)}</span></span></Link> },
-        ...(['QB', 'RB', 'WR', 'TE'] as VPos[]).map((p) => ({ key: p, label: p, num: true, value: (r: Strength) => r.pos[p].start, render: (r: Strength) => cell(r, p), info: `Value of the team’s top ${p}s, as many as GLDL lineups start on average. Rank among the ${n} teams underneath.` })),
-        { key: 'winNow', label: 'Win now', num: true, value: (r) => r.winNow, render: (r) => <span><b>{Math.round(r.winNow)}</b><small className="muted"> {ord(r.winNowRank)}</small></span>, info: 'This season: the best legal lineup (flex and superflex included) by win-now value, from players who can start. IR and taxi players don’t count.' },
-        { key: 'longTerm', label: 'Long term', num: true, value: (r) => r.longTerm, render: (r) => <span><b>{Math.round(r.longTerm)}</b><small className="muted"> {ord(r.longTermRank)}</small></span>, info: 'Dynasty value of the whole roster, IR and taxi included: the best dynasty lineup counts fully, everyone else half.' },
-        { key: 'starters', label: 'Starters', num: true, value: (r) => r.starters, render: (r) => Math.round(r.starters), hideMobile: true, info: 'Dynasty value of the top players at each position, as many as GLDL lineups start on average.' },
-        { key: 'depth', label: 'Depth', num: true, value: (r) => r.depth, render: (r) => Math.round(r.depth), hideMobile: true, info: 'Value of everyone past the starters: injury cover and trade chips.' },
-        { key: 'age', label: 'Avg age', num: true, value: (r) => r.age, render: (r) => (r.age ? r.age.toFixed(1) : '—'), hideMobile: true, info: 'Average age of the would-be starters. Younger means the value lasts longer.' },
-        { key: 'kd', label: 'K/DEF', num: true, value: (r) => r.pos.K.start + r.pos.DEF.start, render: (r) => Math.round(r.pos.K.start + r.pos.DEF.start), hideMobile: true },
+        ...(['QB', 'RB', 'WR', 'TE', 'K', 'DEF'] as VPos[]).map((p) => ({ key: p, label: p === 'DEF' ? 'DEF' : p, num: true, value: (r: Strength) => r.pos[p].start, render: (r: Strength) => cell(r, p), info: p === 'K' || p === 'DEF' ? `This-season value of the team’s starting ${p === 'K' ? 'kicker' : 'defense'}. Rank among the ${n} teams underneath.` : `Value of the team’s starting ${p}s (as many as GLDL lineups start on average). Rank underneath.` })),
+        { key: 'starters', label: 'Starters', num: true, value: (r) => r.starters, render: (r) => <span className="heat" style={{ background: heat(r.startersRank, n) }}>{Math.round(r.starters)}<small>{ord(r.startersRank)}</small></span>, info: 'Combined value of every position’s starters.' },
+        { key: 'depth', label: 'Backups', num: true, value: (r) => r.depth, render: (r) => <span className="heat" style={{ background: heat(r.depthRank, n) }}>{Math.round(r.depth)}<small>{ord(r.depthRank)}</small></span>, info: 'Combined value of everyone behind the starters: injury cover and trade chips.' },
+        { key: 'winNow', label: 'Win now', num: true, value: (r) => r.winNow, render: (r) => <span><b>{Math.round(r.winNow)}</b><small className="muted"> {ord(r.winNowRank)}</small></span>, info: 'This season: the best legal lineup (flex and superflex included) by this-season value, from players who can start. IR and taxi players don’t count.' },
+        { key: 'longTerm', label: 'Long term', num: true, value: (r) => r.longTerm, render: (r) => <span><b>{Math.round(r.longTerm)}</b><small className="muted"> {ord(r.longTermRank)}</small></span>, info: 'Long-term value of the whole roster, IR and taxi included: the best lineup counts fully, everyone else half.' },
+        { key: 'age', label: 'Avg age', num: true, value: (r) => r.age, render: (r) => (r.age ? r.age.toFixed(0) : '—'), hideMobile: true, info: 'Average age of the would-be starters. Younger means the value lasts longer.' },
       ]} />
       <ValueNote />
     </>
@@ -121,7 +124,7 @@ function CompareTeams({ str, cur, players, vals }: { str: Strength[]; cur: Seaso
             <div className="pbar"><i style={{ width: `${(r.winNow / maxW) * 100}%` }} /><b>{Math.round(r.winNow)}</b></div>
             <div className="eyebrow" style={{ marginTop: 6 }}>Long term · {ord(r.longTermRank)}</div>
             <div className="pbar"><i style={{ width: `${(r.longTerm / maxL) * 100}%` }} /><b>{Math.round(r.longTerm)}</b></div>
-            <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Avg starter age {r.age ? r.age.toFixed(1) : '—'}</div>
+            <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Avg starter age {r.age ? r.age.toFixed(0) : '—'}</div>
             {VPOS.map((p) => (
               <div key={p} style={{ marginTop: 6 }}>
                 <div className="eyebrow">{p} · {ord(r.rank[p])}</div>
@@ -156,7 +159,7 @@ function SideBySide({ cur, players, vals }: { cur: SeasonData; players: Record<s
               <Link to={`/team/${t.season}/${t.rosterId}`} className="who sbs-h"><TeamBadge people={t.people} size="sm" /><b>{t.teamName}</b></Link>
               {list.length ? list.map(({ id, v }) => (
                 <Link key={id} to={`/explore/player/${id}`} className="sbs-p">
-                  <span>{playerName(players, id)}{players[id]?.injury_status && <span className="tag tent">{players[id].injury_status}</span>}<span className="muted" style={{ display: 'block', fontSize: 11 }}>{players[id]?.team ?? 'FA'}{players[id]?.age ? ` · ${players[id].age}` : ''}{(r?.reserve ?? []).includes(id) ? ' · IR' : ''}{(r?.taxi ?? []).includes(id) ? ' · taxi' : ''}</span></span>
+                  <span>{playerName(players, id)}{(r?.reserve ?? []).includes(id) && <span className="tag tent">IR slot</span>}{(r?.taxi ?? []).includes(id) && <span className="tag">taxi</span>}<span className="muted" style={{ display: 'block', fontSize: 11 }}>{players[id]?.team ?? 'FA'}{players[id]?.age ? ` · ${players[id].age}` : ''}{players[id]?.injury_status ? ` · injury: ${players[id].injury_status}` : ''}</span></span>
                   <span className="mono">{v ? Math.round(v.value) : '—'}</span>
                 </Link>
               )) : <div className="muted" style={{ padding: 8, fontSize: 13 }}>None</div>}

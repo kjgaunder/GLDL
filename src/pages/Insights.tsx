@@ -1,3 +1,5 @@
+import { margin } from '../lib/format';
+import { Badge } from '../components/art';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useSearchParams, useParams } from 'react-router-dom';
@@ -35,7 +37,7 @@ import { DataTable, Skeleton, Fold } from '../components/kit';
 
 type Players = Record<string, SPlayer> | undefined;
 const pct = (x: number) => `${(x * 100).toFixed(x > 0 && x < 0.01 ? 1 : 0)}%`;
-const f2 = (x: number) => x.toFixed(2);
+const f2 = (x: number) => margin(x);
 
 function Head({ crumb, title, children }: { crumb: ReactNode; title: string; children?: ReactNode }) {
   return <div className="pagehead"><div><div className="eyebrow">{crumb}</div><h1>{title}</h1></div>{children}</div>;
@@ -105,7 +107,6 @@ export function Moves() {
         </select>
         <select aria-label="Season" value={season} onChange={(e) => setP('season', e.target.value, 'all')}><option value="all">All seasons</option>{all.data?.seasons.map((s) => <option key={s.season}>{s.season}</option>)}</select>
         <select aria-label="Owner" value={owner} onChange={(e) => setP('owner', e.target.value, 'all')}><option value="all">All owners</option>{peopleSorted().map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}</select>
-        <select aria-label="Sort" value={sort} onChange={(e) => setP('sort', e.target.value, 'new')}><option value="new">Newest first</option><option value="old">Oldest first</option>{showVal && <option value="value">Most value moved</option>}</select>
         <label className="chip" style={{ gap: 6 }}><input type="checkbox" checked={showVal} onChange={(e) => { const n = new URLSearchParams(sp); if (e.target.checked) n.set('val', '1'); else { n.delete('val'); if (sort === 'value') n.delete('sort'); } setSp(n, { replace: true }); }} /> Show values</label>
       </div>
       <p className="muted" style={{ fontSize: 12.5, margin: '6px 0 0' }}>“All manager moves” leaves out the July 5, 2022 roster imports (the commissioner moving the original rosters into Sleeper) and the draft. Pick “Everything” to see them. Filters combine.</p>
@@ -206,12 +207,16 @@ export function Trades() {
         </select>
         <label className="chip" style={{ gap: 6 }}><input type="checkbox" checked={showVal} onChange={(e) => setP('val', e.target.checked ? '1' : '0', '0')} /> Values then & now</label>
       </div>
+      <div className="sortbar" role="tablist" aria-label="Sort trades">
+        <span className="eyebrow">Sort</span>
+        {([['new', 'Newest'], ['old', 'Oldest'], ['gap', 'Most lopsided'], ['even', 'Most even'], ['points', 'Most points'], ['assets', 'Most assets']] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={sort === k} className={`chip ${sort === k ? 'on' : ''}`} onClick={() => { setP('sort', k, 'new'); setTimeout(() => document.getElementById('trade-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); }}>{l}</button>)}
+      </div>
       <TradeMethod />
       <Missing m={moves.data} />
       {!moves.data ? <Loading all={all} moves={moves} need="Trades" /> : (
         <>
-          <TradeLeaders rows={rows} all={all.data} />
-          <div className="status" style={{ margin: '8px 0' }}>{list.length} trade{list.length === 1 ? '' : 's'}{list.length !== rows.length ? ` of ${rows.length}` : ''}</div>
+          <details className="card pad" style={{ margin: '8px 0' }}><summary style={{ cursor: 'pointer', fontWeight: 700 }}>Trade leaderboards</summary><TradeLeaders rows={rows} all={all.data} /></details>
+          <div id="trade-list" className="status" style={{ margin: '8px 0', scrollMarginTop: 90 }}>{list.length} trade{list.length === 1 ? '' : 's'}{list.length !== rows.length ? ` of ${rows.length}` : ''} · sorted by {({ new: 'newest', old: 'oldest', gap: 'most lopsided (lineup points)', even: 'most even', points: 'most lineup points', assets: 'most assets moved' } as Record<string, string>)[sort] ?? sort}</div>
           {!list.length ? <div className="card empty">{rows.length ? 'No trades match. Filters combine; try removing one.' : 'No trades found.'}</div> : showVal
             ? <ValuedTrades list={list} all={all.data} players={players.data} />
             : <div className="mlist" style={{ gridTemplateColumns: '1fr' }}>{list.map((r) => <TradeCard key={r.e.id} r={r} all={all.data} players={players.data} />)}</div>}
@@ -317,7 +322,7 @@ function TradeLeaders({ rows, all }: { rows: TradeRow[]; all?: AllData }) {
   return (
     <div className="grid g3" style={{ margin: '10px 0' }}>
       <section className="card pad"><h3>Most trades</h3>{busiest.map((x) => <div className="ev" key={x.person}><div className="what">{label(x.person)}</div><div className="mono">{x.trades}</div></div>)}</section>
-      <section className="card pad"><h3>Most lineup points from trades</h3>{best.map((x) => <div className="ev" key={x.person}><div className="what">{label(x.person)}</div><div className="mono">{x.pts.toFixed(1)}</div></div>)}<p className="muted" style={{ fontSize: 11.5, margin: '4px 0 0' }}>Total across every trade; co-owned teams count once.</p></section>
+      <section className="card pad"><h3>Most lineup points from trades</h3>{best.map((x) => <div className="ev" key={x.person}><div className="what">{label(x.person)}</div><div className="mono">{x.pts.toFixed(0)}</div></div>)}<p className="muted" style={{ fontSize: 11.5, margin: '4px 0 0' }}>Total across every trade; co-owned teams count once.</p></section>
       <section className="card pad"><h3>Favorite trade partners</h3>{topPairs.map((x) => <div className="ev" key={x.k}><div className="what" style={{ fontSize: 13 }}>{x.k}</div><div className="mono">{x.n}</div></div>)}</section>
     </div>
   );
@@ -439,7 +444,7 @@ export function PlayerPage() {
       <PlayerBio pid={pid} />
       <ValueCards pid={pid} />
       <FiveSeasons pid={pid} />
-      {moves.data && all.data && <WeeklyForm pid={pid} wr={moves.data.wr} season={all.data.seasons[0].season} />}
+      {moves.data && all.data && <WeeklyForm pid={pid} wr={moves.data.wr} season={all.data.seasons[0].season} players={players.data} />}
       {!moves.data ? <Loading all={all} moves={moves} need="The player timeline" /> : (
         <div className="grid g2e">
           <section>
@@ -491,6 +496,7 @@ function ValueCards({ pid }: { pid: string }) {
   const ownIds = owner ? [...new Set([...(owner.players ?? []), ...(owner.reserve ?? []), ...(owner.taxi ?? [])])] : [];
   const ownRank = owner ? ownIds.map((id) => ({ id, d: V.vals!.get(id)?.dyn ?? 0 })).sort((a, b) => b.d - a.d).findIndex((x) => x.id === pid) + 1 : 0;
   const pts = (hist.data ?? []).filter((h) => h.model === MODEL.version);
+  const rebuilt = (hist.data ?? []).filter((h) => h.model === `rebuilt-${MODEL.version}`);
   const marks = (movesV.data?.events ?? []).filter((e) => e.kind !== 'import' && e.legs.some((l) => l.asset === `player:${pid}`)).map((e) => ({ day: new Date(e.ts).toLocaleDateString('en-CA', { timeZone: 'America/Detroit' }), label: e.kind === 'trade' ? 'Traded' : e.kind === 'draft' ? 'Drafted' : e.legs.find((l) => l.asset === `player:${pid}`)?.to == null ? 'Dropped' : 'Added' }));
   return (
     <section className="card pad" style={{ margin: '10px 0' }}>
@@ -515,7 +521,7 @@ function ValueCards({ pid }: { pid: string }) {
       </ul>
       <p className="muted small" style={{ margin: 0 }}>Confidence: {v.confWhy}</p></details>
       <p className="muted small" style={{ margin: '4px 0 0' }}>Value is what he’s worth in a GLDL trade. <MarketNote market={V.market} loading={V.marketLoading} /></p>
-      {pts.length > 1 ? <ValueHistory pts={pts} marks={marks} /> : <p className="muted small" style={{ margin: '6px 0 0' }}>Value history: {pts.length ? 'one day recorded so far.' : 'not recorded yet.'} A snapshot is saved each day a signed-in member opens Player values; only recorded days are shown, never back-filled.</p>}
+      {pts.length + rebuilt.length > 1 ? <ValueHistory pts={pts} rebuilt={rebuilt} marks={marks} /> : <p className="muted small" style={{ margin: '6px 0 0' }}>Value history: {pts.length ? 'one day recorded so far.' : 'not recorded yet.'} A snapshot is saved once a day when any signed-in member visits; officials can also rebuild past weekly values from the Official panel.</p>}
     </section>
   );
 }
@@ -534,21 +540,27 @@ function plainValue(v: { win: number; dyn: number; trade: number; age?: number }
   return 'About as useful this season as in the years ahead.';
 }
 
-function ValueHistory({ pts, marks = [] }: { pts: { day: string; win: number; dyn: number; trade: number }[]; marks?: { day: string; label: string }[] }) {
+type VPt = { day: string; win: number; dyn: number; trade: number };
+function ValueHistory({ pts, rebuilt = [], marks = [] }: { pts: VPt[]; rebuilt?: VPt[]; marks?: { day: string; label: string }[] }) {
   const [k, setK] = useState<'trade' | 'win' | 'dyn'>('trade');
-  const W = 560, H = 140, L = 40, B = 18;
-  const xs = (i: number) => L + (i / Math.max(1, pts.length - 1)) * (W - L - 8), ys = (v: number) => 8 + (1 - v / 10000) * (H - 8 - B);
+  const W = 560, H = 150, L = 34, B = 18;
+  const days = [...rebuilt, ...pts].map((p) => Date.parse(p.day)); const d0 = Math.min(...days), d1 = Math.max(...days);
+  const xs = (day: string) => L + ((Date.parse(day) - d0) / Math.max(1, d1 - d0)) * (W - L - 8), ys = (v: number) => 8 + (1 - v / 10000) * (H - 8 - B);
+  const line = (list: VPt[]) => list.map((p) => `${xs(p.day)},${ys(p[k])}`).join(' ');
+  const first = rebuilt[0]?.day ?? pts[0]?.day, last = pts[pts.length - 1]?.day ?? rebuilt[rebuilt.length - 1]?.day;
   return (
     <div style={{ marginTop: 8 }}>
-      <div className="chips">{(['trade', 'win', 'dyn'] as const).map((x) => <button key={x} className={`chip ${k === x ? 'on' : ''}`} onClick={() => setK(x)}>{x === 'trade' ? 'Trade' : x === 'win' ? 'Win-Now' : 'Dynasty'}</button>)}</div>
-      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', maxWidth: 560 }} role="img" aria-label="Recorded value history">
-        {[0, 5000, 10000].map((v) => <text key={v} x={2} y={ys(v) + 4} fontSize="10" fill="currentColor" opacity="0.6">{v / 1000}k</text>)}
-        {marks.filter((m) => m.day >= pts[0].day && m.day <= pts[pts.length - 1].day).map((m, j) => { const i = Math.max(0, pts.findIndex((p) => p.day >= m.day)); return <g key={j}><line x1={xs(i)} x2={xs(i)} y1={8} y2={H - B} stroke="var(--orange, #f36032)" strokeDasharray="3 3" /><text x={xs(i) + 3} y={16 + (j % 3) * 11} fontSize="10" fill="var(--orange, #f36032)">{m.label}</text></g>; })}
-        <polyline points={pts.map((p, i) => `${xs(i)},${ys(p[k])}`).join(' ')} fill="none" stroke="var(--blue-2)" strokeWidth="2.5" />
-        <text x={L} y={H - 4} fontSize="10" fill="currentColor" opacity="0.6">{pts[0].day}</text>
-        <text x={W - 8} y={H - 4} fontSize="10" textAnchor="end" fill="currentColor" opacity="0.6">{pts[pts.length - 1].day}</text>
+      <div className="chips">{(['trade', 'win', 'dyn'] as const).map((x) => <button key={x} className={`chip ${k === x ? 'on' : ''}`} onClick={() => setK(x)}>{x === 'trade' ? 'Value' : x === 'win' ? 'This season' : 'Long term'}</button>)}</div>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', maxWidth: 560 }} role="img" aria-label="Value history">
+        {[0, 5000, 10000].map((v) => <g key={v}><line x1={L} x2={W - 8} y1={ys(v)} y2={ys(v)} stroke="currentColor" opacity=".08" /><text x={2} y={ys(v) + 4} fontSize="10" fill="currentColor" opacity="0.6">{v / 1000}k</text></g>)}
+        {marks.filter((m) => m.day >= first && m.day <= last).map((m, j) => <g key={j}><line x1={xs(m.day)} x2={xs(m.day)} y1={8} y2={H - B} stroke="var(--orange, #f36032)" strokeDasharray="3 3" opacity=".7" /><text x={xs(m.day) + 3} y={16 + (j % 3) * 11} fontSize="10" fill="var(--orange, #f36032)">{m.label}</text></g>)}
+        {rebuilt.length > 1 && <polyline points={line(rebuilt)} fill="none" stroke="var(--blue-2)" strokeWidth="2" strokeDasharray="5 3" opacity=".7" />}
+        {pts.length > 1 && <polyline points={line(pts)} fill="none" stroke="var(--blue-2)" strokeWidth="2.5" />}
+        {pts.length === 1 && <circle cx={xs(pts[0].day)} cy={ys(pts[0][k])} r="3.5" fill="var(--blue-2)" />}
+        <text x={L} y={H - 4} fontSize="10" fill="currentColor" opacity="0.6">{first}</text>
+        <text x={W - 8} y={H - 4} fontSize="10" textAnchor="end" fill="currentColor" opacity="0.6">{last}</text>
       </svg>
-      <p className="muted small" style={{ margin: 0 }}>Recorded daily snapshots of model {MODEL.version}. Gaps are days nobody opened Player values. Dashed lines mark this player’s verified GLDL moves (trades, adds, drops) from Sleeper.</p>
+      <p className="muted small" style={{ margin: 0 }}>{rebuilt.length > 0 && 'Dashed: rebuilt weekly values from past Sleeper stats (GLDL scoring only, no outside market). '}{pts.length > 0 && 'Solid: daily snapshots saved since the current model. '}Orange lines mark his GLDL moves.</p>
     </div>
   );
 }
@@ -567,12 +579,12 @@ function statVal(st: Record<string, number> | null, k: string): string | null {
   const n = (x: string) => (st[x] == null ? null : st[x]);
   if (k === 'cmp_att') return n('pass_cmp') == null || n('pass_att') == null ? null : `${n('pass_cmp')}/${n('pass_att')}`;
   if (k === 'fg_ma') return n('fgm') == null ? null : `${n('fgm')}/${n('fga') ?? '?'}`;
-  if (k === 'ypr') return n('rec') && n('rec_yd') != null ? (st.rec_yd / st.rec).toFixed(1) : null;
-  const v = n(k); return v == null ? null : Number.isInteger(v) ? String(v) : v.toFixed(1);
+  if (k === 'ypr') return n('rec') && n('rec_yd') != null ? (st.rec_yd / st.rec).toFixed(0) : null;
+  const v = n(k); return v == null ? null : Number.isInteger(v) ? String(v) : v.toFixed(0);
 }
 
 /** Recent weekly form while on GLDL rosters: last 3/5/8 with the real sample size, highs, lows and consistency. */
-function WeeklyForm({ pid, wr, season }: { pid: string; wr: MovesData['wr']; season: string }) {
+function WeeklyForm({ pid, wr, season, players }: { pid: string; wr: MovesData['wr']; season: string; players?: Players }) {
   const weeks = [...new Map(wr.filter((w) => w.season === season && w.players.includes(pid)).map((w) => [w.week, w.pp[pid] ?? 0])).entries()].sort((a, b) => a[0] - b[0]);
   if (!weeks.length) return null;
   const pts = weeks.map((w) => w[1]);
@@ -582,16 +594,31 @@ function WeeklyForm({ pid, wr, season }: { pid: string; wr: MovesData['wr']; sea
   const sorted = [...pts].sort((a, b) => a - b);
   const median = (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.ceil((sorted.length - 1) / 2)]) / 2;
   const hi = weeks.reduce((m, w) => (w[1] > m[1] ? w : m)), lo = weeks.reduce((m, w) => (w[1] < m[1] ? w : m));
-  const max = Math.max(1, ...pts);
+  // league-average starter at his position each week: every GLDL lineup's starters at that position
+  const pos = playerPositions(players, pid)[0];
+  const avgAt = (week: number) => { const xs = wr.filter((w) => w.season === season && w.week === week).flatMap((w) => w.starters.filter((s) => s && s !== '0' && playerPositions(players, s)[0] === pos).map((s) => w.pp[s] ?? 0)); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null; };
+  const avgs = weeks.map(([w]) => avgAt(w));
+  const max = Math.max(1, ...pts, ...avgs.filter((x): x is number => x != null));
+  const H = 90;
+  const beat = weeks.filter(([, p], i) => avgs[i] != null && p > avgs[i]!).length;
   return (
     <section className="card pad" style={{ margin: '10px 0' }}>
       <div className="sechead" style={{ marginTop: 0 }}><h3>{season} weekly form</h3><span className="eyebrow">GLDL weeks while rostered</span></div>
-      <div className="form-bars" role="img" aria-label="Points by week">{weeks.map(([w, p]) => <span key={w} title={`Week ${w}: ${p.toFixed(2)}`}><i style={{ height: `${Math.max(3, (p / max) * 60)}px` }} /><em>{w}</em></span>)}</div>
+      <div className="form-bars2" role="img" aria-label="Points by week compared with the average GLDL starter at his position">{weeks.map(([w, p], i) => { const a = avgs[i]; const up = a == null || p >= a; return (
+        <span key={w} title={`Week ${w}: ${p.toFixed(0)}${a != null ? ` (avg ${pos} starter ${a.toFixed(0)})` : ''}`}>
+          <b className="mono">{p.toFixed(0)}</b>
+          <span className="fb-track" style={{ height: H }}>
+            <i className={up ? 'up' : 'dn'} style={{ height: `${Math.max(2, (p / max) * H)}px` }} />
+            {a != null && <u style={{ bottom: `${(a / max) * H}px` }} />}
+          </span>
+          <em>{w}</em>
+        </span>); })}</div>
+      {pos && <p className="small" style={{ margin: '4px 0 0' }}><span className="fb-key up" /> beat <span className="fb-key dn" /> fell short of <span className="fb-line" /> the average GLDL {pos} starter that week · beat it {beat} of {weeks.filter((_, i) => avgs[i] != null).length} weeks</p>}
       <div className="stat" style={{ marginTop: 8 }}>
-        {[3, 5, 8].map((n) => { const x = lastN(n); return <div key={n}><b>{x.t.toFixed(1)}</b><span>last {n} · {(x.t / x.n).toFixed(1)}/wk{x.n < n ? ` (${x.n} wk)` : ''}</span></div>; })}
-        <div><b>{hi[1].toFixed(1)}</b><span>high · wk {hi[0]}</span></div>
-        <div><b>{lo[1].toFixed(1)}</b><span>low · wk {lo[0]}</span></div>
-        <div><b>{median.toFixed(1)}</b><span>median · ±{sd.toFixed(1)} swing</span></div>
+        {[3, 5, 8].map((n) => { const x = lastN(n); return <div key={n}><b>{x.t.toFixed(0)}</b><span>last {n} · {(x.t / x.n).toFixed(0)}/wk{x.n < n ? ` (${x.n} wk)` : ''}</span></div>; })}
+        <div><b>{hi[1].toFixed(0)}</b><span>high · wk {hi[0]}</span></div>
+        <div><b>{lo[1].toFixed(0)}</b><span>low · wk {lo[0]}</span></div>
+        <div><b>{median.toFixed(0)}</b><span>median · ±{sd.toFixed(0)} swing</span></div>
       </div>
       <p className="muted small" style={{ margin: '6px 0 0' }}>Only weeks he was on a GLDL roster are counted, so the sample can be smaller than his NFL games. “Swing” is the typical distance from his average; smaller means steadier.</p>
     </section>
@@ -629,7 +656,7 @@ function FiveSeasons({ pid }: { pid: string }) {
               return (
                 <g key={r.season}>
                   {r.ppg != null ? <rect x={x} y={84 - h} width={36} height={h} rx={4} fill="var(--blue-2)" /> : <rect x={x} y={80} width={36} height={4} rx={2} fill="var(--line)" />}
-                  <text x={x + 18} y={r.ppg != null ? 80 - h : 76} textAnchor="middle" fontSize="11" fill="currentColor">{r.ppg != null ? r.ppg.toFixed(1) : '—'}</text>
+                  <text x={x + 18} y={r.ppg != null ? 80 - h : 76} textAnchor="middle" fontSize="11" fill="currentColor">{r.ppg != null ? r.ppg.toFixed(0) : '—'}</text>
                   <text x={x + 18} y={100} textAnchor="middle" fontSize="11" fill="currentColor" opacity="0.7">{r.season}</text>
                 </g>
               );
@@ -637,7 +664,7 @@ function FiveSeasons({ pid }: { pid: string }) {
           </svg>
           <div className="tbl-wrap"><table className="tbl">
             <thead><tr><th>Season</th><th className="num">Games</th><th className="num">Points</th><th className="num">PPG</th></tr></thead>
-            <tbody>{rows.map((r) => <tr key={r.season}><td className="mono">{r.season}</td><td className="num">{r.gp || '—'}</td><td className="num">{r.pts != null ? r.pts.toFixed(1) : '—'}</td><td className="num">{r.ppg != null ? r.ppg.toFixed(2) : '—'}</td></tr>)}</tbody>
+            <tbody>{rows.map((r) => <tr key={r.season}><td className="mono">{r.season}</td><td className="num">{r.gp || '—'}</td><td className="num">{r.pts != null ? r.pts.toFixed(0) : '—'}</td><td className="num">{r.ppg != null ? r.ppg.toFixed(0) : '—'}</td></tr>)}</tbody>
           </table></div>
           {rows.some((r) => r.st) && <div className="tbl-wrap" style={{ marginTop: 8 }}><table className="tbl">
             <thead><tr><th>Season</th>{cols.map((c) => <th key={c[0]} className="num" title={c[2]}>{c[1]}</th>)}</tr></thead>
@@ -692,7 +719,7 @@ function SupplementalDraft() {
         { key: 'player', label: 'Player', value: (r) => playerName(players.data, r.pid), render: (r) => <span><span className={`pos ${playerPositions(players.data, r.pid)[0] ?? ''}`}>{playerPositions(players.data, r.pid)[0] ?? '?'}</span> <Link to={`/explore/player/${r.pid}`}>{playerName(players.data, r.pid)}</Link></span> },
         { key: 'to', label: 'Team', value: (r) => r.to, render: (r) => <Owner all={all.data} season="2026" roster={r.to} /> },
         { key: 'from', label: 'Taken from', value: (r) => r.from ?? 0, render: (r) => (r.from != null ? <Owner all={all.data} season="2026" roster={r.from} /> : <span className="muted">free agent</span>), hideMobile: true },
-        { key: 'pts', label: 'Lineup pts', num: true, value: (r) => tot(r.pid, r.to, r.e).started, render: (r) => tot(r.pid, r.to, r.e).started.toFixed(1), info: 'Points he scored in that team’s starting lineup.' },
+        { key: 'pts', label: 'Lineup pts', num: true, value: (r) => tot(r.pid, r.to, r.e).started, render: (r) => tot(r.pid, r.to, r.e).started.toFixed(0), info: 'Points he scored in that team’s starting lineup.' },
         { key: 'val', label: 'Value now', num: true, value: (r) => V.vals?.get(r.pid)?.value ?? null, render: (r) => (V.vals?.get(r.pid) ? Math.round(V.vals.get(r.pid)!.value).toLocaleString() : '—') },
       ]} />
     </section>
@@ -833,7 +860,7 @@ export function Power() {
     const now = a.find((x) => x.key === key)?.powerRank ?? 0, was = prev.ranks.get(key) ?? now, d = was - now;
     const move = d > 0 ? `Up ${d}` : d < 0 ? `Down ${-d}` : 'Held';
     const tone = r <= 2 ? 'a top-two score' : r >= wkScores.length - 1 ? 'a bottom-two score' : `the ${ordN(r)}-best score`;
-    return `${move}: ${res.toLowerCase() === 'won' ? 'won' : res.toLowerCase()} Week ${lastDone} with ${me.points.toFixed(1)}, ${tone} of ${wkScores.length}${d !== 0 && ((d > 0) !== (res === 'Won')) ? ' (all-play and recent form outweighed the result)' : ''}.`;
+    return `${move}: ${res.toLowerCase() === 'won' ? 'won' : res.toLowerCase()} Week ${lastDone} with ${me.points.toFixed(0)}, ${tone} of ${wkScores.length}${d !== 0 && ((d > 0) !== (res === 'Won')) ? ' (all-play and recent form outweighed the result)' : ''}.`;
   };
   const missed = new Map<string, { opt: number; act: number; weeks: number }>();
   if (players.data && sg) {
@@ -856,7 +883,7 @@ export function Power() {
       <DataTable rows={a} rowKey={(t) => t.key} cols={[
         { key: 'rk', label: '#', value: (t) => t.powerRank, desc: false, render: (t) => { const p = prev?.ranks.get(t.key); const d = p ? p - t.powerRank : 0; return <span className="rk">{t.powerRank}{d !== 0 && <small className={d > 0 ? 'up' : 'down'} style={{ marginLeft: 4 }}>{d > 0 ? `▲${d}` : `▼${-d}`}</small>}</span>; }, info: 'Arrow: change from the week before.' },
         { key: 'mgr', label: 'Manager', render: (t) => { const team = sd.teams.find((x) => x.key === t.key)!; return <span className="mgr"><People ids={team.people} badge /><span className="sub">{team.teamName}</span>{why(t.key) && <span className="sub why">{why(t.key)}</span>}</span>; } },
-        { key: 'power', label: 'Power', num: true, value: (t) => t.power, render: (t) => <span className="pbar"><i style={{ width: `${t.power}%` }} /><b>{t.power.toFixed(1)}</b></span>, info: '0–100. 60% season all-play, 25% all-play over the last four weeks, 15% actual win %.' },
+        { key: 'power', label: 'Power', num: true, value: (t) => t.power, render: (t) => <span className="pbar"><i style={{ width: `${t.power}%` }} /><b>{t.power.toFixed(0)}</b></span>, info: '0–100. 60% season all-play, 25% all-play over the last four weeks, 15% actual win %.' },
         { key: 'rec', label: 'Record', num: true, value: (t) => t.wins + t.ties / 2, render: (t) => `${t.wins}–${t.losses}${t.ties ? `–${t.ties}` : ''}` },
         { key: 'ap', label: 'All-play', num: true, value: (t) => t.allPlayPct, render: (t) => `${t.allPlayW}–${t.allPlayL}`, hideMobile: true, info: 'Record if you played everyone every week.' },
         { key: 'xw', label: 'xW', num: true, value: (t) => t.expectedWins, render: (t) => t.expectedWins.toFixed(1), hideMobile: true, info: 'Expected wins: the weekly share of teams you outscored, added up.' },
@@ -1005,7 +1032,7 @@ export function WhatIf({ embedded }: { embedded?: boolean } = {}) {
             return <tr key={t.key}><td className="mgr"><People ids={tn(t.key).people} />{divisional && <span className="sub">Division {t.div}</span>}</td>
               <td className="num">{r.wins}–{r.losses}</td><td className="num"><b>{s.wins}–{s.losses}</b> <span className="muted">({s.wins - r.wins >= 0 ? '+' : ''}{s.wins - r.wins})</span></td>
               <td className="num">{as}{as !== rs && <span className="muted"> (was {rs})</span>}</td><td>{as <= cut ? <span className="tag conf">in</span> : rs <= cut ? <span className="tag live">out</span> : <span className="muted">—</span>}</td>
-              {d && <td className="num">{d.mean.toFixed(1)} <span className="muted">({d.min}–{d.max})</span></td>}{d && <td className="num">{pct(d.playoffPct)}</td>}</tr>;
+              {d && <td className="num">{d.mean.toFixed(0)} <span className="muted">({d.min}–{d.max})</span></td>}{d && <td className="num">{pct(d.playoffPct)}</td>}</tr>;
           })}</tbody>
         </table></div>
       )}
@@ -1042,7 +1069,7 @@ export function Recap() {
           </div>
           <aside className="card pad">
             <h3>Power after Week {week}</h3>
-            {a.slice(0, 10).map((t) => { const tm = inp.sd.teams.find((x) => x.key === t.key)!; return <div key={t.key} className="ev"><div className="what">{t.powerRank}. {teamPeopleLabel(tm.people)}</div><div className="mono">{t.power.toFixed(1)}</div></div>; })}
+            {a.slice(0, 10).map((t) => { const tm = inp.sd.teams.find((x) => x.key === t.key)!; return <div key={t.key} className="ev"><div className="what">{t.powerRank}. {teamPeopleLabel(tm.people)}</div><div className="mono">{t.power.toFixed(0)}</div></div>; })}
             <Link to={`/explore/power?season=${season}`} className="eyebrow">Full rankings ›</Link>
           </aside>
         </div>
@@ -1109,7 +1136,7 @@ export function AwardsPanel({ presentable }: { presentable?: boolean } = {}) {
       <div className="sechead" style={{ margin: 0 }}><h3>{live ? 'Projected awards' : 'Award leaders'} (B2)</h3><span className="chips">{presentable && <button className="chip on" onClick={() => setShow(0)}>Present</button>}<select aria-label="Award season" value={season} onChange={(e) => setSel(e.target.value)}>{all.data.seasons.map((s) => <option key={s.season}>{s.season}</option>)}</select></span></div>
       {show != null && <AwardShow season={season} rows={rows} i={show} set={setShow} />}
       {live && <p className="small" style={{ margin: '4px 0 6px' }}><span className="tag tent">projected</span> Leaders through Week {lastWk} of {regW}{remain > 0 ? `, with a projected finish for the ${remain} week${remain > 1 ? 's' : ''} left (each player’s points per week on a GLDL roster; teams at their current scoring pace)` : '; the regular season is done, so these are final unless officials decide otherwise'}. Officials pick the winners.</p>}
-      {rows.map(([k, v, pending]) => <div key={k} className="ev"><div><div className="what">{k}{pending && <span className="tag tent">pending official selection</span>}</div><div style={{ fontSize: 13.5 }}>{v}</div></div><Link className="mono" to="/rules/B2">B2</Link></div>)}
+      {rows.map(([k, v, pending], ri) => <div key={k} className="ev ev-badge"><Badge kind={(['crown', 'star', 'bolt', 'flame', 'shield'] as const)[ri % 5]} size={28} /><div style={{ flex: 1 }}><div className="what">{k}{pending && <span className="tag tent">pending official selection</span>}</div><div style={{ fontSize: 13.5 }}>{v}</div></div><Link className="mono" to="/rules/B2">B2</Link></div>)}
       <Fold>Leaders by the B2 wording, regular season unless noted. Most Improved uses wins first, then points. Free Agent Acquisition counts points scored for the acquiring team after the pickup. Rookie of the Year counts only players in their first NFL season who were drafted in that GLDL draft (veterans taken in a GLDL draft don’t qualify). Every tied leader is shown. Officials make the final selections.</Fold>
     </section>
   );

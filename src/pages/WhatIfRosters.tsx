@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useValues } from './valueData';
-import { playerName } from '../lib/allData';
+import { playerName, playerPositions } from '../lib/allData';
 import { peopleSorted } from '../lib/history';
 import { personName, teamPeopleLabel, type Team } from '../lib/model';
 import { assetValueNow, draftedMap } from '../lib/values';
@@ -12,7 +12,7 @@ import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
 import type { PersonId } from '../data/league';
 
-const n1 = (x: number) => (Math.round(x * 10) / 10).toFixed(1);
+const n1 = (x: number) => (Math.round(x * 10) / 10).toFixed(0);
 const r0 = (x: number | null | undefined) => (x == null ? '—' : String(Math.round(x)));
 
 /** "What could have been": a team's draft picks, free-agent adds and trades, replayed with hindsight. */
@@ -34,7 +34,7 @@ export default function WhatIfRosters() {
     const aval = (a: string) => assetValueNow(a, ctx);
 
     const draft = draftAlternatives(moves.events, moves.wr, (e) => inScope(e) && mineRoster(e.season, e.legs[0].to), pval);
-    const fa = faAlternatives(moves.events, moves.wr, (e) => inScope(e) && e.legs.some((l) => l.from == null && mineRoster(e.season, l.to)))
+    const fa = faAlternatives(moves.events, moves.wr, (e) => inScope(e) && e.legs.some((l) => l.from == null && mineRoster(e.season, l.to)), undefined, (pid) => playerPositions(players, pid)[0] ?? '')
       .filter((x) => mineRoster(x.event.season, x.event.legs.find((l) => l.asset === `player:${x.pid}`)?.to));
 
     // the team's games, for working out which results a trade flipped
@@ -76,7 +76,7 @@ export default function WhatIfRosters() {
     for (const t of trades) for (const [k, v] of tradeDelta(t.e, t.rid, moves.wr)) undoAll.set(k, (undoAll.get(k) ?? 0) + v);
     const undoFlips = flips(games, undoAll);
     return { draft, fa, trades, undoFlips, teamOf };
-  }, [all, moves, V.vals, V.curve, V.cur, me, season]);
+  }, [all, moves, V.vals, V.curve, V.cur, me, season, players]);
 
   const name = (pid: string) => playerName(players, pid);
   const seasons = all?.seasons.map((s) => s.season) ?? [];
@@ -88,7 +88,7 @@ export default function WhatIfRosters() {
   const tradeNetVal = data?.trades.reduce((t, x) => t + ((x.gotValue ?? 0) - (x.gaveValue ?? 0)), 0) ?? 0;
   const winsBack = (data?.undoFlips ?? []).filter((f) => f.before === 'L' && f.after === 'W').length;
   const winsLost = (data?.undoFlips ?? []).filter((f) => f.before === 'W' && f.after === 'L').length;
-  const flipLabel = (f: Flip) => `${f.season} Wk ${f.weeks.join('–')}${f.playoff ? ` · ${f.label ?? 'playoffs'}` : ''}: ${f.before} → ${f.after} (${f.delta >= 0 ? '+' : ''}${n1(f.delta)})`;
+  const flipLabel = (f: Flip) => `the ${f.season} Week ${f.weeks.join('–')}${f.playoff ? ` ${f.label ?? 'playoff game'}` : ''} ${f.before === 'W' ? 'win' : f.before === 'L' ? 'loss' : 'tie'} becomes a ${f.after === 'W' ? 'win' : f.after === 'L' ? 'loss' : 'tie'} (${f.delta >= 0 ? '+' : ''}${n1(f.delta)} pts)`;
   const titleFlip = (data?.undoFlips ?? []).find((f) => f.playoff && /championship/i.test(f.label ?? ''));
 
   return (
@@ -130,18 +130,20 @@ export default function WhatIfRosters() {
           </section>
 
           <section>
-            <div className="sechead"><h2>Waiver wire</h2><span className="eyebrow">Free agents another team grabbed within two weeks</span></div>
+            <div className="sechead"><h2>Waiver wire</h2><span className="eyebrow">Same position, free at the same time</span></div>
+            <p className="muted small" style={{ marginTop: 0 }}>Each card is an add you made next to a player at the same position who was also a free agent then, and who another GLDL team picked up within two weeks. Points are GLDL fantasy points for the rest of that season.</p>
             {!faMiss.length ? <div className="card empty">{data.fa.length ? 'Every add held up: nobody else found a better free agent in the next two weeks.' : 'No free-agent or waiver adds found.'}</div> : (
               <div className="wir-list">{[...faMiss].sort((a, b) => (b.alt!.pts.total - b.mine.total) - (a.alt!.pts.total - a.mine.total)).slice(0, 10).map((f) => {
                 const gap = f.alt!.pts.total - f.mine.total;
                 return (
                   <div key={f.event.id + f.pid} className="card pad wir">
-                    <div className="eyebrow">{f.event.season} · week {f.event.leg || '—'}</div>
+                    <div className="eyebrow">{f.event.season} · week {f.event.leg || '—'} · {playerPositions(players, f.pid)[0] ?? ''}</div>
+                    <p className="wir-say">You picked up <Link to={`/explore/player/${f.pid}`}><b>{name(f.pid)}</b></Link>. <Link to={`/explore/player/${f.alt!.pid}`}><b>{name(f.alt!.pid)}</b></Link> was sitting on the wire at the same time, and {data.teamOf(f.alt!.event.season, f.alt!.by) ? teamPeopleLabel(data.teamOf(f.alt!.event.season, f.alt!.by)!.people) : 'another team'} grabbed him soon after.</p>
                     <div className="wir-row">
-                      <div><span className="muted">Added</span> <Link to={`/explore/player/${f.pid}`}>{name(f.pid)}</Link><div className="mono small">{n1(f.mine.total)} pts the rest of the season</div></div>
-                      <div><span className="muted">Instead of</span> <Link to={`/explore/player/${f.alt!.pid}`}>{name(f.alt!.pid)}</Link><div className="mono small">{n1(f.alt!.pts.total)} pts · added by {data.teamOf(f.alt!.event.season, f.alt!.by) ? teamPeopleLabel(data.teamOf(f.alt!.event.season, f.alt!.by)!.people) : 'another team'}</div></div>
+                      <div><span className="muted">{name(f.pid)}</span><div className="mono"><b>{n1(f.mine.total)}</b> pts</div><div className="muted small">rest of that season, {f.mine.weeks} wk{f.mine.weeks === 1 ? '' : 's'}</div></div>
+                      <div><span className="muted">{name(f.alt!.pid)}</span><div className="mono"><b>{n1(f.alt!.pts.total)}</b> pts</div><div className="muted small">rest of that season, {f.alt!.pts.weeks} wk{f.alt!.pts.weeks === 1 ? '' : 's'}</div></div>
                     </div>
-                    <div className="wir-quip">{quip('fa', gap)}</div>
+                    <div className="small"><b>{n1(gap)} more fantasy points</b> would have been there for the taking. <span className="muted">{quip('fa', gap)}</span></div>
                   </div>
                 );
               })}</div>
@@ -149,23 +151,22 @@ export default function WhatIfRosters() {
           </section>
 
           <section>
-            <div className="sechead"><h2>Trades</h2><span className="eyebrow">Undo it, or ask for more</span></div>
+            <div className="sechead"><h2>Trades</h2><span className="eyebrow">Did it pay off?</span></div>
+            <p className="muted small" style={{ marginTop: 0 }}>Points = GLDL fantasy points each side scored in a starting lineup after the trade. Worth today = trade value out of 10,000. “Without this trade” lists games that would have flipped that season.</p>
             {!data.trades.length ? <div className="card empty">No trades found.</div> : (
               <div className="wir-list">{data.trades.map((t) => {
                 const partner = t.partners.map((p) => data.teamOf(t.e.season, p)).filter(Boolean) as Team[];
                 const net = t.started - t.gaveStarted;
                 return (
                   <div key={t.e.id} className="card pad wir">
-                    <div className="eyebrow">{t.e.season} · week {t.e.leg || '—'} · with {partner.map((p) => teamPeopleLabel(p.people)).join(' & ')} · <Link to={`/explore/trade/${t.e.id}`}>trade tree ›</Link></div>
+                    <div className="eyebrow">{t.e.season} · week {t.e.leg || '—'} · with {partner.map((p) => teamPeopleLabel(p.people)).join(' & ')} · <Link to={`/explore/trade/${t.e.id}`}>breakdown ›</Link></div>
+                    <p className="wir-say"><b>{net > 5 ? 'This one paid off.' : net < -5 ? 'This one cost you.' : 'About even so far.'}</b> {net > 5 ? `What you got has scored ${n1(net)} more in your lineup than what you gave scored for them.` : net < -5 ? `What you gave has scored ${n1(-net)} more for them than what you got scored for you.` : 'Both sides have scored about the same in their lineups.'}</p>
                     <div className="wir-row">
-                      <div><span className="muted">Got</span> {t.got.map((a) => a.startsWith('player:') ? name(a.slice(7)) : a.replace(/^pick:(\d+):(\d+):\d+$/, '$1 round $2')).join(', ') || '—'}<div className="mono small">{n1(t.started)} lineup pts · value {r0(t.gotValue)}</div></div>
-                      <div><span className="muted">Gave</span> {t.gave.map((a) => a.startsWith('player:') ? name(a.slice(7)) : a.replace(/^pick:(\d+):(\d+):\d+$/, '$1 round $2')).join(', ') || '—'}<div className="mono small">{n1(t.gaveStarted)} lineup pts for them · value {r0(t.gaveValue)}</div></div>
+                      <div><span className="muted">You got</span><div>{t.got.map((a) => a.startsWith('player:') ? name(a.slice(7)) : a.replace(/^pick:(\d+):(\d+):\d+$/, '$1 round $2 pick')).join(', ') || '—'}</div><div className="mono small"><b>{n1(t.started)}</b> pts in your lineup</div><div className="muted small">worth {r0(t.gotValue)} today</div></div>
+                      <div><span className="muted">You gave</span><div>{t.gave.map((a) => a.startsWith('player:') ? name(a.slice(7)) : a.replace(/^pick:(\d+):(\d+):\d+$/, '$1 round $2 pick')).join(', ') || '—'}</div><div className="mono small"><b>{n1(t.gaveStarted)}</b> pts in their lineup</div><div className="muted small">worth {r0(t.gaveValue)} today</div></div>
                     </div>
-                    <div className="small" style={{ marginTop: 6 }}>
-                      <b>If you’d never made it:</b> {net >= 0 ? `${n1(net)} fewer lineup points for you` : `${n1(-net)} more lineup points for you`}{t.flips.length ? `, and ${t.flips.map(flipLabel).join('; ')}` : ', and no results that season would have changed'}.
-                    </div>
-                    {t.better && <div className="small" style={{ marginTop: 4 }}><b>Better ask:</b> {name(t.better.pid)} was on their roster and, by today’s values ({r0(t.better.value)}), would still have been a fair deal. <span className="muted">{quip('better', 1)}</span></div>}
-                    <div className="wir-quip">{quip('trade', net < 0 ? -net : 0)}</div>
+                    {t.flips.length > 0 && <div className="small" style={{ marginTop: 6 }}><b>Without this trade:</b> {t.flips.map(flipLabel).join('; ')}.</div>}
+                    {t.better && <div className="small" style={{ marginTop: 4 }}><b>Could have asked for:</b> {name(t.better.pid)}, who was on their roster and is worth {r0(t.better.value)} today, still fair for what you gave.</div>}
                   </div>
                 );
               })}</div>

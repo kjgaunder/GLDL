@@ -76,7 +76,7 @@ export default function ValuesPage() {
             { key: 'name', label: 'Player', value: (x) => nm(x.v.pid), render: (x) => <span><span className={`pos ${x.v.pos}`}>{x.v.pos}</span> <Link to={`/explore/player/${x.v.pid}`}>{nm(x.v.pid)}</Link>{x.v.rookie && <span className="tag rookie">ROOKIE</span>}{x.v.diag.status && <span className="tag tent" style={{ marginLeft: 4 }}>{x.v.diag.status}</span>} <span className="muted" style={{ fontSize: 12 }}>{x.v.team ?? 'FA'}</span><span className="sub" style={{ display: 'block' }}><TierBadge t={x.v.tier} /></span></span> },
             { key: 'owner', label: 'GLDL team', value: (x) => team(ownerOf.get(x.v.pid))?.teamName ?? '', render: (x) => { const t = team(ownerOf.get(x.v.pid)); return t ? <span className="who"><TeamBadge people={t.people} size="sm" /><span className="hide-m">{teamPeopleLabel(t.people)}</span></span> : <span className="muted">Free agent</span>; }, hideMobile: true },
             { key: 'age', label: 'Age', num: true, value: (x) => x.v.age ?? null, render: (x) => x.v.age ?? '—', hideMobile: true },
-            { key: 'ppg', label: 'PPG', num: true, value: (x) => x.v.ppg, render: (x) => (x.v.games ? x.v.ppg.toFixed(1) : '—'), hideMobile: true, info: 'Production estimate in GLDL points per game: this season and the two before, weighted, plus recent GLDL weeks.' },
+            { key: 'ppg', label: 'PPG', num: true, value: (x) => x.v.ppg, render: (x) => (x.v.games ? x.v.ppg.toFixed(0) : '—'), hideMobile: true, info: 'Production estimate in GLDL points per game: this season and the two before, weighted, plus recent GLDL weeks.' },
             { key: 'win', label: 'This season', num: true, value: (x) => x.v.win, render: (x) => <span className={rating === 'win' ? 'b' : ''}>{fmt(x.v.win)}</span>, hideMobile: rating !== 'win', info: 'Help to a contender this season (0–10,000).' },
             { key: 'dyn', label: 'Long term', num: true, value: (x) => x.v.dyn, render: (x) => <span className={rating === 'dyn' ? 'b' : ''}>{fmt(x.v.dyn)}</span>, hideMobile: rating !== 'dyn', info: 'Value over the next six seasons, weighted 100/90/80/65/50/35% (0–10,000).' },
             { key: 'trade', label: 'Value', num: true, value: (x) => x.v.trade, render: (x) => <span className={rating === 'trade' ? 'b' : ''}>{fmt(x.v.trade)}</span>, hideMobile: rating !== 'trade', info: 'What he’s worth in a GLDL trade: outside dynasty market blended with GLDL scoring.' },
@@ -157,17 +157,17 @@ function Diagnostics({ vals, nm, players }: { vals: Map<string, PVal>; nm: (p: s
         <tbody>{list.map((pid) => { const v = vals.get(pid)!; const d = v.diag; return (
           <tr key={pid}>
             <td className="mgr"><span className={`pos ${v.pos}`}>{v.pos}</span> {nm(pid)}<span className="sub">{v.conf}</span></td>
-            <td className="num small">{d.seasons.map((s) => `${s.season}: ${s.games}·${s.ppg != null ? s.ppg.toFixed(1) : '—'}`).join(' | ')}</td>
-            <td className="num">{d.blend != null ? d.blend.toFixed(2) : '—'}</td>
-            <td className="num">{d.recent ? `${d.recent.ppg.toFixed(1)} (${d.recent.n})` : '—'}</td>
-            <td className="num">{d.ppg.toFixed(2)}</td>
-            <td className="num">{d.waiver.ppg.toFixed(2)}{d.waiver.fallback ? ' *' : ''}<span className="sub">pool {d.waiver.pool}{d.waiver.pid ? ` · ${nm(d.waiver.pid)}` : ''}</span></td>
-            <td className="num">{d.surplus.toFixed(2)}</td>
+            <td className="num small">{d.seasons.map((s) => `${s.season}: ${s.games}·${s.ppg != null ? s.ppg.toFixed(0) : '—'}`).join(' | ')}</td>
+            <td className="num">{d.blend != null ? d.blend.toFixed(0) : '—'}</td>
+            <td className="num">{d.recent ? `${d.recent.ppg.toFixed(0)} (${d.recent.n})` : '—'}</td>
+            <td className="num">{d.ppg.toFixed(0)}</td>
+            <td className="num">{d.waiver.ppg.toFixed(0)}{d.waiver.fallback ? ' *' : ''}<span className="sub">pool {d.waiver.pool}{d.waiver.pid ? ` · ${nm(d.waiver.pid)}` : ''}</span></td>
+            <td className="num">{d.surplus.toFixed(0)}</td>
             <td className="num">{Math.round(d.availability * 100)}%{d.status ? ` ${d.status}` : ''}</td>
-            <td className="num small">{d.ageNow ?? '—'}: {d.ageMults.map((m) => m.toFixed(2)).join(' ')}</td>
-            <td className="num">{d.dynSurplus.toFixed(2)}</td>
-            <td className="num">{d.prospectShare > 0 ? `${Math.round(d.prospectShare * 100)}%${d.prospectSurplus != null ? ` · ${d.prospectSurplus.toFixed(1)}` : ''}` : '—'}</td>
-            <td className="num">{d.keeperScore.toFixed(2)}</td>
+            <td className="num small">{d.ageNow ?? '—'}: {d.ageMults.map((m) => m.toFixed(0)).join(' ')}</td>
+            <td className="num">{d.dynSurplus.toFixed(0)}</td>
+            <td className="num">{d.prospectShare > 0 ? `${Math.round(d.prospectShare * 100)}%${d.prospectSurplus != null ? ` · ${d.prospectSurplus.toFixed(0)}` : ''}` : '—'}</td>
+            <td className="num">{d.keeperScore.toFixed(0)}</td>
             <td className="num"><b>{fmt(v.win)} / {fmt(v.dyn)} / {fmt(v.trade)}</b></td>
           </tr>); })}</tbody>
       </table></div>

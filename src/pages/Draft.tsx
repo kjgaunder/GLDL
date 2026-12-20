@@ -5,13 +5,15 @@ import { useLeague } from '../lib/context';
 import { useAsync } from '../lib/hooks';
 import { sleeper } from '../lib/sleeper';
 import { teamPeopleLabel, type SeasonData } from '../lib/model';
+import { useValues } from './valueData';
+import { playerName } from '../lib/allData';
 import { allEvents } from '../lib/calendar';
 import { Countdown, DataStatus, EventRow, People, realError } from '../components/ui';
 import { Reveal } from '../components/Reveal';
 import { LotteryStage } from '../components/LotteryStage';
 import { cryptoRng, exactOdds, keeperCuts, simulateDraw, TRADED_LABEL, type DrawResult } from '../lib/lottery';
 import { draftCenter, teamLabelById, type TradedPick } from '../lib/draftCenter';
-import { api, backendReady } from '../lib/backend';
+import { api, backendReady, teamIdFor } from '../lib/backend';
 import { fmtDate, fmtTime } from '../lib/time';
 
 export function useDraftData() {
@@ -115,7 +117,8 @@ export default function Draft() {
             )) : <div className="card empty">The full order appears once the postseason has final placements.</div>}
           </section>
 
-          {picks.data && cur && <PicksOwned cur={cur} traded={picks.data} seasons={seasons} />}
+          {cur && <IncomingProspects cur={cur} />}
+          {picks.data && cur && <PicksOwned cur={cur} traded={picks.data} seasons={seasons} order={order} />}
 
           <section>
             <div className="sechead"><h2>Future pick ownership</h2><span className="eyebrow">Traded picks from Sleeper</span></div>
@@ -157,22 +160,79 @@ export default function Draft() {
   );
 }
 
-/** Every pick each team owns, at a glance. */
-function PicksOwned({ cur, traded, seasons }: { cur: SeasonData; traded: TradedPick[]; seasons: string[] }) {
+/** Rookies not on any GLDL roster yet, ranked by projected value: the pool for the next GLDL draft. */
+function IncomingProspects({ cur }: { cur: SeasonData }) {
+  const V = useValues();
+  const [pos, setPos] = useState('All');
+  const [more, setMore] = useState(false);
+  const P = V.players.data;
+  if (!P) return null;
+  const rostered = new Set(cur.rosters.flatMap((r) => [...(r.players ?? []), ...(r.reserve ?? []), ...(r.taxi ?? [])]));
+  const list = Object.entries(P).filter(([id, p]) => (p.years_exp ?? 9) === 0 && !rostered.has(id) && ['QB', 'RB', 'WR', 'TE'].includes(p.position ?? '') && (pos === 'All' || p.position === pos))
+    .map(([id, p]) => ({ id, p, v: V.vals?.get(id) }))
+    .filter((x) => (x.v?.trade ?? 0) > 0 || (x.p.search_rank ?? 9999) < 1500)
+    .sort((a, b) => (b.v?.trade ?? 0) - (a.v?.trade ?? 0) || (a.p.search_rank ?? 9999) - (b.p.search_rank ?? 9999));
+  return (
+    <section>
+      <div className="sechead"><h2>Incoming prospects</h2><span className="eyebrow">Rookies not on a GLDL roster</span></div>
+      <div className="chips" style={{ marginBottom: 6 }}>{['All', 'QB', 'RB', 'WR', 'TE'].map((x) => <button key={x} className={`chip ${pos === x ? 'on' : ''}`} onClick={() => setPos(x)}>{x}</button>)}</div>
+      {!list.length ? <div className="card empty">No unrostered rookies in Sleeper yet. The next class shows up here once Sleeper adds them, usually around the NFL Combine and Draft (late February to April).</div> : (
+        <div className="tbl-wrap card"><table className="tbl">
+          <thead><tr><th className="num">#</th><th>Player</th><th>NFL team</th><th className="num">Age</th><th className="num">Projected value</th><th className="hide-m">Tier</th></tr></thead>
+          <tbody>{list.slice(0, more ? 60 : 20).map((x, i) => (
+            <tr key={x.id}><td className="num rk">{i + 1}</td><td><span className={`pos ${x.p.position}`}>{x.p.position}</span> <Link to={`/explore/player/${x.id}`}>{playerName(P, x.id)}</Link></td><td>{x.p.team ?? <span className="muted">not drafted yet</span>}</td><td className="num">{x.p.age ?? '—'}</td><td className="num mono">{x.v ? Math.round(x.v.trade).toLocaleString() : '—'}</td><td className="hide-m small">{x.v?.tier ?? '—'}</td></tr>
+          ))}</tbody>
+        </table></div>
+      )}
+      {list.length > 20 && <button className="linkbtn small" onClick={() => setMore(!more)}>{more ? 'Show top 20' : `Show more (${Math.min(60, list.length)})`}</button>}
+      <p className="muted small">Projected value is the same 0–10,000 scale as player values; for rookies it leans mostly on the outside dynasty market. Values firm up after the NFL Draft, when every rookie has a team.</p>
+    </section>
+  );
+}
+
+/** Every pick each team owns: by team (with counts per round, sortable), or one round at a time. */
+function PicksOwned({ cur, traded, seasons, order }: { cur: SeasonData; traded: TradedPick[]; seasons: string[]; order?: { pick: string; original: string; current: string }[][] | null }) {
+  const [round, setRound] = useState<number | 'all'>('all');
   const ord = (r: number) => ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th'][r - 1];
   const name = (rid: number) => teamPeopleLabel(cur.teams.find((t) => t.rosterId === rid)?.people ?? []);
-  const ownerOf = (s: string, round: number, rid: number) => traded.find((p) => p.season === s && p.round === round && p.roster_id === rid)?.owner_id ?? rid;
+  const ownerOf = (s: string, r: number, rid: number) => traded.find((p) => p.season === s && p.round === r && p.roster_id === rid)?.owner_id ?? rid;
+  const all = seasons.flatMap((s) => cur.teams.flatMap((o) => [1, 2, 3, 4, 5, 6, 7].map((r) => ({ s, r, orig: o.rosterId, owner: ownerOf(s, r, o.rosterId) }))));
+  // next draft's projected slot for each original team (worst record picks first in later years)
+  const slotNext = (s: string, r: number, orig: number) => {
+    if (s === seasons[0] && order?.[r - 1]) { const t = cur.teams.find((x) => x.rosterId === orig); const i = order[r - 1].findIndex((p) => t && p.original === teamIdFor(t.people)); if (i >= 0) return i + 1; }
+    const t = cur.teams.find((x) => x.rosterId === orig)!; return 100 + t.wins * 10 - t.losses;
+  };
   return (
     <section>
       <div className="sechead"><h2>Picks owned</h2><span className="eyebrow">Next three drafts</span></div>
-      <div className="tbl-wrap card"><table className="tbl picks-owned">
-        <thead><tr><th>Team</th>{seasons.map((s) => <th key={s}>{s}</th>)}<th className="num">Total</th></tr></thead>
-        <tbody>{cur.teams.map((t) => {
-          const cells = seasons.map((s) => cur.teams.flatMap((o) => [1, 2, 3, 4, 5, 6, 7].filter((r) => ownerOf(s, r, o.rosterId) === t.rosterId).map((r) => ({ r, o: o.rosterId }))).sort((a, b) => a.r - b.r));
-          return <tr key={t.rosterId}><td className="mgr">{teamPeopleLabel(t.people)}</td>{cells.map((c, i) => <td key={i} className="small">{c.length ? c.map((x, k) => <span key={k} className={x.o !== t.rosterId ? 'pk-in' : ''} title={x.o !== t.rosterId ? `${name(x.o)}’s pick` : 'Own pick'}>{ord(x.r)}{x.o !== t.rosterId ? '*' : ''}{k < c.length - 1 ? ', ' : ''}</span>) : <span className="muted">none</span>}</td>)}<td className="num">{cells.reduce((a, c) => a + c.length, 0)}</td></tr>;
-        })}</tbody>
-      </table></div>
-      <p className="muted small">* acquired from another team (hover or tap for whose). Each team starts with seven picks a year.</p>
+      <div className="chips" role="tablist" aria-label="Round" style={{ marginBottom: 6 }}>
+        <button role="tab" aria-selected={round === 'all'} className={`chip ${round === 'all' ? 'on' : ''}`} onClick={() => setRound('all')}>By team</button>
+        {[1, 2, 3, 4, 5, 6, 7].map((r) => <button key={r} role="tab" aria-selected={round === r} className={`chip ${round === r ? 'on' : ''}`} onClick={() => setRound(r)}>{ord(r)} round</button>)}
+      </div>
+      {round === 'all' ? <>
+        <div className="tbl-wrap card"><table className="tbl picks-owned">
+          <thead><tr><th>Team</th>{[1, 2, 3, 4, 5, 6, 7].map((r) => <th key={r} className="num">{ord(r)}s</th>)}<th className="num">Total</th>{seasons.map((s) => <th key={s} className="hide-m">{s}</th>)}</tr></thead>
+          <tbody>{cur.teams.map((t) => {
+            const mine = all.filter((p) => p.owner === t.rosterId);
+            return <tr key={t.rosterId}><td className="mgr">{teamPeopleLabel(t.people)}</td>
+              {[1, 2, 3, 4, 5, 6, 7].map((r) => { const n = mine.filter((p) => p.r === r).length; return <td key={r} className={`num ${n > 3 ? 'pk-in' : n < 3 ? 'muted' : ''}`}>{n}</td>; })}
+              <td className="num"><b>{mine.length}</b></td>
+              {seasons.map((s) => <td key={s} className="small hide-m">{mine.filter((p) => p.s === s).sort((a, b) => a.r - b.r).map((p, k, arr) => <span key={k} className={p.orig !== t.rosterId ? 'pk-in' : ''} title={p.orig !== t.rosterId ? `${name(p.orig)}’s pick` : 'Own pick'}>{ord(p.r)}{p.orig !== t.rosterId ? '*' : ''}{k < arr.length - 1 ? ', ' : ''}</span>)}</td>)}
+            </tr>;
+          })}</tbody>
+        </table></div>
+        <p className="muted small">Counts are across the next three drafts (three of each is normal). Tap a column header to sort, e.g. by most 1sts. * acquired from another team.</p>
+      </> : <>
+        <div className="grid g3e">{seasons.map((s) => (
+          <div key={s} className="card pad">
+            <h3 style={{ margin: '0 0 6px' }}>{s} · {ord(round)} round</h3>
+            {all.filter((p) => p.s === s && p.r === round).sort((a, b) => slotNext(s, round, a.orig) - slotNext(s, round, b.orig)).map((p, k) => (
+              <div key={k} className="ev"><div className="what"><b>{name(p.owner)}</b>{p.owner !== p.orig && <span className="muted small"> · via {name(p.orig)}</span>}</div>{s === seasons[0] && slotNext(s, round, p.orig) < 100 && <span className="mono small">{round}.{String(slotNext(s, round, p.orig)).padStart(2, '0')} proj.</span>}</div>
+            ))}
+          </div>
+        ))}</div>
+        <p className="muted small">Next year’s picks are in projected order; later years are listed worst record first (a rough guide only).</p>
+      </>}
     </section>
   );
 }
