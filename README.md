@@ -76,6 +76,12 @@ The connection check page lists these, and they also show next to the affected d
 4. **2021.** Ranks 1–4, records and points are unknown.
 5. **Jacob Gaunder before 2023.** His mapped account (`Gaunder32New`) appears in 2023–24. If he used a different account in 2022, add it to `OWNER_MAP`.
 
+## Update 4 (December 20, 2026): player valuation model v2
+
+Run **`supabase/UPDATE-4.sql`** once in Supabase → SQL Editor (safe to run again). It adds the `value_snapshots` table that stores one row per player per day: Win-Now, Dynasty and Trade ratings, ranks, confidence and the model version. The first signed-in member to open Player values each day saves that day's snapshot from their browser; nobody can write a past date, and rows are never changed. History charts and 30-day risers/fallers read only recorded days.
+
+The engine lives in `src/lib/valuation.ts` (weights and curves in `MODEL`). Every screen reads it through `src/lib/values.ts`. Officials see a diagnostics table on Player values with every input behind a rating. Not connected yet: outside dynasty market prices (needs a source whose terms allow it), GLDL trade-market premiums, snap and usage data.
+
 ## Update 3 (December 20, 2026)
 
 If the site already runs on Supabase, run **`supabase/UPDATE-3.sql`** once in Supabase → SQL Editor (safe to run again; it changes no existing data). New sites just run `SETUP.sql`, which now includes it.
