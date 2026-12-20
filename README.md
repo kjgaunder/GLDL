@@ -76,6 +76,19 @@ The connection check page lists these, and they also show next to the affected d
 4. **2021.** Ranks 1–4, records and points are unknown.
 5. **Jacob Gaunder before 2023.** His mapped account (`Gaunder32New`) appears in 2023–24. If he used a different account in 2022, add it to `OWNER_MAP`.
 
+## Update 3 (December 20, 2026)
+
+If the site already runs on Supabase, run **`supabase/UPDATE-3.sql`** once in Supabase → SQL Editor (safe to run again; it changes no existing data). New sites just run `SETUP.sql`, which now includes it.
+
+What's new on the server side:
+- **Password reset codes.** An official opens Official panel → Members → *Password reset code*. The site shows a 10-character code once (valid 24 hours, five tries). The member enters it under *Forgot password?* on the sign-in page and picks their own new password. Nothing is emailed, and officials never see passwords.
+- **Keepers** (D2, up to 20). Owners use the Keepers page; officials see status, warnings and can finalize under Official panel → Keepers. The deadline is June 30 at 11:59 PM ET unless the setting `keeper_deadline_<season>` overrides it.
+- **Retire From League** (A3). Members send a request from My account; officials acknowledge or complete it under Requests. A request never removes access, rosters or history.
+- **Lottery unlock.** A lottery locked by mistake before the draw can be unlocked with a reason. Drawn results can never be unlocked.
+- **Traded lottery picks** carry base entries only; the server refuses bonus entries on a traded pick.
+
+Everything else in this update runs in the browser and reads Sleeper, so it needs no setup. The checklist of every requested change, with status and notes, is in `docs/CHECKLIST.md`.
+
 ## Turning on sign-in, voting and the official tools (about 10 minutes, free)
 
 1. **Create the database.** At supabase.com, make a free account and a new project (region: US East). Wait for it to finish.
