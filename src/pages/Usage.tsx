@@ -15,7 +15,7 @@ export default function UsagePage() {
   const [sp, setSp] = useSearchParams();
   const [q, setQ] = useState(sp.get('q') ?? '');
   const seasonParam = sp.get('season'), mgr = sp.get('mgr') ?? 'all', pos = sp.get('pos') ?? 'ALL';
-  const set = (k: string, v: string) => { const n = new URLSearchParams(sp); if (v === 'ALL' || (v === 'all' && k !== 'season')) n.delete(k); else n.set(k, v); setSp(n, { replace: true }); };
+  const set = (k: string, v: string) => setSp((prev) => { const n = new URLSearchParams(prev); if (v === 'ALL' || (v === 'all' && k !== 'season')) n.delete(k); else n.set(k, v); return n; }, { replace: true });
 
   const rows: Row[] = useMemo(() => {
     if (!all.data || !moves.data) return [];

@@ -22,7 +22,7 @@ export default function Scores() {
   const playable = weeksWithData.filter((w) => w <= Math.min(curWeek, 17));
   const def = playable.filter((w) => w < curWeek || !isCur).pop() ?? playable[playable.length - 1] ?? 1;
   const week = Number(sp.get('week') ?? def);
-  const set = (k: string, v: string) => { const n = new URLSearchParams(sp); n.set(k, v); if (k === 'season') n.delete('week'); setSp(n, { replace: true }); };
+  const set = (k: string, v: string) => setSp((prev) => { const n = new URLSearchParams(prev); n.set(k, v); if (k === 'season') n.delete('week'); return n; }, { replace: true });
   const reg = sg?.regularWeeks ?? 14;
 
   return (

@@ -91,7 +91,8 @@ export function SeasonReview({ season }: { season: string }) {
   if (!facts.length) return null;
   return (
     <section>
-      <div className="sechead"><h2>{season} in review</h2></div>
+      <div className="sechead"><h2>{season} in review</h2><Link to={`/league/around?season=${season}`} className="eyebrow">Around the League ›</Link></div>
+      {sd && <div className="chips" style={{ marginBottom: 8 }}><span className="eyebrow" style={{ alignSelf: 'center' }}>Season Wrapped:</span>{sd.teams.map((t) => <Link key={t.rosterId} className="chip" to={`/wrapped/${season}/${t.rosterId}`}>{teamPeopleLabel(t.people)}</Link>)}</div>}
       <div className="review">
         {facts.map((f, i) => {
           const body = <><div className="eyebrow">{f.label}</div><div className="rv-big">{f.big}</div>{f.who && <div className="who" style={{ fontSize: 13.5 }}><TeamBadge people={f.who} size="sm" />{teamPeopleLabel(f.who)}</div>}<div className="muted" style={{ fontSize: 12.5 }}>{f.text}</div></>;

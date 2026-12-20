@@ -100,7 +100,7 @@ export default function League() {
         <DataStatus states={[current, games]} onRefresh={() => current.refresh(true)} />
       </div>
       <div className="chips" style={{ marginBottom: 6 }}>
-        <Link className="chip" to="/free-agents">Free agents</Link><Link className="chip" to="/explore/usage">Started vs. Bench Points</Link><Link className="chip" to="/brackets">Brackets</Link><Link className="chip" to="/calendar">Calendar</Link><Link className="chip" to="/explore">History</Link><Link className="chip" to="/rules/C4">Tiebreakers (C4)</Link><Link className="chip" to="/proposals">Proposals</Link><Link className="chip" to="/vote">Votes</Link><Link className="chip" to="/meeting">Meeting</Link>
+        <Link className="chip on" to="/league/around">Around the League</Link><Link className="chip" to="/free-agents">Free agents</Link><Link className="chip" to="/explore/usage">Started vs. Bench Points</Link><Link className="chip" to="/brackets">Brackets</Link><Link className="chip" to="/calendar">Calendar</Link><Link className="chip" to="/explore">History</Link><Link className="chip" to="/rules/C4">Tiebreakers (C4)</Link><Link className="chip" to="/proposals">Proposals</Link><Link className="chip" to="/vote">Votes</Link><Link className="chip" to="/meeting">Meeting</Link>
       </div>
       {err && !cur && <ErrorPanel error={err} />}
       {cur && (

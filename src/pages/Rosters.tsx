@@ -35,7 +35,7 @@ export function teamStrength(cur: SeasonData, vals: Map<string, PVal>): Strength
     const winNow = optimalLineup(lp(active, (v) => v.now), cur.league.roster_positions).total;
     // Long term: everyone on the roster, IR and taxi included. The best dynasty lineup counts fully, the rest half.
     const everyone = [...new Set([...ids, ...(r?.reserve ?? []), ...(r?.taxi ?? [])])];
-    const all = lp(everyone, (v) => v.value);
+    const all = lp(everyone, (v) => v.dyn);
     const best = optimalLineup(all, cur.league.roster_positions);
     const used = new Set(best.lineup.map((x) => x.id).filter(Boolean) as string[]);
     const longTerm = best.total + all.filter((x) => !used.has(x.id)).reduce((s2, x) => s2 + x.points * 0.5, 0);
@@ -54,7 +54,7 @@ export default function Rosters() {
   const { cur, players, vals, states, loading, statsMissing } = useValues();
   const [sp, setSp] = useSearchParams();
   const tab = sp.get('tab') ?? 'strength';
-  const setTab = (t: string) => { const n = new URLSearchParams(sp); n.set('tab', t); setSp(n, { replace: true }); };
+  const setTab = (t: string) => setSp((prev) => { const n = new URLSearchParams(prev); n.set('tab', t); return n; }, { replace: true });
   const str = useMemo(() => (cur && vals ? teamStrength(cur, vals) : []), [cur, vals]);
   return (
     <>
@@ -136,7 +136,7 @@ function CompareTeams({ str, cur, players, vals }: { str: Strength[]; cur: Seaso
 }
 
 export function ValueNote() {
-  return <p className="muted" style={{ fontSize: 12.5 }}>Values are estimates: points above a replacement-level starter per game in GLDL scoring (this season blended with last), times 17 games, looked at over a three-season horizon with age by position. Rookies and players with fewer than four games are placed by Sleeper’s rank. Picks are valued by what GLDL’s own past picks at that spot became. Not an official ranking. <Link to="/trade-lab?tab=how">How it works ›</Link></p>;
+  return <p className="muted" style={{ fontSize: 12.5 }}>Values are Trade ratings on the 0–10,000 scale from the GLDL value model: points above the best realistic free agent at each position, with age curves, injuries and keeper economics. Win now uses Win-Now ratings; long term uses Dynasty ratings. Picks are priced on the same scale from what GLDL’s own past picks became. Estimates, not an official ranking. <Link to="/players/values">How it works ›</Link></p>;
 }
 
 function SideBySide({ cur, players, vals }: { cur: SeasonData; players: Record<string, SPlayer>; vals?: Map<string, PVal> }) {

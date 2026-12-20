@@ -19,7 +19,7 @@ export default function ScoreRecords() {
   const season = sp.get('season') ?? seasons[0];
   const owner = sp.get('owner') ?? 'all';
   const week = Number(sp.get('week') ?? 1), from = Number(sp.get('from') ?? 1), to = Number(sp.get('to') ?? 7);
-  const set = (k: string, v: string) => { const n = new URLSearchParams(sp); n.set(k, v); setSp(n, { replace: true }); };
+  const set = (k: string, v: string) => setSp((prev) => { const n = new URLSearchParams(prev); n.set(k, v); return n; }, { replace: true });
   const regOf = (s: string) => all.data?.raw[s]?.regularWeeks ?? 14;
   const cats = useMemo(() => {
     if (!all.data) return [] as RecCategory[];

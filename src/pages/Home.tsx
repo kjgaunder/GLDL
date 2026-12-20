@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLeague } from '../lib/context';
 import { useAuth } from '../lib/auth';
@@ -18,6 +18,8 @@ import { payouts, rulesForSeason, ruleHref } from '../data/seasonRules';
 
 const roundName = (w: number, start: number) => (w === start ? 'Wild Card & opening round' : w === start + 1 ? 'Semifinals & placement games' : w === start + 2 ? 'Championship week' : '');
 
+const HomeAround = lazy(() => import('./AroundLeague').then((m) => ({ default: m.HomeAround })));
+
 export default function Home() {
   const { current, games, phase, week, nfl, resolution } = useLeague();
   const now = useNow();
@@ -28,6 +30,7 @@ export default function Home() {
   const events = upcoming(now, 5);
   const nextEv = events[0];
   const auth = useAuth();
+  const [showScores, setShowScores] = useState(() => { try { return localStorage.getItem('gldl.homeScores') !== '0'; } catch { return true; } });
 
   return (
     <>
@@ -47,6 +50,7 @@ export default function Home() {
       )}
       <Announcements />
       <NewsTicker />
+      {cur && (phase === 'regular' || phase === 'playoffs') && <Suspense fallback={null}><HomeAround /></Suspense>}
       {cur && (phase === 'regular' || phase === 'playoffs') && <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, margin: '-4px 0 8px', flexWrap: 'wrap' }}><MyTeamPicker cur={cur} /><Link to="/scores" className="eyebrow">All weeks & scores ›</Link></div>}
       {err && !cur && <ErrorPanel error={err} />}
       {deadline && deadline.id !== nextEv?.id && (
@@ -57,7 +61,7 @@ export default function Home() {
         </div>
       )}
       {cur && sg && phase === 'playoffs' && week <= 17 && <WeekGames cur={cur} sg={sg} week={week} sel={week} title={`Week ${week} games`} labels={sg.games} />}
-      {cur && sg && phase === 'playoffs' && <PlayoffBrackets cur={cur} sg={sg} week={week} noScores />}
+      {cur && sg && phase === 'playoffs' && <><div style={{ display: 'flex', justifyContent: 'flex-end', margin: '0 0 4px' }}><label className="small" style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={showScores} onChange={(e) => { setShowScores(e.target.checked); try { localStorage.setItem('gldl.homeScores', e.target.checked ? '1' : '0'); } catch { /* storage off */ } }} />Show scores in brackets</label></div><PlayoffBrackets cur={cur} sg={sg} week={week} noScores={!showScores} /></>}
       {cur && sg && phase === 'playoffs' && <Link to={`/brackets?season=${cur.season}`} className="eyebrow">Brackets with scores, past seasons ›</Link>}
       <div className="grid g2" style={{ marginTop: 14 }}>
         <div>

@@ -5,78 +5,190 @@ import { playerName } from '../lib/allData';
 import { teamPeopleLabel } from '../lib/model';
 import { DataTable, Skeleton, TeamBadge } from '../components/kit';
 import { DataStatus } from '../components/ui';
-import { HORIZON, VPOS, type PVal } from '../lib/values';
+import { VPOS, type PVal } from '../lib/values';
+import { MODEL, TIERS } from '../lib/valuation';
+import { useSnapshotSaver, useValueChanges } from '../lib/snapshots';
+import { useAuth } from '../lib/auth';
 
 const PAGE = 50;
+type Rating = 'trade' | 'dyn' | 'win';
+const RLABEL: Record<Rating, string> = { trade: 'Trade', dyn: 'Dynasty', win: 'Win-Now' };
+const fmt = (n: number) => Math.round(n).toLocaleString();
+const tierClass = (t: string) => `tier t-${t.split(/[ /]/)[0].toLowerCase()}`;
+export const TierBadge = ({ t }: { t: string }) => <span className={tierClass(t)} title="Value tier from the selected rating">{t}</span>;
 
-/** Every NFL player the model values, GLDL-rostered or not, with paging and plain-language method notes. */
+/** Every player on the shared 0–10,000 scale: Trade by default, Win-Now and Dynasty one tap away. */
 export default function ValuesPage() {
   const { cur, players, vals, states, loading, statsMissing } = useValues();
+  const { official } = useAuth();
   const [sp, setSp] = useSearchParams();
-  const pos = sp.get('pos') ?? 'ALL', who = sp.get('who') ?? 'all', rookies = sp.get('rookies') === '1', basis = sp.get('by') ?? 'dynasty';
+  const pos = sp.get('pos') ?? 'ALL', who = sp.get('who') ?? 'all', rookies = sp.get('rookies') === '1', hurt = sp.get('hurt') === '1';
+  const rating = (sp.get('r') ?? 'trade') as Rating, tier = sp.get('tier') ?? 'all', owner = sp.get('owner') ?? 'all';
+  const amin = Number(sp.get('amin') ?? 0), amax = Number(sp.get('amax') ?? 99);
   const page = Math.max(1, Number(sp.get('page') ?? 1));
   const [q, setQ] = useState('');
-  const set = (k: string, v: string, def: string) => { const n = new URLSearchParams(sp); if (v === def) n.delete(k); else n.set(k, v); if (k !== 'page') n.delete('page'); setSp(n, { replace: true }); };
-  const owner = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const r of cur?.rosters ?? []) for (const id of new Set([...(r.players ?? []), ...(r.reserve ?? [])])) m.set(id, r.roster_id);
-    return m;
-  }, [cur]);
+  const [cmp, setCmp] = useState<string[]>([]);
+  const set = (k: string, v: string, def: string) => setSp((prev) => { const n = new URLSearchParams(prev); if (v === def) n.delete(k); else n.set(k, v); if (k !== 'page') n.delete('page'); return n; }, { replace: true });
+  const ownerOf = useMemo(() => { const m = new Map<string, number>(); for (const r of cur?.rosters ?? []) for (const id of new Set([...(r.players ?? []), ...(r.reserve ?? []), ...(r.taxi ?? [])])) m.set(id, r.roster_id); return m; }, [cur]);
+  const rostered = useMemo(() => new Set(ownerOf.keys()), [ownerOf]);
+  useSnapshotSaver(vals, rostered);
+  const changes = useValueChanges(30);
+  const delta = useMemo(() => new Map((changes.data ?? []).map((c) => [c.pid, c.trade_now - c.trade_then])), [changes.data]);
+  const rankAll = useMemo(() => { const m = new Map<string, number>(); [...(vals?.values() ?? [])].filter((v) => v.trade > 0).sort((a, b) => b.trade - a.trade).forEach((v, i) => m.set(v.pid, i + 1)); return m; }, [vals]);
   const rows = useMemo(() => {
     if (!vals || !players.data) return [] as PVal[];
     const ql = q.trim().toLowerCase();
-    const key = (v: PVal) => (basis === 'now' ? v.now : v.value);
-    return [...vals.values()].filter((v) => (v.value > 0 || owner.has(v.pid)) && (pos === 'ALL' || v.pos === pos) && (!rookies || v.rookie)
-      && (who === 'all' || (who === 'rostered' ? owner.has(v.pid) : !owner.has(v.pid)))
+    return [...vals.values()].filter((v) => (v.trade > 0 || ownerOf.has(v.pid)) && (pos === 'ALL' || v.pos === pos) && (!rookies || v.rookie) && (!hurt || !!v.diag.status)
+      && (who === 'all' || (who === 'rostered' ? ownerOf.has(v.pid) : !ownerOf.has(v.pid))) && (owner === 'all' || ownerOf.get(v.pid) === Number(owner))
+      && (tier === 'all' || v.tier === tier) && ((v.age ?? 0) >= amin && (v.age ?? 0) <= amax || v.age == null)
       && (!ql || playerName(players.data, v.pid).toLowerCase().includes(ql)))
-      .sort((a, b) => key(b) - key(a));
-  }, [vals, players.data, owner, pos, who, rookies, basis, q]);
-  const pages = Math.max(1, Math.ceil(rows.length / PAGE));
-  const pg = Math.min(page, pages);
+      .sort((a, b) => b[rating] - a[rating]);
+  }, [vals, players.data, ownerOf, pos, who, rookies, hurt, owner, tier, amin, amax, rating, q]);
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE)), pg = Math.min(page, pages);
   const shown = rows.slice((pg - 1) * PAGE, pg * PAGE).map((v, i) => ({ v, rank: (pg - 1) * PAGE + i + 1 }));
-  const top = rows[0] ? (basis === 'now' ? rows[0].now : rows[0].value) : 1;
   const team = (rid?: number) => cur?.teams.find((t) => t.rosterId === rid);
+  const nm = (pid: string) => playerName(players.data, pid);
+  const toggleCmp = (pid: string) => setCmp((c) => (c.includes(pid) ? c.filter((x) => x !== pid) : c.length >= 4 ? c : [...c, pid]));
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow"><Link to="/players">Players</Link> / Values</div><h1>Dynasty values</h1></div><DataStatus states={states} /></div>
-      <div className="chips" style={{ alignItems: 'center' }}>
-        <input type="search" placeholder="Search players" aria-label="Search players" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: '1 1 160px' }} />
+      <div className="pagehead"><div><div className="eyebrow"><Link to="/players">Players</Link> / Values · model {MODEL.version}</div><h1>Player values</h1></div><DataStatus states={states} /></div>
+      <p className="muted" style={{ marginTop: 0, fontSize: 13.5 }}>Every player on one 0–10,000 scale. <b>Trade</b> (default) is a neutral GLDL price; <b>Win-Now</b> is help this season; <b>Dynasty</b> is value over the next six seasons. Season {cur?.season ?? '—'}; recalculated whenever Sleeper data refreshes.</p>
+      <div className="chips" role="tablist" aria-label="Rating">{(['trade', 'win', 'dyn'] as Rating[]).map((r) => <button key={r} role="tab" aria-selected={rating === r} className={`chip ${rating === r ? 'on' : ''}`} onClick={() => set('r', r, 'trade')}>{RLABEL[r]}</button>)}</div>
+      <div className="chips" style={{ alignItems: 'center', marginTop: 6 }}>
+        <input type="search" placeholder="Search any player" aria-label="Search players" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: '1 1 180px', fontSize: 15 }} />
         <select aria-label="Position" value={pos} onChange={(e) => set('pos', e.target.value, 'ALL')}>{['ALL', ...VPOS].map((p) => <option key={p} value={p}>{p === 'ALL' ? 'All positions' : p}</option>)}</select>
         <select aria-label="Whose players" value={who} onChange={(e) => set('who', e.target.value, 'all')}><option value="all">Everyone</option><option value="rostered">On GLDL rosters</option><option value="fa">Free agents</option></select>
-        <select aria-label="Value type" value={basis} onChange={(e) => set('by', e.target.value, 'dynasty')}><option value="dynasty">Dynasty value</option><option value="now">Win-now value</option></select>
-        <label className="chip" style={{ gap: 6 }}><input type="checkbox" checked={rookies} onChange={(e) => set('rookies', e.target.checked ? '1' : '0', '0')} /> Rookies only</label>
+        <select aria-label="GLDL team" value={owner} onChange={(e) => set('owner', e.target.value, 'all')}><option value="all">Any GLDL team</option>{cur?.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>
+        <select aria-label="Tier" value={tier} onChange={(e) => set('tier', e.target.value, 'all')}><option value="all">Any tier</option>{TIERS.slice(0, -1).map(([, t]) => <option key={t}>{t}</option>)}</select>
+        <select aria-label="Age" value={`${amin}-${amax}`} onChange={(e) => { const [a, b] = e.target.value.split('-'); const n = new URLSearchParams(sp); if (a === '0') n.delete('amin'); else n.set('amin', a); if (b === '99') n.delete('amax'); else n.set('amax', b); n.delete('page'); setSp(n, { replace: true }); }}>
+          <option value="0-99">Any age</option><option value="0-24">24 and under</option><option value="25-28">25–28</option><option value="29-99">29 and over</option>
+        </select>
+        <label className="chip" style={{ gap: 6 }}><input type="checkbox" checked={rookies} onChange={(e) => set('rookies', e.target.checked ? '1' : '0', '0')} /> Rookies</label>
+        <label className="chip" style={{ gap: 6 }}><input type="checkbox" checked={hurt} onChange={(e) => set('hurt', e.target.checked ? '1' : '0', '0')} /> Injured</label>
       </div>
+      {cmp.length > 0 && vals && <ComparePlayers pids={cmp} vals={vals} nm={nm} onRemove={toggleCmp} />}
       {loading && !vals ? <Skeleton rows={10} /> : !vals ? <div className="card empty">{statsMissing ? 'Values need Sleeper’s season stats, which didn’t load. Try refreshing.' : 'Loading…'}</div> : (
         <>
-          <div className="status" style={{ margin: '8px 0' }}>{rows.length} players · page {pg} of {pages}</div>
+          <div className="status" style={{ margin: '8px 0' }}>{rows.length} players · page {pg} of {pages} · sorted by {RLABEL[rating]}{delta.size ? '' : ' · 30-day change appears once a month of daily snapshots exists'}</div>
           <DataTable rows={shown} rowKey={(x) => x.v.pid} cols={[
+            { key: 'cmp', label: '', render: (x) => <input type="checkbox" aria-label={`Compare ${nm(x.v.pid)}`} checked={cmp.includes(x.v.pid)} onChange={() => toggleCmp(x.v.pid)} /> },
             { key: 'rk', label: '#', value: (x) => x.rank, render: (x) => <span className="rk">{x.rank}</span> },
-            { key: 'name', label: 'Player', value: (x) => playerName(players.data, x.v.pid), render: (x) => <span><span className={`pos ${x.v.pos}`}>{x.v.pos}</span> <Link to={`/explore/player/${x.v.pid}`}>{playerName(players.data, x.v.pid)}</Link>{x.v.rookie && <span className="tag rookie">ROOKIE</span>} <span className="muted" style={{ fontSize: 12 }}>{x.v.team ?? 'FA'}</span></span> },
-            { key: 'owner', label: 'GLDL team', value: (x) => team(owner.get(x.v.pid))?.teamName ?? '', render: (x) => { const t = team(owner.get(x.v.pid)); return t ? <Link to={`/team/${cur!.season}/${t.rosterId}`} className="who" style={{ color: 'inherit', textDecoration: 'none' }}><TeamBadge people={t.people} size="sm" /><span className="hide-m">{teamPeopleLabel(t.people)}</span></Link> : <span className="muted">Available</span>; } },
-            { key: 'age', label: 'Age', num: true, value: (x) => x.v.age ?? null, render: (x) => x.v.age ?? '—' },
-            { key: 'ppg', label: 'PPG', num: true, value: (x) => x.v.ppg, render: (x) => (x.v.games ? x.v.ppg.toFixed(1) : '—'), hideMobile: true },
-            { key: 'now', label: 'Win-now', num: true, value: (x) => x.v.now, render: (x) => (x.v.basis === 'production' ? Math.round(x.v.now) : '—'), info: 'Points above replacement over a full season, no age adjustment.' },
-            { key: 'value', label: 'Dynasty', num: true, value: (x) => x.v.value, render: (x) => { const v = basis === 'now' ? x.v.now : x.v.value; return <span className="pbar"><i style={{ width: `${Math.min(100, (v / (top || 1)) * 100)}%` }} /><b>{Math.round(x.v.value)}</b></span>; }, info: 'Win-now value over a three-season horizon, adjusted for age.' },
-            { key: 'basis', label: 'Basis', value: (x) => x.v.basis, render: (x) => <span className="muted" style={{ fontSize: 12 }}>{x.v.basis === 'production' ? `${x.v.games} games` : x.v.basis === 'rank' ? 'Sleeper rank' : 'no data'}</span>, hideMobile: true },
+            { key: 'name', label: 'Player', value: (x) => nm(x.v.pid), render: (x) => <span><span className={`pos ${x.v.pos}`}>{x.v.pos}</span> <Link to={`/explore/player/${x.v.pid}`}>{nm(x.v.pid)}</Link>{x.v.rookie && <span className="tag rookie">ROOKIE</span>}{x.v.diag.status && <span className="tag tent" style={{ marginLeft: 4 }}>{x.v.diag.status}</span>} <span className="muted" style={{ fontSize: 12 }}>{x.v.team ?? 'FA'}</span><span className="sub" style={{ display: 'block' }}><TierBadge t={x.v.tier} /></span></span> },
+            { key: 'owner', label: 'GLDL team', value: (x) => team(ownerOf.get(x.v.pid))?.teamName ?? '', render: (x) => { const t = team(ownerOf.get(x.v.pid)); return t ? <span className="who"><TeamBadge people={t.people} size="sm" /><span className="hide-m">{teamPeopleLabel(t.people)}</span></span> : <span className="muted">Free agent</span>; }, hideMobile: true },
+            { key: 'age', label: 'Age', num: true, value: (x) => x.v.age ?? null, render: (x) => x.v.age ?? '—', hideMobile: true },
+            { key: 'ppg', label: 'PPG', num: true, value: (x) => x.v.ppg, render: (x) => (x.v.games ? x.v.ppg.toFixed(1) : '—'), hideMobile: true, info: 'Production estimate in GLDL points per game: this season and the two before, weighted, plus recent GLDL weeks.' },
+            { key: 'win', label: 'Win-Now', num: true, value: (x) => x.v.win, render: (x) => <span className={rating === 'win' ? 'b' : ''}>{fmt(x.v.win)}</span>, hideMobile: rating !== 'win', info: 'Help to a contender this season (0–10,000).' },
+            { key: 'dyn', label: 'Dynasty', num: true, value: (x) => x.v.dyn, render: (x) => <span className={rating === 'dyn' ? 'b' : ''}>{fmt(x.v.dyn)}</span>, hideMobile: rating !== 'dyn', info: 'Value over the next six seasons, weighted 100/90/80/65/50/35% (0–10,000).' },
+            { key: 'trade', label: 'Trade', num: true, value: (x) => x.v.trade, render: (x) => <span className={rating === 'trade' ? 'b' : ''}>{fmt(x.v.trade)}</span>, hideMobile: rating !== 'trade', info: 'Neutral GLDL exchange value: 60% Dynasty + 40% Win-Now while no market feed is connected.' },
+            { key: 'd30', label: '30D', num: true, value: (x) => delta.get(x.v.pid) ?? null, render: (x) => { const d = delta.get(x.v.pid); return d == null ? <span className="muted">—</span> : <span className={d > 0 ? 'up' : d < 0 ? 'down' : ''}>{d > 0 ? '↑' : d < 0 ? '↓' : ''} {fmt(Math.abs(d))}</span>; }, info: 'Change in Trade value over 30 days, from recorded daily snapshots of this model version only.' },
+            { key: 'conf', label: 'Confidence', value: (x) => x.v.conf, render: (x) => <span className="muted small" title={x.v.confWhy}>{x.v.conf}</span>, hideMobile: true, info: 'How sure the estimate is, separate from how good the player is. Hover for the reason.' },
           ]} />
           <div className="chips" style={{ justifyContent: 'center', marginTop: 10 }}>
             <button className="chip" disabled={pg <= 1} onClick={() => set('page', String(pg - 1), '1')}>‹ Previous</button>
             <span className="mono" style={{ alignSelf: 'center' }}>{pg} / {pages}</span>
             <button className="chip" disabled={pg >= pages} onClick={() => set('page', String(pg + 1), '1')}>Next ›</button>
           </div>
+          {rankAll.size > 0 && <Movers vals={vals} delta={delta} nm={nm} ownerOf={ownerOf} />}
+          {official && <Diagnostics vals={vals} nm={nm} players={players.data!} />}
         </>
       )}
-      <section className="card pad prose" style={{ marginTop: 14, fontSize: 13.5 }}>
-        <h3>How these values work</h3>
-        <ol>
-          <li><b>Production:</b> points per game in GLDL’s scoring from Sleeper’s stat lines. This season counts more as games pile up; last season fills in.</li>
-          <li><b>Replacement level:</b> GLDL’s lineup slots (with flex and superflex) set how many players start at each position. Value only counts points above the next player past that line.</li>
-          <li><b>Win-now:</b> points above replacement over 17 games.</li>
-          <li><b>Dynasty:</b> win-now looked at over this season and the next two (weights {HORIZON.join(', ')}) at the age the player will be each year.</li>
-          <li><b>Rookies and unproven players</b> (under four games) are placed by Sleeper’s player rank against established players, minus 15%. They show “Sleeper rank” as their basis and a ROOKIE tag in their first NFL season.</li>
-        </ol>
-        <p className="muted">An estimate for comparing players, not an official ranking. It can’t see contracts, coaching changes or injuries that haven’t hit the stat sheet.</p>
-      </section>
+      <Method />
     </>
+  );
+}
+
+function ComparePlayers({ pids, vals, nm, onRemove }: { pids: string[]; vals: Map<string, PVal>; nm: (p: string) => string; onRemove: (p: string) => void }) {
+  const list = pids.map((p) => vals.get(p)).filter((v): v is PVal => !!v);
+  const best = (k: Rating) => Math.max(...list.map((v) => v[k]));
+  return (
+    <section className="card pad" style={{ margin: '10px 0' }}>
+      <div className="sechead" style={{ marginTop: 0 }}><h3>Compare</h3><span className="eyebrow">Up to four · tick players in the table</span></div>
+      <div className="cmp-grid" style={{ gridTemplateColumns: `repeat(${list.length}, minmax(150px, 1fr))` }}>
+        {list.map((v) => (
+          <div key={v.pid} className="card pad">
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}><b><span className={`pos ${v.pos}`}>{v.pos}</span> {nm(v.pid)}</b><button className="linkbtn" onClick={() => onRemove(v.pid)} aria-label={`Remove ${nm(v.pid)}`}>×</button></div>
+            <div className="muted small">{v.team ?? 'FA'} · age {v.age ?? '—'} · {v.conf} confidence</div>
+            {(['trade', 'win', 'dyn'] as Rating[]).map((k) => <div key={k} className="ev"><span className="small">{RLABEL[k]}</span><b className={`mono ${v[k] === best(k) && list.length > 1 ? 'up' : ''}`}>{fmt(v[k])}</b></div>)}
+            <TierBadge t={v.tier} />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Movers({ vals, delta, nm, ownerOf }: { vals: Map<string, PVal>; delta: Map<string, number>; nm: (p: string) => string; ownerOf: Map<string, number> }) {
+  const all = [...vals.values()];
+  const youngRise = all.filter((v) => (v.age ?? 99) <= 24 && v.dyn - v.win > 1200).sort((a, b) => b.dyn - b.win - (a.dyn - a.win)).slice(0, 5);
+  const vetFade = all.filter((v) => (v.age ?? 0) >= 29 && v.win - v.dyn > 800).sort((a, b) => b.win - b.dyn - (a.win - a.dyn)).slice(0, 5);
+  const fa = all.filter((v) => !ownerOf.has(v.pid) && v.trade > 0).sort((a, b) => b.trade - a.trade).slice(0, 5);
+  const ups = [...delta.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5), downs = [...delta.entries()].sort((a, b) => a[1] - b[1]).slice(0, 5);
+  const L = ({ t, items }: { t: string; items: { pid: string; v: string }[] }) => <section className="card pad"><h3>{t}</h3>{items.length ? items.map((x) => <div key={x.pid} className="ev"><Link to={`/explore/player/${x.pid}`}>{nm(x.pid)}</Link><span className="mono small">{x.v}</span></div>) : <p className="muted small">Not enough data yet.</p>}</section>;
+  return (
+    <>
+      <div className="sechead"><h2>Market movers</h2><span className="eyebrow">From the model’s inputs</span></div>
+      <div className="grid g3">
+        <L t="Biggest risers (30 days)" items={ups.map(([pid, d]) => ({ pid, v: `+${fmt(d)}` }))} />
+        <L t="Biggest fallers (30 days)" items={downs.map(([pid, d]) => ({ pid, v: fmt(d) }))} />
+        <L t="Most valuable free agents" items={fa.map((v) => ({ pid: v.pid, v: fmt(v.trade) }))} />
+        <L t="Young, value still rising" items={youngRise.map((v) => ({ pid: v.pid, v: `Dyn ${fmt(v.dyn)} · Now ${fmt(v.win)}` }))} />
+        <L t="Productive veterans, shorter window" items={vetFade.map((v) => ({ pid: v.pid, v: `Now ${fmt(v.win)} · Dyn ${fmt(v.dyn)}` }))} />
+      </div>
+      <p className="muted small">Risers and fallers compare recorded daily snapshots of model {MODEL.version}; changes caused by a model update are never mixed in. The other lists come straight from today’s ratings.</p>
+    </>
+  );
+}
+
+/** Officials only: every input behind a rating, so any number on the site can be reproduced. */
+const DIAG_NAMES = ['Lamar Jackson', 'Jahmyr Gibbs', 'Josh Allen', 'Justin Jefferson', 'Malik Nabers', 'Jared Goff', "Ka'imi Fairbairn"];
+function Diagnostics({ vals, nm, players }: { vals: Map<string, PVal>; nm: (p: string) => string; players: Record<string, { full_name?: string }> }) {
+  const [q, setQ] = useState('');
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '');
+  const preset = DIAG_NAMES.map((n) => Object.entries(players).find(([id, p]) => norm(p.full_name ?? '') === norm(n) && vals.has(id))?.[0]).filter(Boolean) as string[];
+  const extra = q.trim().length > 2 ? [...vals.keys()].filter((id) => nm(id).toLowerCase().includes(q.trim().toLowerCase())).slice(0, 3) : [];
+  const list = [...new Set([...preset, ...extra])];
+  return (
+    <details className="card pad" style={{ marginTop: 14 }}>
+      <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Officials: valuation diagnostics (model {MODEL.version})</summary>
+      <p className="muted small">Raw inputs for the seven players from the review, plus any player you search. Live Sleeper data in this browser.</p>
+      <input type="search" placeholder="Add a player" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="tbl-wrap" style={{ marginTop: 8 }}><table className="tbl diag">
+        <thead><tr><th>Player</th><th className="num">Seasons (games · PPG)</th><th className="num">Blend</th><th className="num">Recent</th><th className="num">Est. PPG</th><th className="num">Waiver line</th><th className="num">Surplus</th><th className="num">Avail.</th><th className="num">Age mults (6 yr)</th><th className="num">Dyn surplus</th><th className="num">Prospect</th><th className="num">Keeper</th><th className="num">W / D / T</th></tr></thead>
+        <tbody>{list.map((pid) => { const v = vals.get(pid)!; const d = v.diag; return (
+          <tr key={pid}>
+            <td className="mgr"><span className={`pos ${v.pos}`}>{v.pos}</span> {nm(pid)}<span className="sub">{v.conf}</span></td>
+            <td className="num small">{d.seasons.map((s) => `${s.season}: ${s.games}·${s.ppg != null ? s.ppg.toFixed(1) : '—'}`).join(' | ')}</td>
+            <td className="num">{d.blend != null ? d.blend.toFixed(2) : '—'}</td>
+            <td className="num">{d.recent ? `${d.recent.ppg.toFixed(1)} (${d.recent.n})` : '—'}</td>
+            <td className="num">{d.ppg.toFixed(2)}</td>
+            <td className="num">{d.waiver.ppg.toFixed(2)}{d.waiver.fallback ? ' *' : ''}<span className="sub">pool {d.waiver.pool}{d.waiver.pid ? ` · ${nm(d.waiver.pid)}` : ''}</span></td>
+            <td className="num">{d.surplus.toFixed(2)}</td>
+            <td className="num">{Math.round(d.availability * 100)}%{d.status ? ` ${d.status}` : ''}</td>
+            <td className="num small">{d.ageNow ?? '—'}: {d.ageMults.map((m) => m.toFixed(2)).join(' ')}</td>
+            <td className="num">{d.dynSurplus.toFixed(2)}</td>
+            <td className="num">{d.prospectShare > 0 ? `${Math.round(d.prospectShare * 100)}%${d.prospectSurplus != null ? ` · ${d.prospectSurplus.toFixed(1)}` : ''}` : '—'}</td>
+            <td className="num">{d.keeperScore.toFixed(2)}</td>
+            <td className="num"><b>{fmt(v.win)} / {fmt(v.dyn)} / {fmt(v.trade)}</b></td>
+          </tr>); })}</tbody>
+      </table></div>
+      <p className="muted small">Score = 10,000 × min(1, surplus ÷ {MODEL.scale.surplusAtMax})^{MODEL.scale.curve}. Surplus = estimated PPG − waiver line (the {MODEL.waiverRank}rd-best free agent at the position with 4+ games; * = no free agents qualified, lowest rostered starters used). Win-Now = score(surplus × availability). Dynasty = score of six seasons of surplus × age multiplier × chance still active, weighted {MODEL.futureWeights.join('/')}, blended with the prospect estimate by games played, × (0.95 + 0.05 × keeper score). Trade = (0.45 D + 0.30 W) ÷ 0.75. Not connected: {vals.values().next().value?.diag.missing.join('; ')}.</p>
+    </details>
+  );
+}
+
+function Method() {
+  return (
+    <section className="card pad prose" style={{ marginTop: 14, fontSize: 13.5 }}>
+      <h3>How the ratings work</h3>
+      <ol>
+        <li><b>Production:</b> GLDL points per game from Sleeper’s stat lines for this season, last season and the one before (weighted 55/30/15, this season counting fully after 8 games), plus the last five GLDL weeks at 25% when known. Small samples are pulled toward a typical rostered player.</li>
+        <li><b>Replacement:</b> value is what a player scores above the <b>best realistic free agent</b> at his position (the 3rd-best unrostered player with 4+ games, from actual GLDL ownership). Starting QBs are all rostered in a superflex league, so the free-agent QB line is low and good QBs carry big surplus. Kickers and defenses on waivers score close to most starters, so their edge is small.</li>
+        <li><b>Win-Now:</b> surplus × this season’s availability (injury status), turned into 0–10,000 with a fixed curve so the scale doesn’t drift.</li>
+        <li><b>Dynasty:</b> six seasons ahead, weighted 100/90/80/65/50/35%. Each season applies a smooth age curve by position (RB prime 23–26, WR 24–28, TE 25–29, QB 25–32, K 26–34) and the chance he’s still playing. Injury only discounts the current season. Players with few NFL games blend in a prospect estimate (Sleeper player rank placed against established players at his position): 100% at 0 games, 60% at 8, 35% at 17, 10% at 34. Players outside what GLDL teams would keep under the 20-keeper limit lose up to 5%.</li>
+        <li><b>Trade:</b> 45% Dynasty + 30% Win-Now + 20% outside dynasty market + 5% GLDL trade history. The market and GLDL-history inputs aren’t connected yet, so it’s 60% Dynasty + 40% Win-Now. If injury alone lowered Win-Now, Trade keeps half of his healthy Win-Now, because the value comes back.</li>
+        <li><b>Confidence</b> reflects games played, injuries and missing age, not how good he is.</li>
+      </ol>
+      <p className="muted">Estimates for negotiating, not official rankings. Not yet included: snap share and usage, remaining schedule, and outside market prices.</p>
+    </section>
   );
 }

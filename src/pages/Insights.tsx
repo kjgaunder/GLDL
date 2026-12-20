@@ -2,6 +2,9 @@ import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useSearchParams, useParams } from 'react-router-dom';
 import { useValues } from './valueData';
+import { TierBadge } from './ValuesPage';
+import { useValueHistory } from '../lib/snapshots';
+import { MODEL } from '../lib/valuation';
 import { usePickRows } from './DraftHindsight';
 import { useAsync } from '../lib/hooks';
 import { fantasyPoints } from '../lib/scoring';
@@ -164,7 +167,7 @@ export function Trades() {
   const [q, setQ] = useState(sp.get('q') ?? '');
   const season = sp.get('season') ?? 'all', owner = sp.get('owner') ?? 'all', sort = sp.get('sort') ?? 'new', size = sp.get('size') ?? 'all';
   const showVal = sp.get('val') === '1';
-  const setP = (k: string, v: string, def: string) => { const n = new URLSearchParams(sp); if (v === def) n.delete(k); else n.set(k, v); setSp(n, { replace: true }); };
+  const setP = (k: string, v: string, def: string) => setSp((prev) => { const n = new URLSearchParams(prev); if (v === def) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   const rows = useMemo(() => {
     if (!moves.data) return [];
     return moves.data.events.filter((e) => e.kind === 'trade').map((e) => {
@@ -326,8 +329,10 @@ export function TradePage() {
   // The chosen view and depth live in the address, so they survive reloads and back/forward and can be shared.
   const view: 'tree' | 'list' = sp.get('view') === 'list' ? 'list' : sp.get('view') === 'tree' ? 'tree' : (typeof innerWidth !== 'undefined' && innerWidth >= 900 ? 'tree' : 'list');
   const mode: 'full' | 'direct' = sp.get('mode') === 'direct' ? 'direct' : 'full';
-  const setQ = (k: string, v: string) => { const n = new URLSearchParams(sp); n.set(k, v); setSp(n, { replace: true }); };
+  const setQ = (k: string, v: string) => setSp((prev) => { const n = new URLSearchParams(prev); n.set(k, v); return n; }, { replace: true });
   const setView = (v: 'tree' | 'list') => setQ('view', v);
+  const look: 'simple' | 'detailed' = sp.get('look') === 'detailed' ? 'detailed' : 'simple';
+  const [zoom, setZoom] = useState(1);
   const tt = moves.data ? tradeTree(moves.data.ctx, id) : null;
   return (
     <>
@@ -345,15 +350,24 @@ export function TradePage() {
         <>
           <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{when(tt.event)}. Follow each asset forward: traded on, drafted, dropped or still held. When an asset leaves in a package, everything that came back is shown together; the package’s value is never assigned to each asset. Production counts only the holder’s own time with the player.</p>
           <Hindsight tt={tt} m={moves.data} all={all.data} />
-          <div className={view === 'tree' ? 'tree-h' : 'tree-v'}>
+          <div className="chips" style={{ alignItems: 'center', marginBottom: 8 }}>
+            <div className="chips" role="tablist" aria-label="Detail">
+              <button role="tab" aria-selected={look === 'simple'} className={`chip ${look === 'simple' ? 'on' : ''}`} onClick={() => setQ('look', 'simple')}>Simple summary</button>
+              <button role="tab" aria-selected={look === 'detailed'} className={`chip ${look === 'detailed' ? 'on' : ''}`} onClick={() => setQ('look', 'detailed')}>Detailed tree</button>
+            </div>
+            {look === 'detailed' && view === 'tree' && <span className="chips" aria-label="Zoom"><button className="chip" onClick={() => setZoom(Math.max(0.5, +(zoom - 0.1).toFixed(1)))} aria-label="Zoom out">−</button><span className="mono small">{Math.round(zoom * 100)}%</span><button className="chip" onClick={() => setZoom(Math.min(1.5, +(zoom + 0.1).toFixed(1)))} aria-label="Zoom in">+</button></span>}
+            <span className="tt-legend">{tt.sides.map((sd) => <span key={sd.roster}><i style={{ background: teamColor(sd.roster) }} /><Owner all={all.data} season={tt.event.season} roster={sd.roster} /></span>)}</span>
+          </div>
+          {look === 'simple' ? <TradeSummary tt={tt} all={all.data} players={players.data} /> : (
+          <div className={view === 'tree' ? 'tree-h' : 'tree-v'} style={view === 'tree' ? { zoom } as React.CSSProperties : undefined}>
             {tt.sides.map((s) => (
-              <section key={s.roster} className="card pad" style={{ marginBottom: 12 }}>
+              <section key={s.roster} className="card pad" style={{ marginBottom: 12, borderTop: `4px solid ${teamColor(s.roster)}` }}>
                 <h3><Owner all={all.data} season={tt.event.season} roster={s.roster} /> received</h3>
                 <div className="muted" style={{ fontSize: 13 }}>Gave up: {s.gave.map((a, i) => <Fragment key={a}>{i > 0 && ', '}<AssetLink a={a} players={players.data} all={all.data} season={tt.event.season} /></Fragment>)}</div>
                 <ul className="tree">{s.received.map((n) => <NodeView key={n.asset} n={n} m={moves.data!} all={all.data} players={players.data} season={tt.event.season} depth={mode === 'direct' ? 0 : 99} />)}</ul>
               </section>
             ))}
-          </div>
+          </div>)}
         </>
       )}
     </>
@@ -389,12 +403,40 @@ function Hindsight({ tt, m, all }: { tt: NonNullable<ReturnType<typeof tradeTree
   );
 }
 
+// One steady color per roster slot, shared by every trade tree.
+const TEAM_COLORS = ['#007eae', '#f36032', '#1f8a57', '#c93624', '#8a5cc2', '#d49b00', '#0b6e99', '#e0559b', '#5a7d2a', '#6b7a8f', '#2a9d8f', '#b5651d'];
+const teamColor = (rid: number) => TEAM_COLORS[(rid - 1) % TEAM_COLORS.length];
+
+/** Plain-language trace of every asset in the deal to where it ended up. */
+function TradeSummary({ tt, all, players }: { tt: NonNullable<ReturnType<typeof tradeTree>>; all?: AllData; players: Players }) {
+  const fate = (n: TreeNode, hops = 0): string => {
+    const o = n.outcome;
+    const name = assetLabel(n.asset, players, all, n.since.season);
+    if (o.kind === 'held') return `${name}${isPick(n.asset) ? ' (pick still owned)' : ' (still on the roster)'}`;
+    if (o.kind === 'dropped') return `${name} (dropped ${when(o.event)})`;
+    if (o.kind === 'drafted') return hops > 3 ? `${name} → drafted ${assetLabel(o.player.asset, players)}` : `${name} → drafted ${fate(o.player, hops + 1)}`;
+    if (o.kind === 'traded') return hops > 2 ? `${name} → traded ${when(o.event)}` : `${name} → traded ${when(o.event)} for ${o.received.map((r) => fate(r, hops + 1)).join(' + ')}`;
+    return `${name} (${o.kind === 'loop' ? 'shown above' : 'outcome unknown'})`;
+  };
+  return (
+    <div className="grid g2e">
+      {tt.sides.map((sd) => (
+        <section key={sd.roster} className="card pad" style={{ borderTop: `4px solid ${teamColor(sd.roster)}` }}>
+          <h3><Owner all={all} season={tt.event.season} roster={sd.roster} /> received</h3>
+          <ul className="tt-sum">{sd.received.map((n) => <li key={n.asset}>{fate(n)}</li>)}</ul>
+          <div className="muted small">Gave up: {sd.gave.map((a) => assetLabel(a, players, all, tt.event.season)).join(', ') || '—'}</div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
 export function NodeView({ n, m, all, players, season, depth = 99 }: { n: TreeNode; m: MovesData; all?: AllData; players: Players; season: string; depth?: number }) {
   const prod = nodeProduction(m.wr, n);
   const o = n.outcome;
   const kids = depth <= 0 ? [] : o.kind === 'traded' ? o.received : o.kind === 'drafted' ? [o.player] : [];
   const summary = (
-    <div className="tnode">
+    <div className="tnode" style={{ borderLeft: `4px solid ${teamColor(n.holder)}` }}>
       <div className="what" style={{ fontSize: 14 }}><AssetLink a={n.asset} players={players} all={all} season={season} /></div>
       <div className="muted" style={{ fontSize: 12.5 }}>
         <Owner all={all} season={n.since.season} roster={n.holder} />
@@ -442,7 +484,9 @@ export function PlayerPage() {
     <>
       <Head crumb="Player" title={name}>{p && <span className="mono muted">{[p.position, p.team].filter(Boolean).join(' · ')}</span>}</Head>
       <PlayerBio pid={pid} />
+      <ValueCards pid={pid} />
       <FiveSeasons pid={pid} />
+      {moves.data && all.data && <WeeklyForm pid={pid} wr={moves.data.wr} season={all.data.seasons[0].season} />}
       {!moves.data ? <Loading all={all} moves={moves} need="The player timeline" /> : (
         <div className="grid g2e">
           <section>
@@ -471,6 +515,112 @@ export function PlayerPage() {
   );
 }
 
+/** The three ratings, tier, confidence, the reasons behind them, recorded history and a trade-calculator shortcut. */
+function ValueCards({ pid }: { pid: string }) {
+  const V = useValues();
+  const hist = useValueHistory(pid);
+  const allV = useAll(); const movesV = useMoves(allV.data);
+  const v = V.vals?.get(pid);
+  if (!V.vals) return V.loading ? <Skeleton rows={2} h={70} /> : null;
+  if (!v) return <div className="card pad muted small" style={{ margin: '10px 0' }}>No value rating: this player isn’t at a valued position or has no data.</div>;
+  const all = [...V.vals.values()].filter((x) => x.trade > 0).sort((a, b) => b.trade - a.trade);
+  const rank = all.findIndex((x) => x.pid === pid) + 1, posRank = all.filter((x) => x.pos === v.pos).findIndex((x) => x.pid === pid) + 1;
+  const owner = V.cur?.rosters.find((r) => [...(r.players ?? []), ...(r.reserve ?? []), ...(r.taxi ?? [])].includes(pid));
+  const team = owner ? V.cur!.teams.find((t) => t.rosterId === owner.roster_id) : undefined;
+  const mine = V.cur?.teams.find((t) => t.rosterId !== owner?.roster_id);
+  // team context: where he sits on his own roster by Dynasty, against the 20-keeper limit
+  const ownIds = owner ? [...new Set([...(owner.players ?? []), ...(owner.reserve ?? []), ...(owner.taxi ?? [])])] : [];
+  const ownRank = owner ? ownIds.map((id) => ({ id, d: V.vals!.get(id)?.dyn ?? 0 })).sort((a, b) => b.d - a.d).findIndex((x) => x.id === pid) + 1 : 0;
+  const card = (label: string, n: number, sub: string) => <div className="vcard"><div className="eyebrow">{label}</div><b>{Math.round(n).toLocaleString()}</b><span>{sub}</span></div>;
+  const pts = (hist.data ?? []).filter((h) => h.model === MODEL.version);
+  const marks = (movesV.data?.events ?? []).filter((e) => e.kind !== 'import' && e.legs.some((l) => l.asset === `player:${pid}`)).map((e) => ({ day: new Date(e.ts).toLocaleDateString('en-CA', { timeZone: 'America/Detroit' }), label: e.kind === 'trade' ? 'Traded' : e.kind === 'draft' ? 'Drafted' : e.legs.find((l) => l.asset === `player:${pid}`)?.to == null ? 'Dropped' : 'Added' }));
+  return (
+    <section className="card pad" style={{ margin: '10px 0' }}>
+      <div className="vcards">
+        {card('Trade', v.trade, 'Neutral GLDL price')}
+        {card('Win-Now', v.win, 'Help this season')}
+        {card('Dynasty', v.dyn, 'Next six seasons')}
+      </div>
+      <div className="chips" style={{ marginTop: 8, alignItems: 'center' }}>
+        <TierBadge t={v.tier} />
+        {rank > 0 && <span className="mono small">#{rank} overall · {v.pos}{posRank}</span>}
+        <span className="small muted" title={v.confWhy}>{v.conf} confidence</span>
+        {team && <span className="small">On <b>{teamPeopleLabel(team.people)}</b></span>}
+        {owner && mine && <Link className="btn ghost" to={`/trade-lab?tab=build&b=${owner.roster_id}&get=${encodeURIComponent(`player:${pid}`)}`}>Add to Trade Calculator</Link>}
+      </div>
+      <ul className="drivers">{v.drivers.map((d, i) => <li key={i} className={d.dir}>{d.text}</li>)}
+        {team && ownRank > 0 && <li className={ownRank <= 16 ? 'up' : ownRank <= 20 ? 'info' : 'down'}>Keeper outlook on {teamPeopleLabel(team.people)}: {ownRank}th of {ownIds.length} by Dynasty. {ownRank <= 16 ? 'A safe keeper under the 20-player limit.' : ownRank <= 20 ? 'On the keeper bubble.' : 'Outside their top 20, so likely cut or traded before June 30 unless the roster changes.'}</li>}
+      </ul>
+      <p className="muted small" style={{ margin: 0 }}>Confidence: {v.confWhy}</p>
+      {pts.length > 1 ? <ValueHistory pts={pts} marks={marks} /> : <p className="muted small" style={{ margin: '6px 0 0' }}>Value history: {pts.length ? 'one day recorded so far.' : 'not recorded yet.'} A snapshot is saved each day a signed-in member opens Player values; only recorded days are shown, never back-filled.</p>}
+    </section>
+  );
+}
+
+function ValueHistory({ pts, marks = [] }: { pts: { day: string; win: number; dyn: number; trade: number }[]; marks?: { day: string; label: string }[] }) {
+  const [k, setK] = useState<'trade' | 'win' | 'dyn'>('trade');
+  const W = 560, H = 140, L = 40, B = 18;
+  const xs = (i: number) => L + (i / Math.max(1, pts.length - 1)) * (W - L - 8), ys = (v: number) => 8 + (1 - v / 10000) * (H - 8 - B);
+  return (
+    <div style={{ marginTop: 8 }}>
+      <div className="chips">{(['trade', 'win', 'dyn'] as const).map((x) => <button key={x} className={`chip ${k === x ? 'on' : ''}`} onClick={() => setK(x)}>{x === 'trade' ? 'Trade' : x === 'win' ? 'Win-Now' : 'Dynasty'}</button>)}</div>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', maxWidth: 560 }} role="img" aria-label="Recorded value history">
+        {[0, 5000, 10000].map((v) => <text key={v} x={2} y={ys(v) + 4} fontSize="10" fill="currentColor" opacity="0.6">{v / 1000}k</text>)}
+        {marks.filter((m) => m.day >= pts[0].day && m.day <= pts[pts.length - 1].day).map((m, j) => { const i = Math.max(0, pts.findIndex((p) => p.day >= m.day)); return <g key={j}><line x1={xs(i)} x2={xs(i)} y1={8} y2={H - B} stroke="var(--orange, #f36032)" strokeDasharray="3 3" /><text x={xs(i) + 3} y={16 + (j % 3) * 11} fontSize="10" fill="var(--orange, #f36032)">{m.label}</text></g>; })}
+        <polyline points={pts.map((p, i) => `${xs(i)},${ys(p[k])}`).join(' ')} fill="none" stroke="var(--blue-2)" strokeWidth="2.5" />
+        <text x={L} y={H - 4} fontSize="10" fill="currentColor" opacity="0.6">{pts[0].day}</text>
+        <text x={W - 8} y={H - 4} fontSize="10" textAnchor="end" fill="currentColor" opacity="0.6">{pts[pts.length - 1].day}</text>
+      </svg>
+      <p className="muted small" style={{ margin: 0 }}>Recorded daily snapshots of model {MODEL.version}. Gaps are days nobody opened Player values. Dashed lines mark this player’s verified GLDL moves (trades, adds, drops) from Sleeper.</p>
+    </div>
+  );
+}
+
+// Position-specific season stats from Sleeper's stat keys. A key Sleeper didn't send shows as —.
+const STAT_COLS: Record<string, [string, string, string][]> = {
+  QB: [['cmp_att', 'Cmp/Att', 'Completions / attempts'], ['pass_yd', 'Pass yds', 'Passing yards'], ['pass_td', 'Pass TD', 'Passing touchdowns'], ['pass_int', 'INT', 'Interceptions'], ['rush_att', 'Rush att', 'Rushing attempts'], ['rush_yd', 'Rush yds', 'Rushing yards'], ['rush_td', 'Rush TD', 'Rushing touchdowns']],
+  RB: [['rush_att', 'Carries', 'Rushing attempts'], ['rush_yd', 'Rush yds', 'Rushing yards'], ['rush_td', 'Rush TD', 'Rushing touchdowns'], ['rec_tgt', 'Targets', 'Times thrown to'], ['rec', 'Rec', 'Receptions'], ['rec_yd', 'Rec yds', 'Receiving yards'], ['rec_td', 'Rec TD', 'Receiving touchdowns']],
+  WR: [['rec_tgt', 'Targets', 'Times thrown to'], ['rec', 'Rec', 'Receptions'], ['rec_yd', 'Rec yds', 'Receiving yards'], ['rec_td', 'Rec TD', 'Receiving touchdowns'], ['ypr', 'Yds/rec', 'Receiving yards per catch'], ['rush_yd', 'Rush yds', 'Rushing yards']],
+  TE: [['rec_tgt', 'Targets', 'Times thrown to'], ['rec', 'Rec', 'Receptions'], ['rec_yd', 'Rec yds', 'Receiving yards'], ['rec_td', 'Rec TD', 'Receiving touchdowns'], ['ypr', 'Yds/rec', 'Receiving yards per catch']],
+  K: [['fg_ma', 'FG', 'Field goals made / attempted'], ['fgm_50p', '50+', 'Field goals of 50+ yards'], ['xpm', 'XP', 'Extra points made'], ['xpmiss', 'XP miss', 'Extra points missed']],
+  DEF: [['sack', 'Sacks', 'Sacks'], ['int', 'INT', 'Interceptions'], ['fum_rec', 'Fum rec', 'Fumble recoveries'], ['def_td', 'TD', 'Defensive touchdowns'], ['pts_allow', 'Pts allowed', 'Points allowed']],
+};
+function statVal(st: Record<string, number> | null, k: string): string | null {
+  if (!st) return null;
+  const n = (x: string) => (st[x] == null ? null : st[x]);
+  if (k === 'cmp_att') return n('pass_cmp') == null || n('pass_att') == null ? null : `${n('pass_cmp')}/${n('pass_att')}`;
+  if (k === 'fg_ma') return n('fgm') == null ? null : `${n('fgm')}/${n('fga') ?? '?'}`;
+  if (k === 'ypr') return n('rec') && n('rec_yd') != null ? (st.rec_yd / st.rec).toFixed(1) : null;
+  const v = n(k); return v == null ? null : Number.isInteger(v) ? String(v) : v.toFixed(1);
+}
+
+/** Recent weekly form while on GLDL rosters: last 3/5/8 with the real sample size, highs, lows and consistency. */
+function WeeklyForm({ pid, wr, season }: { pid: string; wr: MovesData['wr']; season: string }) {
+  const weeks = [...new Map(wr.filter((w) => w.season === season && w.players.includes(pid)).map((w) => [w.week, w.pp[pid] ?? 0])).entries()].sort((a, b) => a[0] - b[0]);
+  if (!weeks.length) return null;
+  const pts = weeks.map((w) => w[1]);
+  const lastN = (n: number) => { const xs = pts.slice(-n); return { n: xs.length, t: xs.reduce((a, b) => a + b, 0) }; };
+  const mean = pts.reduce((a, b) => a + b, 0) / pts.length;
+  const sd = Math.sqrt(pts.reduce((a, b) => a + (b - mean) ** 2, 0) / pts.length);
+  const sorted = [...pts].sort((a, b) => a - b);
+  const median = (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.ceil((sorted.length - 1) / 2)]) / 2;
+  const hi = weeks.reduce((m, w) => (w[1] > m[1] ? w : m)), lo = weeks.reduce((m, w) => (w[1] < m[1] ? w : m));
+  const max = Math.max(1, ...pts);
+  return (
+    <section className="card pad" style={{ margin: '10px 0' }}>
+      <div className="sechead" style={{ marginTop: 0 }}><h3>{season} weekly form</h3><span className="eyebrow">GLDL weeks while rostered</span></div>
+      <div className="form-bars" role="img" aria-label="Points by week">{weeks.map(([w, p]) => <span key={w} title={`Week ${w}: ${p.toFixed(2)}`}><i style={{ height: `${Math.max(3, (p / max) * 60)}px` }} /><em>{w}</em></span>)}</div>
+      <div className="stat" style={{ marginTop: 8 }}>
+        {[3, 5, 8].map((n) => { const x = lastN(n); return <div key={n}><b>{x.t.toFixed(1)}</b><span>last {n} · {(x.t / x.n).toFixed(1)}/wk{x.n < n ? ` (${x.n} wk)` : ''}</span></div>; })}
+        <div><b>{hi[1].toFixed(1)}</b><span>high · wk {hi[0]}</span></div>
+        <div><b>{lo[1].toFixed(1)}</b><span>low · wk {lo[0]}</span></div>
+        <div><b>{median.toFixed(1)}</b><span>median · ±{sd.toFixed(1)} swing</span></div>
+      </div>
+      <p className="muted small" style={{ margin: '6px 0 0' }}>Only weeks he was on a GLDL roster are counted, so the sample can be smaller than his NFL games. “Swing” is the typical distance from his average; smaller means steadier.</p>
+    </section>
+  );
+}
+
 /** The last five NFL seasons in GLDL scoring, with a simple bar chart. Missing seasons stay blank, never zero. */
 function FiveSeasons({ pid }: { pid: string }) {
   const { current } = useLeague();
@@ -486,9 +636,11 @@ function FiveSeasons({ pid }: { pid: string }) {
   const rows = (stats.data ?? []).map((r) => {
     const gp = r.line?.stats?.gp ?? 0;
     const pts = r.line && gp > 0 ? fantasyPoints(r.line.stats, scoring) : null;
-    return { season: r.season, gp, pts, ppg: pts != null && gp ? pts / gp : null, failed: r.line === null };
+    return { season: r.season, gp, pts, ppg: pts != null && gp ? pts / gp : null, failed: r.line === null, st: r.line?.stats ?? null };
   });
   const max = Math.max(1, ...rows.map((r) => r.ppg ?? 0));
+  const posOf = (stats.data ?? []).map((r) => r.line?.player?.position).find(Boolean) ?? '';
+  const cols = STAT_COLS[posOf] ?? STAT_COLS.WR;
   return (
     <section className="card pad" style={{ margin: '10px 0' }}>
       <div className="sechead" style={{ marginTop: 0 }}><h3>Last five seasons</h3><span className="eyebrow">GLDL scoring · regular season</span></div>
@@ -510,6 +662,10 @@ function FiveSeasons({ pid }: { pid: string }) {
             <thead><tr><th>Season</th><th className="num">Games</th><th className="num">Points</th><th className="num">PPG</th></tr></thead>
             <tbody>{rows.map((r) => <tr key={r.season}><td className="mono">{r.season}</td><td className="num">{r.gp || '—'}</td><td className="num">{r.pts != null ? r.pts.toFixed(1) : '—'}</td><td className="num">{r.ppg != null ? r.ppg.toFixed(2) : '—'}</td></tr>)}</tbody>
           </table></div>
+          {rows.some((r) => r.st) && <div className="tbl-wrap" style={{ marginTop: 8 }}><table className="tbl">
+            <thead><tr><th>Season</th>{cols.map((c) => <th key={c[0]} className="num" title={c[2]}>{c[1]}</th>)}</tr></thead>
+            <tbody>{rows.map((r) => <tr key={r.season}><td className="mono">{r.season}</td>{cols.map((c) => { const v = statVal(r.st, c[0]); return <td key={c[0]} className="num">{v ?? '—'}</td>; })}</tr>)}</tbody>
+          </table></div>}
           <p className="muted" style={{ fontSize: 12, margin: '4px 0 0' }}>From Sleeper’s season stat lines, scored with GLDL’s settings. — means no games that season (or Sleeper had no line{rows.some((r) => r.failed) ? '; some seasons didn’t load' : ''}).</p>
         </>
       )}
@@ -562,6 +718,49 @@ function ClassCompare() {
         { key: 'best', label: 'Best vs slot', value: (x) => (x.best ? x.best.value - x.best.expected : null), render: (x) => (x.best ? <Link to={`/explore/player/${x.best.pid}`}>{playerName(players.data, x.best.pid)}</Link> : '—'), hideMobile: true },
       ]} />
       <ul className="muted" style={{ fontSize: 12.5, paddingLeft: 18, lineHeight: 1.5 }}>{(['steal', 'hit', 'bust', 'early'] as const).map((k) => <li key={k}>{PICK_LABELS[k]}</li>)}<li>“What the slot usually becomes” is learned from GLDL’s own drafts: the average value today of players taken within three picks of that spot.</li></ul>
+    </section>
+  );
+}
+
+// ---------------- odds over time ----------------
+
+/** Playoff (and bye) odds after every completed week, each using only games played through that week. */
+function OddsHistory({ inp, divisional, cut, byeCut, h2h, upTo }: { inp: ReturnType<typeof seasonInputs>; divisional: boolean; cut: number; byeCut: number; h2h: boolean; upTo: number }) {
+  const [kind, setKind] = useState<'playoff' | 'bye'>('playoff');
+  const [hi, setHi] = useState<string | null>(null);
+  const series = useMemo(() => {
+    const out = new Map<string, { playoff: number[]; bye: number[] }>(inp.sd.teams.map((t) => [t.key, { playoff: [], bye: [] }]));
+    for (let w = 0; w <= inp.lastDone; w++) {
+      const thru = inp.done.filter((g) => g.weeks[0] <= w);
+      const an = seasonAnalytics(thru, inp.sd.teams.map((t) => t.key));
+      // early weeks: blend each team's scoring with the league average so one game can't decide the odds
+      const lg = an.filter((x) => x.games).reduce((t, x, _i, arr) => t + x.ppg / arr.length, 0) || 100;
+      const teams: OTeam[] = inp.sd.teams.map((t) => { const x = an.find((y) => y.key === t.key); const g = x?.games ?? 0; return { key: t.key, div: divisional ? t.division ?? 1 : 1, ppg: g ? (x!.ppg * g + lg * 4) / (g + 4) : lg, sd: Math.max(x?.sd || 0, 25) }; });
+      const played: Played[] = thru.map((g) => ({ a: g.a.key, b: g.b.key, aPts: g.a.points, bPts: g.b.points }));
+      const remaining: Remaining[] = [...inp.done.filter((g) => g.weeks[0] > w).map((g) => ({ a: g.a.key, b: g.b.key, week: g.weeks[0] })), ...inp.future];
+      for (const r of simulate(teams, played, remaining, 600, 7 + w, cut, byeCut, h2h)) { const o = out.get(r.key)!; o.playoff.push(r.playoff); o.bye.push(r.bye); }
+    }
+    return out;
+  }, [inp, divisional, cut, byeCut, h2h]);
+  const W = 640, H = 240, L = 34, R = 10, T = 10, B = 24, n = inp.lastDone;
+  const x = (w: number) => L + (w / Math.max(1, n)) * (W - L - R);
+  const y = (v: number) => T + (1 - v) * (H - T - B);
+  return (
+    <section style={{ marginTop: 14 }}>
+      <div className="sechead"><h2>Odds over the season</h2>
+        {divisional && <div className="chips">{(['playoff', 'bye'] as const).map((k) => <button key={k} className={`chip ${kind === k ? 'on' : ''}`} onClick={() => setKind(k)}>{k === 'playoff' ? 'Playoffs' : 'Bye'}</button>)}</div>}
+      </div>
+      <div className="card pad" style={{ overflowX: 'auto' }}>
+        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${kind === 'playoff' ? 'Playoff' : 'Bye'} odds after each week`} style={{ width: '100%', minWidth: 480 }}>
+          {[0, 0.25, 0.5, 0.75, 1].map((v) => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="currentColor" opacity="0.08" /><text x={2} y={y(v) + 4} fontSize="10" fill="currentColor" opacity="0.6">{v * 100}%</text></g>)}
+          {Array.from({ length: n + 1 }, (_, w) => <text key={w} x={x(w)} y={H - 6} fontSize="10" textAnchor="middle" fill="currentColor" opacity={w === upTo ? 1 : 0.6}>{w === 0 ? 'Pre' : w}</text>)}
+          <line x1={x(upTo)} x2={x(upTo)} y1={T} y2={H - B} stroke="var(--gold)" strokeDasharray="3 3" />
+          {inp.sd.teams.map((t, i) => { const v = series.get(t.key)![kind]; const on = !hi || hi === t.key;
+            return <polyline key={t.key} points={v.map((p, w) => `${x(w)},${y(p)}`).join(' ')} fill="none" stroke={LINE_COLORS[i % LINE_COLORS.length]} strokeWidth={hi === t.key ? 3.5 : 2} opacity={on ? 1 : 0.15} strokeLinejoin="round" />; })}
+        </svg>
+        <div className="chips" style={{ marginTop: 6 }}>{inp.sd.teams.map((t, i) => <button key={t.key} className={`chip ${hi === t.key ? 'on' : ''}`} onClick={() => setHi(hi === t.key ? null : t.key)}><i style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 5, background: LINE_COLORS[i % LINE_COLORS.length], marginRight: 6 }} />{teamPeopleLabel(t.people)}</button>)}</div>
+        <p className="muted small" style={{ margin: '4px 0 0' }}>Each point re-runs 600 simulations using only results through that week, so it shows what the odds looked like at the time. Early weeks lean on the league average until a team has a few games. Reconstructed today, not saved back then. Dashed line: the week chosen above.</p>
+      </div>
     </section>
   );
 }
@@ -621,6 +820,20 @@ export function Power() {
   const a = seasonAnalytics(done, sd.teams.map((t) => t.key), future).sort((x, y) => x.powerRank - y.powerRank);
   const history = Array.from({ length: lastAll }, (_, i) => i + 1).map((w) => ({ w, ranks: new Map(seasonAnalytics(inp.done.filter((g) => g.weeks[0] <= w), sd.teams.map((t) => t.key)).map((x) => [x.key, x.powerRank])) }));
   const prev = history.find((h) => h.w === lastDone - 1);
+  // one line on what moved each team: that week's result, where its score ranked, and the rank change
+  const wkGames = done.filter((g) => g.weeks[0] === lastDone);
+  const wkScores = wkGames.flatMap((g) => [g.a.points, g.b.points]).sort((x, y) => y - x);
+  const ordN = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
+  const why = (key: string) => {
+    const g = wkGames.find((x) => x.a.key === key || x.b.key === key); if (!g || !prev) return '';
+    const me = g.a.key === key ? g.a : g.b, op = me === g.a ? g.b : g.a;
+    const res = me.points > op.points ? 'Won' : me.points < op.points ? 'Lost' : 'Tied';
+    const r = wkScores.indexOf(me.points) + 1;
+    const now = a.find((x) => x.key === key)?.powerRank ?? 0, was = prev.ranks.get(key) ?? now, d = was - now;
+    const move = d > 0 ? `Up ${d}` : d < 0 ? `Down ${-d}` : 'Held';
+    const tone = r <= 2 ? 'a top-two score' : r >= wkScores.length - 1 ? 'a bottom-two score' : `the ${ordN(r)}-best score`;
+    return `${move}: ${res.toLowerCase() === 'won' ? 'won' : res.toLowerCase()} Week ${lastDone} with ${me.points.toFixed(1)}, ${tone} of ${wkScores.length}${d !== 0 && ((d > 0) !== (res === 'Won')) ? ' (all-play and recent form outweighed the result)' : ''}.`;
+  };
   const missed = new Map<string, { opt: number; act: number; weeks: number }>();
   if (players.data && sg) {
     for (let w = 1; w <= lastDone; w++) for (const m of sg.raw[w] ?? []) {
@@ -641,7 +854,7 @@ export function Power() {
       </div>
       <DataTable rows={a} rowKey={(t) => t.key} cols={[
         { key: 'rk', label: '#', value: (t) => t.powerRank, desc: false, render: (t) => { const p = prev?.ranks.get(t.key); const d = p ? p - t.powerRank : 0; return <span className="rk">{t.powerRank}{d !== 0 && <small className={d > 0 ? 'up' : 'down'} style={{ marginLeft: 4 }}>{d > 0 ? `▲${d}` : `▼${-d}`}</small>}</span>; }, info: 'Arrow: change from the week before.' },
-        { key: 'mgr', label: 'Manager', render: (t) => { const team = sd.teams.find((x) => x.key === t.key)!; return <span className="mgr"><People ids={team.people} badge /><span className="sub">{team.teamName}</span></span>; } },
+        { key: 'mgr', label: 'Manager', render: (t) => { const team = sd.teams.find((x) => x.key === t.key)!; return <span className="mgr"><People ids={team.people} badge /><span className="sub">{team.teamName}</span>{why(t.key) && <span className="sub why">{why(t.key)}</span>}</span>; } },
         { key: 'power', label: 'Power', num: true, value: (t) => t.power, render: (t) => <span className="pbar"><i style={{ width: `${t.power}%` }} /><b>{t.power.toFixed(1)}</b></span>, info: '0–100. 60% season all-play, 25% all-play over the last four weeks, 15% actual win %.' },
         { key: 'rec', label: 'Record', num: true, value: (t) => t.wins + t.ties / 2, render: (t) => `${t.wins}–${t.losses}${t.ties ? `–${t.ties}` : ''}` },
         { key: 'ap', label: 'All-play', num: true, value: (t) => t.allPlayPct, render: (t) => `${t.allPlayW}–${t.allPlayL}`, hideMobile: true, info: 'Record if you played everyone every week.' },
@@ -714,6 +927,7 @@ export function Odds() {
         { key: 'proof', label: 'Proven status', value: (r) => ({ 'clinched-bye': 0, clinched: 1, alive: 2, 'too-early': 3, eliminated: 4 } as Record<Proof, number>)[r.pr], desc: false, render: (r) => <span className={`tag ${r.pr === 'eliminated' ? 'live' : r.pr.startsWith('clinched') ? 'conf' : ''}`}>{label[r.pr]}</span>, info: 'Mathematically certain outcomes, checked against every possible win/loss result.' },
         { key: 'avg', label: 'Avg wins', num: true, value: (r) => r.s.avgWins, render: (r) => r.s.avgWins.toFixed(1), hideMobile: true, info: 'Average final win total across the simulations.' },
       ]} />
+      {inp.lastDone > 1 && <OddsHistory key={season} inp={inp} divisional={divisional} cut={cut} byeCut={byeCut} h2h={sr.headToHead} upTo={asOf} />}
       <p className="muted" style={{ fontSize: 12.5 }}>Simulated odds (4,000 runs) score each remaining game from both teams’ points per game and spread so far, pulled 30% toward the league average. They describe likelihood, not certainty. <b>Proven status</b> comes from checking every possible win/loss outcome{remaining.length > 16 ? ' and needs 16 or fewer games left' : ''}; any tie that would fall to Points For counts against the team, so “clinched” and “eliminated” hold no matter the scores. Top {cut}{divisional ? ' per division qualify; No. 1 seeds get byes' : ' overall qualify'}. Tiebreakers follow <Link to={ruleHref(sr.tiebreakRule, sr.book)}>{sr.tiebreakRule}</Link> of the {sr.label}{sr.headToHead ? '' : ' (no head-to-head step)'}.</p>
       {remaining.length > 0 && (
         <section>
@@ -748,7 +962,7 @@ export function Odds() {
 
 // ---------------- What If ----------------
 
-export function WhatIf() {
+export function WhatIf({ embedded }: { embedded?: boolean } = {}) {
   const all = useAll();
   const { season, set } = useSeasonParam(all.data);
   const [seed, setSeed] = useState(1);
@@ -773,7 +987,7 @@ export function WhatIf() {
   if (!weeks) return <><Head crumb="What If" title="What If"><SeasonSelect all={all.data} season={season} set={set} /></Head><div className="card empty">No completed weeks yet.</div></>;
   return (
     <>
-      <Head crumb="What If" title="What If"><SeasonSelect all={all.data} season={season} set={(k, v) => { setDist(null); set(k, v); }} /></Head>
+      {!embedded && <Head crumb="What If" title="What If"><SeasonSelect all={all.data} season={season} set={(k, v) => { setDist(null); set(k, v); }} /></Head>}
       <div className="chips" role="tablist" aria-label="Mode">
         <button role="tab" aria-selected={mode === 'reshuffle'} className={`chip ${mode === 'reshuffle' ? 'on' : ''}`} onClick={() => { setMode('reshuffle'); setDist(null); }}>Same opponents, new weeks</button>
         <button role="tab" aria-selected={mode === 'new'} className={`chip ${mode === 'new' ? 'on' : ''}`} onClick={() => { setMode('new'); setDist(null); }}>New opponents{divisional ? ' (C2 rules)' : ''}</button>

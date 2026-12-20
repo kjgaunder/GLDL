@@ -28,7 +28,7 @@ export default function PlayersHub() {
   const top = useMemo(() => (vals ? [...owner.keys()].map((id) => vals.get(id)).filter((v): v is NonNullable<typeof v> => !!v && (pos === 'ALL' || v.pos === pos)).sort((a, b) => b.value - a.value).slice(0, 60) : []), [vals, owner, pos]);
 
   const tiles: [string, string, string][] = [
-    ['/players/values', 'Dynasty values', 'Every player ranked, with rookies and win-now'],
+    ['/players/values', 'Player values', 'Trade, Win-Now and Dynasty for every player'],
     ['/free-agents', 'Free agents', 'Who’s available, with points and projections'],
     ['/explore/usage', 'Started vs. Bench Points', 'Started vs benched, sat out, should have started'],
     ['/rosters', 'Team strength', 'Every team compared by position'],

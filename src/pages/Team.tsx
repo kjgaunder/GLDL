@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { Suspense, lazy, useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useLeague } from '../lib/context';
 import { useAll, useMoves, usePlayers } from './exploreData';
@@ -29,6 +29,8 @@ export function acquisition(pid: string, t: Team, events: MoveEvent[] | undefine
   return { label: '—', sub: '', order: 0 };
 }
 
+const TeamSeasonReport = lazy(() => import('./AroundLeague').then((m) => ({ default: m.TeamSeasonReport })));
+
 export default function TeamPage() {
   const { season = '', rid = '' } = useParams();
   const { current, games } = useLeague();
@@ -47,7 +49,7 @@ export default function TeamPage() {
   const divRank = st.divs.find((d) => d.some((r) => r.team.key === t.key))?.findIndex((r) => r.team.key === t.key);
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow"><Link to="/league">League</Link> / {season}</div><h1>{t.teamName}</h1></div><DataStatus states={[current, all]} /></div>
+      <div className="pagehead"><div><div className="eyebrow"><Link to="/league">League</Link> / {season}</div><h1>{t.teamName}</h1></div><div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><a className="btn ghost" href="#season-report" onClick={(e) => { e.preventDefault(); document.getElementById('season-report')?.scrollIntoView({ behavior: 'smooth' }); }}>Season report</a><DataStatus states={[current, all]} /></div></div>
       <section className="hero rise">
         <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
           <TeamBadge people={t.people} size="lg" />
@@ -65,6 +67,7 @@ export default function TeamPage() {
       </section>
       <TeamCompare t={t} sd={sd} games={reg} />
       <RosterTable t={t} sd={sd} players={players.data} events={moves.data?.events} wr={moves.data?.wr} seasons={all.data?.seasons ?? [sd]} ir={roster?.reserve ?? []} taxi={roster?.taxi ?? []} />
+      <section id="season-report"><Suspense fallback={<Skeleton rows={3} />}><TeamSeasonReport season={season} rid={t.rosterId} /></Suspense></section>
       <section>
         <div className="sechead"><h2>Schedule & results</h2></div>
         <div className="card">

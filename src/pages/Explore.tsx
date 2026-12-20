@@ -58,7 +58,9 @@ export function ExploreHub() {
             <Link className="card" to="/explore/power">Power rankings <span>All-play, luck, schedule, missed points ›</span></Link>
             <Link className="card" to="/explore/odds">Playoff odds & scenarios <span>Pick winners, see seeds ›</span></Link>
             <Link className="card" to="/explore/whatif">What If <span>Same scores, different schedule ›</span></Link>
-            <Link className="card" to="/explore/recap">Weekly recap <span>From verified scores ›</span></Link>
+            <Link className="card" to="/league/around">Around the League <span>Season reports and Season Wrapped ›</span></Link>
+            <Link className="card" to="/explore/whatif-rosters">What could have been <span>Draft, waiver and trade what-ifs ›</span></Link>
+            <Link className="card" to="/explore/recap">Weekly recap <span>Every week since 2022, sports-page style ›</span></Link>
           </div>
         </div>
         <aside>
@@ -286,7 +288,7 @@ export function H2HPage() {
   const h = headToHead(a, b, all.data?.games ?? []);
   const lines = allTime(rows, all.data?.games ?? []);
   const la = lines.find((l) => l.person === a), lb = lines.find((l) => l.person === b);
-  const pick = (k: 'a' | 'b', v: string) => { const n = new URLSearchParams(sp); n.set(k, v); setSp(n, { replace: true }); };
+  const pick = (k: 'a' | 'b', v: string) => setSp((prev) => { const n = new URLSearchParams(prev); n.set(k, v); return n; }, { replace: true });
   const sel = (k: 'a' | 'b', v: string) => (
     <select aria-label={k === 'a' ? 'First manager' : 'Second manager'} value={v} onChange={(e) => pick(k, e.target.value)}>
       {peopleSorted().map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}

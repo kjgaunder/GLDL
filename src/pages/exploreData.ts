@@ -24,6 +24,6 @@ export function usePlayers(enabled = true) {
 export function useSeasonParam(all?: AllData) {
   const [sp, setSp] = useSearchParams();
   const season = sp.get('season') ?? all?.seasons[0]?.season ?? '';
-  const set = (k: string, v: string | null) => { const n = new URLSearchParams(sp); if (v == null) n.delete(k); else n.set(k, v); setSp(n, { replace: true }); };
+  const set = (k: string, v: string | null) => setSp((prev) => { const n = new URLSearchParams(prev); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   return { season, sp, set };
 }

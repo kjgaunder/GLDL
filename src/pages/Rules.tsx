@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { PREFACE, rulebookByVersion, type Block, type Rule } from '../data/rulebook';
 import { asset } from '../components/ui';
+import { RuleVisual } from './RuleVisuals';
 
 function hl(text: string, q: string): ReactNode {
   if (!q) return text;
@@ -86,6 +87,7 @@ export default function Rules() {
                     <summary><span className="id">{r.id}</span><span className="ti">{hl(r.title, qq)}</span></summary>
                     <div className="body">
                       {r.blocks.map((b, i) => <BlockView key={i} b={b} q={qq} v={vq} />)}
+                      {ver === '2027' && <RuleVisual id={r.id} />}
                       <div className="mono muted" style={{ fontSize: 11 }}>Link: <Link to={`/rules/${r.id}${vq}`}>#/rules/{r.id}{vq}</Link> · {ver === '2027' ? `PDF p.${String(s.page).padStart(2, '0')}` : `section ${s.letter}, pg. ${s.page}`}</div>
                     </div>
                   </details>
