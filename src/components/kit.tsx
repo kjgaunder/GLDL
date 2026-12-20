@@ -1,3 +1,4 @@
+import { dp } from '../lib/format';
 // Shared building blocks: theme toggle, team badges, sortable data tables with column explanations, count-up numbers.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePrefersReducedMotion } from '../lib/hooks';
@@ -39,7 +40,7 @@ export function TeamBadge({ people, size }: { people: string[]; size?: 'sm' | 'l
 }
 
 // ---------- count-up number ----------
-export function Num({ value, decimals = 0, duration = 700 }: { value: number; decimals?: number; duration?: number }) {
+export function Num({ value, decimals, duration = 700 }: { value: number; decimals?: number; duration?: number }) {
   const reduce = usePrefersReducedMotion();
   const [v, setV] = useState(reduce ? value : 0);
   const from = useRef(0);
@@ -51,7 +52,7 @@ export function Num({ value, decimals = 0, duration = 700 }: { value: number; de
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
   }, [value, duration, reduce]);
-  return <>{v.toFixed(decimals)}</>;
+  return <>{v.toFixed(decimals ?? dp())}</>;
 }
 
 // ---------- skeleton ----------

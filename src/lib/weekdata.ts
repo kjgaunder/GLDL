@@ -1,3 +1,4 @@
+import { dp } from './format';
 // Per-week player context: projections, opponents, live projected finals, and weekly superlatives.
 import type { SMatchup, SPlayer, SStatLine } from './sleeper';
 import { optimalLineup } from './analytics';
@@ -69,34 +70,34 @@ export function weeklySuperlatives(season: SeasonData, matchups: SMatchup[], pla
   const scores = rows.map((r) => r.act).sort((a, b) => a - b);
   const median = scores.length ? (scores[Math.floor((scores.length - 1) / 2)] + scores[Math.ceil((scores.length - 1) / 2)]) / 2 : 0;
   const hi = [...rows].sort((a, b) => b.act - a.act)[0], lo = [...rows].sort((a, b) => a.act - b.act)[0];
-  if (hi) { const t = team(hi.m.roster_id); out.push({ key: 'high', title: 'High score', who: t?.people ?? [], text: `${t?.teamName ?? 'Top team'} led the league.`, value: hi.act.toFixed(0), rosterId: hi.m.roster_id, matchupId: hi.m.matchup_id }); }
-  if (lo && lo !== hi) { const t = team(lo.m.roster_id); out.push({ key: 'low', title: 'Low score', who: t?.people ?? [], text: `${t?.teamName ?? 'This team'} had the quietest week.`, value: lo.act.toFixed(0), rosterId: lo.m.roster_id, matchupId: lo.m.matchup_id }); }
+  if (hi) { const t = team(hi.m.roster_id); out.push({ key: 'high', title: 'High score', who: t?.people ?? [], text: `${t?.teamName ?? 'Top team'} led the league.`, value: hi.act.toFixed(dp()), rosterId: hi.m.roster_id, matchupId: hi.m.matchup_id }); }
+  if (lo && lo !== hi) { const t = team(lo.m.roster_id); out.push({ key: 'low', title: 'Low score', who: t?.people ?? [], text: `${t?.teamName ?? 'This team'} had the quietest week.`, value: lo.act.toFixed(dp()), rosterId: lo.m.roster_id, matchupId: lo.m.matchup_id }); }
   const decided = pairs.filter((p) => Math.round(p.w.act * 100) !== Math.round(p.l.act * 100));
   const close = [...decided].sort((a, b) => (a.w.act - a.l.act) - (b.w.act - b.l.act))[0];
-  if (close) { const t = team(close.w.m.roster_id), o = team(close.l.m.roster_id); out.push({ key: 'close', title: 'Closest win', who: t?.people ?? [], text: `Beat ${o?.teamName ?? 'their opponent'} ${close.w.act.toFixed(0)}–${close.l.act.toFixed(0)}.`, value: `+${(close.w.act - close.l.act).toFixed(0)}`, rosterId: close.w.m.roster_id, matchupId: close.w.m.matchup_id }); }
+  if (close) { const t = team(close.w.m.roster_id), o = team(close.l.m.roster_id); out.push({ key: 'close', title: 'Closest win', who: t?.people ?? [], text: `Beat ${o?.teamName ?? 'their opponent'} ${close.w.act.toFixed(dp())}–${close.l.act.toFixed(dp())}.`, value: `+${(close.w.act - close.l.act).toFixed(dp())}`, rosterId: close.w.m.roster_id, matchupId: close.w.m.matchup_id }); }
   const blow = [...decided].sort((a, b) => (b.w.act - b.l.act) - (a.w.act - a.l.act))[0];
-  if (blow && blow !== close) { const t = team(blow.w.m.roster_id), o = team(blow.l.m.roster_id); out.push({ key: 'blowout', title: 'Biggest blowout', who: t?.people ?? [], text: `Beat ${o?.teamName ?? 'their opponent'} ${blow.w.act.toFixed(0)}–${blow.l.act.toFixed(0)}.`, value: `+${(blow.w.act - blow.l.act).toFixed(0)}`, rosterId: blow.w.m.roster_id, matchupId: blow.w.m.matchup_id }); }
+  if (blow && blow !== close) { const t = team(blow.w.m.roster_id), o = team(blow.l.m.roster_id); out.push({ key: 'blowout', title: 'Biggest blowout', who: t?.people ?? [], text: `Beat ${o?.teamName ?? 'their opponent'} ${blow.w.act.toFixed(dp())}–${blow.l.act.toFixed(dp())}.`, value: `+${(blow.w.act - blow.l.act).toFixed(dp())}`, rosterId: blow.w.m.roster_id, matchupId: blow.w.m.matchup_id }); }
   const lucky = decided.filter((p) => p.w.act < median).sort((a, b) => a.w.act - b.w.act)[0];
-  if (lucky) { const t = team(lucky.w.m.roster_id); out.push({ key: 'lucky', title: 'Luckiest win', who: t?.people ?? [], text: `Won with ${lucky.w.act.toFixed(0)}, below the ${median.toFixed(0)} median.`, value: lucky.w.act.toFixed(0), rosterId: lucky.w.m.roster_id, matchupId: lucky.w.m.matchup_id }); }
+  if (lucky) { const t = team(lucky.w.m.roster_id); out.push({ key: 'lucky', title: 'Luckiest win', who: t?.people ?? [], text: `Won with ${lucky.w.act.toFixed(dp())}, below the ${median.toFixed(dp())} median.`, value: lucky.w.act.toFixed(dp()), rosterId: lucky.w.m.roster_id, matchupId: lucky.w.m.matchup_id }); }
   const unlucky = decided.filter((p) => p.l.act > median).sort((a, b) => b.l.act - a.l.act)[0];
-  if (unlucky) { const t = team(unlucky.l.m.roster_id); out.push({ key: 'unlucky', title: 'Toughest loss', who: t?.people ?? [], text: `Lost with ${unlucky.l.act.toFixed(0)}, above the ${median.toFixed(0)} median.`, value: unlucky.l.act.toFixed(0), rosterId: unlucky.l.m.roster_id, matchupId: unlucky.l.m.matchup_id }); }
+  if (unlucky) { const t = team(unlucky.l.m.roster_id); out.push({ key: 'unlucky', title: 'Toughest loss', who: t?.people ?? [], text: `Lost with ${unlucky.l.act.toFixed(dp())}, above the ${median.toFixed(dp())} median.`, value: unlucky.l.act.toFixed(dp()), rosterId: unlucky.l.m.roster_id, matchupId: unlucky.l.m.matchup_id }); }
   const top = [...allStarters].sort((a, b) => b.pts - a.pts)[0];
-  if (top) { const t = team(top.r.m.roster_id); out.push({ key: 'top', title: 'Player of the week', who: t?.people ?? [], text: `${nm(top.pid)} put up ${top.pts.toFixed(0)} for ${t?.teamName ?? 'his team'}.`, value: top.pts.toFixed(0), rosterId: top.r.m.roster_id, matchupId: top.r.m.matchup_id }); }
+  if (top) { const t = team(top.r.m.roster_id); out.push({ key: 'top', title: 'Player of the week', who: t?.people ?? [], text: `${nm(top.pid)} put up ${top.pts.toFixed(dp())} for ${t?.teamName ?? 'his team'}.`, value: top.pts.toFixed(dp()), rosterId: top.r.m.roster_id, matchupId: top.r.m.matchup_id }); }
   if (players) {
     const worst = [...rows].sort((a, b) => (b.opt - b.act) - (a.opt - a.act))[0];
     if (worst && worst.opt - worst.act > 0.5) {
       const t = team(worst.m.roster_id);
       const bestBench = [...worst.bench].sort((a, b) => b.pts - a.pts)[0];
-      out.push({ key: 'bench', title: 'Worst sit/start', who: t?.people ?? [], text: `Left ${(worst.opt - worst.act).toFixed(0)} points on the bench${bestBench ? `, led by ${nm(bestBench.pid)} (${bestBench.pts.toFixed(0)})` : ''}.`, value: `−${(worst.opt - worst.act).toFixed(0)}`, rosterId: worst.m.roster_id, matchupId: worst.m.matchup_id });
+      out.push({ key: 'bench', title: 'Worst sit/start', who: t?.people ?? [], text: `Left ${(worst.opt - worst.act).toFixed(dp())} points on the bench${bestBench ? `, led by ${nm(bestBench.pid)} (${bestBench.pts.toFixed(dp())})` : ''}.`, value: `−${(worst.opt - worst.act).toFixed(dp())}`, rosterId: worst.m.roster_id, matchupId: worst.m.matchup_id });
     }
     const perfect = rows.filter((r) => r.opt > 0 && r.opt - r.act < 0.01);
     if (perfect.length) out.push({ key: 'perfect', title: 'Perfect lineup', who: perfect.flatMap((r) => team(r.m.roster_id)?.people ?? []), text: perfect.length === 1 ? 'Started the best possible lineup. Every call was right.' : `${perfect.length} managers started their best possible lineup.`, value: '100%' });
   }
   const benchAll = rows.flatMap((r) => r.bench.map((b) => ({ ...b, r })));
   const bm = [...benchAll].sort((a, b) => b.pts - a.pts)[0];
-  if (bm && bm.pts > 0) { const t = team(bm.r.m.roster_id); out.push({ key: 'benchmvp', title: 'Bench MVP', who: t?.people ?? [], text: `${nm(bm.pid)} scored ${bm.pts.toFixed(0)} on the bench.`, value: bm.pts.toFixed(0), rosterId: bm.r.m.roster_id, matchupId: bm.r.m.matchup_id }); }
+  if (bm && bm.pts > 0) { const t = team(bm.r.m.roster_id); out.push({ key: 'benchmvp', title: 'Bench MVP', who: t?.people ?? [], text: `${nm(bm.pid)} scored ${bm.pts.toFixed(dp())} on the bench.`, value: bm.pts.toFixed(dp()), rosterId: bm.r.m.roster_id, matchupId: bm.r.m.matchup_id }); }
   const skill = allStarters.filter((s) => s.pos.some((p) => ['QB', 'RB', 'WR', 'TE'].includes(p)));
   const dud = [...skill].sort((a, b) => a.pts - b.pts)[0];
-  if (dud) { const t = team(dud.r.m.roster_id); out.push({ key: 'dud', title: 'Biggest dud', who: t?.people ?? [], text: `${nm(dud.pid)} started and scored ${dud.pts.toFixed(0)}.`, value: dud.pts.toFixed(0), rosterId: dud.r.m.roster_id, matchupId: dud.r.m.matchup_id }); }
+  if (dud) { const t = team(dud.r.m.roster_id); out.push({ key: 'dud', title: 'Biggest dud', who: t?.people ?? [], text: `${nm(dud.pid)} started and scored ${dud.pts.toFixed(dp())}.`, value: dud.pts.toFixed(dp()), rosterId: dud.r.m.roster_id, matchupId: dud.r.m.matchup_id }); }
   return out.map((a) => ({ ...a, how: AWARD_HOW[a.key] }));
 }

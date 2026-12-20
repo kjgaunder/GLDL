@@ -13,8 +13,8 @@ const posOf = (players: Record<string, SPlayer> | undefined, id: string) => play
 
 /**
  * Sleeper's `players` list already contains IR and taxi players, so each player is counted once,
- * in exactly one spot (IR wins over taxi if Sleeper ever lists both). D1 position limits include IR;
- * taxi is listed separately because the rulebook doesn't count it.
+ * in exactly one spot (IR wins over taxi if Sleeper ever lists both). Position limits count the active roster only:
+ * IR and taxi slots don't count against them (league ruling, Dec 2026), so they're listed separately.
  */
 export function auditRoster(r: SRoster, players: Record<string, SPlayer> | undefined, name: (id: string) => string = (x) => x): RosterAudit {
   const reserve = new Set(r.reserve ?? []), taxi = new Set(r.taxi ?? []);
@@ -33,8 +33,9 @@ export function auditRoster(r: SRoster, players: Record<string, SPlayer> | undef
   if (reserve.size > D1.ir) issues.push(`${reserve.size} players on IR (D1 allows ${D1.ir}).`);
   for (const id of reserve) { const st = players?.[id]?.injury_status; if (players && (!st || !IR_OK.has(st))) issues.push(`${name(id)} is on IR with ${st ? `a ${st} designation` : 'no injury designation'}, which doesn’t qualify.`); }
   for (const p of ['QB', 'K', 'DEF'] as const) {
-    const counted = pos[p].active + pos[p].ir;
-    if (counted > D1[p]) issues.push(`${counted} ${p === 'DEF' ? 'defenses' : p === 'K' ? 'kickers' : 'QBs'} on the active roster and IR (D1 allows ${D1[p]}${pos[p].taxi ? `; ${pos[p].taxi} more on taxi aren’t counted` : ''}).`);
+    const counted = pos[p].active;
+    const extra = [pos[p].ir ? `${pos[p].ir} on IR` : '', pos[p].taxi ? `${pos[p].taxi} on taxi` : ''].filter(Boolean).join(' and ');
+    if (counted > D1[p]) issues.push(`${counted} ${p === 'DEF' ? 'defenses' : p === 'K' ? 'kickers' : 'QBs'} on the active roster (limit ${D1[p]}${extra ? `; ${extra} not counted` : ''}).`);
   }
   for (const d of duplicates) issues.push(`${name(d)} is listed twice on this roster in Sleeper’s data.`);
   return { rosterId: r.roster_id, active, ir: [...reserve], taxi: [...taxi], pos, issues, duplicates };

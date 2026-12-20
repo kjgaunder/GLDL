@@ -1,3 +1,4 @@
+import { dp , decimalsAlways, setDecimalsAlways } from '../lib/format';
 import { tabFor, type Tab } from './hubs';
 import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
@@ -37,6 +38,7 @@ export function Masthead({ seasonLabel }: { seasonLabel?: string }) {
         </nav>
         <div className="mast-tools">
           <SearchButton />
+          <button className="theme-btn dec-btn" aria-pressed={decimalsAlways()} aria-label={decimalsAlways() ? 'Hide decimals' : 'Show decimals'} title={decimalsAlways() ? 'Showing decimals: tap for whole numbers' : 'Whole numbers: tap to show decimals'} onClick={() => setDecimalsAlways(!decimalsAlways())}>.00</button>
           {seasonLabel && <span className="season-pill" aria-label="Current season">{seasonLabel}</span>}
           <ThemeToggle />
         </div>
@@ -127,7 +129,7 @@ export function MatchRows({ a, b, done, winner, aFrom, bFrom, noScores }: { a: M
     <div className={`mrow ${done && winner === side ? 'win' : ''} ${done && winner && winner !== side && winner !== 'tie' ? 'lose' : ''}`}>
       <span className="seed">{s?.seed ?? ''}</span>
       {s ? <span className="t">{s.teamName}<span className="m"><People ids={s.people} plain /></span></span> : <span className="t tbd">{from ?? 'TBD'}</span>}
-      {noScores ? <span className="sc">{done && winner === side ? '✓' : ''}</span> : <span className="sc">{s && s.points != null ? s.points.toFixed(0) : '—'}</span>}
+      {noScores ? <span className="sc">{done && winner === side ? '✓' : ''}</span> : <span className="sc">{s && s.points != null ? s.points.toFixed(dp()) : '—'}</span>}
     </div>
   );
   return <>{row(a, 'a', aFrom)}{row(b, 'b', bFrom)}</>;
@@ -147,7 +149,7 @@ export function MatchCard({ head, status, a, b, winner, to, mine, foot }: { head
   const [pctA, pctB] = oa.pct != null ? roundedPair(oa.pct) : [null, null];
   const pa = a.points ?? 0, pb = b.points ?? 0;
   // Whole numbers, unless rounding would make two different scores look tied.
-  const dec = pa !== pb && Math.round(pa) === Math.round(pb) ? 2 : 0;
+  const dec = decimalsAlways() || (pa !== pb && Math.round(pa) === Math.round(pb)) ? 2 : 0;
   const col = (s: GSide, o: SideOdds, pct: number | null, other: GSide, side: 'l' | 'r') => {
     const who = ownerLabel(s.people, other.people);
     const leading = status === 'final' ? o.outcome === 'won' : (s.points ?? 0) > (other.points ?? 0);
@@ -157,7 +159,7 @@ export function MatchCard({ head, status, a, b, winner, to, mine, foot }: { head
         <span className="t" title={s.teamName}>{s.teamName}</span>
         <span className="m"><People ids={s.people} plain /></span>
         <span className="pts">{s.points != null ? <Num value={s.points} decimals={dec} /> : '—'}</span>
-        {status !== 'final' && s.proj != null && <span className="proj">proj {s.proj.toFixed(0)}</span>}
+        {status !== 'final' && s.proj != null && <span className="proj">proj {s.proj.toFixed(dp())}</span>}
         <span className="odds">
           {status === 'final' ? <><b>{who}</b> · {o.outcome === 'won' ? 'Won' : o.outcome === 'lost' ? 'Lost' : 'Tied'}</>
             : pct != null ? <><b>{who}</b> · {pct}% chance to win</> : <><b>{who}</b> · Win probability unavailable</>}
@@ -178,7 +180,7 @@ export function MatchCard({ head, status, a, b, winner, to, mine, foot }: { head
           <i style={{ width: `${pctA}%` }} /><i style={{ width: `${pctB}%` }} />
         </div>
       )}
-      {status === 'final' && pa !== pb && <div className="gmargin">Won by {Math.abs(pa - pb).toFixed(0)}</div>}
+      {status === 'final' && pa !== pb && <div className="gmargin">Won by {Math.abs(pa - pb).toFixed(dp())}</div>}
       {foot}
     </>
   );

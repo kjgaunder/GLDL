@@ -517,3 +517,14 @@ describe('rebuilt values helpers', () => {
     expect(weekDay('2024', 1)).toBe('2024-09-10'); // first Thursday Sep 5, 2024 → Tuesday after
   });
 });
+
+describe('position limits ignore IR slots', () => {
+  it('6 QBs with 2 on IR is within the 5-QB limit', () => {
+    const players = Object.fromEntries(['q1', 'q2', 'q3', 'q4', 'q5', 'q6'].map((id) => [id, { player_id: id, position: 'QB', injury_status: 'Out' }])) as never;
+    const a = auditRoster({ roster_id: 1, players: ['q1', 'q2', 'q3', 'q4', 'q5', 'q6'], reserve: ['q5', 'q6'], taxi: [] } as never, players);
+    expect(a.pos.QB.active).toBe(4);
+    expect(a.issues.filter((x) => x.includes('QBs'))).toEqual([]);
+    const b = auditRoster({ roster_id: 1, players: ['q1', 'q2', 'q3', 'q4', 'q5', 'q6'], reserve: [], taxi: [] } as never, players);
+    expect(b.issues.some((x) => x.includes('6 QBs'))).toBe(true);
+  });
+});

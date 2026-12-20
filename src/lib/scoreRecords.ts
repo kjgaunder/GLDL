@@ -1,4 +1,4 @@
-import { margin } from './format';
+import { margin, dp } from './format';
 // Score records computed straight from individual matchups. Margins are compared in whole hundredths
 // (Sleeper scores have two decimals) so rounding can never reorder close games.
 import type { Game, Side } from './model';
@@ -11,7 +11,7 @@ export type Range = 'all' | 'season' | 'regular' | 'playoffs' | 'first7' | 'last
 export interface RangeOpts { range: Range; season?: string; week?: number; from?: number; to?: number; owner?: PersonId | 'all' }
 
 export const cents = (x: number) => Math.round(x * 100);
-export const fromCents = (c: number) => (c / 100).toFixed(0);
+export const fromCents = (c: number) => (c / 100).toFixed(dp());
 
 /** One-week games only (two-week finals are totals, not weekly scores), filtered by range and owner. */
 export function gamesInRange(games: Game[], o: RangeOpts, regularWeeksOf: (season: string) => number): Game[] {
