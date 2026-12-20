@@ -92,3 +92,20 @@ Status: [x] done and verified · [~] partly done (see note) · [ ] not started �
 - [x] Long explanations collapse to one line with an ⓘ button (Fold in components/kit.tsx).
 - [x] Trade breakdown replaces the trade tree page: per side, each item with lineup points for that team (picks through the player drafted), what happened to it, what it was flipped for, and the value still on the roster. The full chain of later trades is one tap away.
 - [x] Values model 2.1: outside superflex dynasty market from RosterAudit.com (free public API, attribution shown wherever values appear; Netlify proxy in public/_redirects, Dynasty Dealer fallback) at 55% of Dynasty and Trade; players with no NFL team keep 15–30%; inactive = 0; healthy players who haven't played this season can't coast on old seasons. K/DEF stay model-only. Trade calculator package math discounts small throw-ins against the best asset in the deal.
+
+## Walkthrough fixes (Dec 20, 2026, morning)
+- [x] Home: news strip back; Around the League highlights expanded (top/low score, blowout, photo finish, upset, top starter, season high, streaks, clutch/heartbreak, toughest schedule) with prev/next; Championship and Toilet Bowl drawn as real brackets (components/BracketTree.tsx), also on the Brackets page.
+- [x] Calendar list: grouped by month, color-coded by type with a legend, date blocks, past events hidden behind a button.
+- [x] Team page: "Compare with another team" side by side. Projected awards on Around the League while the season is on. Intros on Record book and Score records.
+- [x] Values 2.3: market share rises to 70–85% for players with little NFL history (rookies); tiers by league rank with Top Prospect / Prospect; player page shows one Value with This season / Long term meters and a plain sentence, details folded; kickers and defenses: only top 2 K and top 4 DEF keep a small trade value (≤600).
+- [x] Player page: GLDL history plus the pick's own trades before he was drafted.
+- [x] Trade calculator: any teams, 3+ team deals (?teams=&m=asset~to), per-asset destination, nets per team, roster-impact table for every team.
+- [x] Free agents: one search row, filters folded. Keepers: tracker only (no submitting), likely keepers by long-term value.
+- [x] Every plain results table sorts by tapping a header (lib/autoSort.ts); DataTables already did.
+- [x] History: trophy room on top as cards; former managers (Josh) hidden in Most titles behind a button. Draft awards never go to K/DEF.
+- [x] Draft center: lottery table leads with the pick's owner now; projected order names every pick (lottery slots by most entries) until results are exact; new Picks owned table.
+- [x] The 2022 Sleeper "draft" is the startup roster load: treated as part of the import, so it no longer shows as a draft anywhere.
+- [x] Team comparison finished: stats side by side, weekly scores chart, rosters by position with values, picks owned, both season reports.
+- [x] 2026 supplemental draft (Feb 20, 2026, Colin / Curtis & Josiah / Creighton): commissioner moves in that window are labeled "Supplemental draft (held in person)", listed on Draft classes in Sleeper entry order, and never counted as manager moves.
+- [x] Projected awards: projected finish for MVP (points per rostered week over the full season) and team totals at current pace while games remain.
+- [x] Calendar month view redone (color chips by type, legend, Today button, tap a day for details). Player value meters are now ten colored squares with the number beside them.
