@@ -3,8 +3,9 @@
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import { isFixtureMode } from './fixtures';
 
-const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const key = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? import.meta.env.VITE_SUPABASE_ANON_KEY) as string | undefined; // publishable key (sb_publishable_…) or a legacy anon key
+const clean = (v: unknown) => (typeof v === 'string' ? v.trim().replace(/^['"]|['"]$/g, '').replace(/\/+$/, '') || undefined : undefined); // tolerate stray spaces, quotes or a trailing slash pasted into Netlify
+const url = clean(import.meta.env.VITE_SUPABASE_URL);
+const key = clean(import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY) ?? clean(import.meta.env.VITE_SUPABASE_ANON_KEY); // publishable key (sb_publishable_…) or a legacy anon key
 export const sb: SupabaseClient | null = url && key && !isFixtureMode() ? createClient(url, key, { auth: { persistSession: true, detectSessionInUrl: true } }) : null;
 export const backendReady = !!sb;
 export type { Session };

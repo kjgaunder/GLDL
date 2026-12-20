@@ -6,6 +6,7 @@ import { useAsync } from '../lib/hooks';
 import { useLeague } from '../lib/context';
 import { fmtDate, fmtTime } from '../lib/time';
 import { realError } from '../components/ui';
+import { PEOPLE } from '../data/league';
 
 export function useUpcomingSeason() {
   const { current } = useLeague();
@@ -82,6 +83,8 @@ function SignInForm({ onJoin }: { onJoin: () => void }) {
 function JoinForm({ signedIn }: { signedIn?: boolean }) {
   const { reload, signOut, session } = useAuth();
   const spots = useAsync(() => api.openSpots(), []);
+  // If the list can't load, still offer every owner; the server checks the name when joining.
+  const names = spots.data ?? PEOPLE.filter((p) => !p.former).map((p) => ({ person_id: p.id, display_name: p.name, team_id: '' })).sort((a, b) => a.display_name.localeCompare(b.display_name));
   const [email, setEmail] = useState(''), [pw, setPw] = useState(''), [pw2, setPw2] = useState('');
   const [code, setCode] = useState(''), [person, setPerson] = useState('');
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
@@ -112,8 +115,9 @@ function JoinForm({ signedIn }: { signedIn?: boolean }) {
       <label className="fld">Who are you?
         <select value={person} onChange={(e) => setPerson(e.target.value)} required>
           <option value="">Pick your name…</option>
-          {(spots.data ?? []).map((p) => <option key={p.person_id} value={p.person_id}>{p.display_name}</option>)}
+          {names.map((p) => <option key={p.person_id} value={p.person_id}>{p.display_name}</option>)}
         </select>
+        {spots.error && <span className="muted" style={{ fontSize: 12 }}>Couldn’t check which names are taken ({spots.error.message}). Pick yours anyway.</span>}
         {spots.data && !spots.data.length && <span className="muted" style={{ fontSize: 12 }}>Every owner already has an account. Ask a League Official if yours was claimed by mistake.</span>}
       </label>
       <div className="chips" style={{ marginTop: 10 }}><button className="chip on" type="submit" disabled={busy || !ok}>{busy ? 'Joining…' : signedIn ? 'Finish joining' : 'Create account'}</button>{signedIn && <button type="button" className="chip" onClick={signOut}>Use a different account</button>}</div>

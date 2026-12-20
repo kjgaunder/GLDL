@@ -38,18 +38,30 @@ function ScrollTop() {
 }
 
 /** Whole site is owners-only once the backend is configured. */
+const GUEST = 'gldl.guest';
+const OWNER_ONLY = ['/proposals', '/vote', '/meeting', '/official'];
 function Gate({ children }: { children: React.ReactNode }) {
   const { session, member, ready } = useAuth();
   const { pathname } = useLocation();
+  const [guest, setGuest] = useState(() => { try { return localStorage.getItem(GUEST) === '1'; } catch { return false; } });
+  const enterGuest = () => { try { localStorage.setItem(GUEST, '1'); } catch { /* storage blocked: guest for this visit */ } setGuest(true); };
   if (!backendReady || pathname === '/signin') return <>{children}</>;
   if (!ready) return <div style={{ paddingTop: 20 }}><Skeleton rows={4} /></div>;
   if (session && member) return <>{children}</>;
+  if (guest && !OWNER_ONLY.some((p) => pathname.startsWith(p))) return (
+    <>
+      <div className="notice info guestbar">Guest mode: you can look around everything. Voting, proposals and meeting tools are for owners. <Link to="/signin">Sign in or join</Link> · <button className="linkbtn" onClick={() => { try { localStorage.removeItem(GUEST); } catch { /* ignore */ } setGuest(false); }}>Leave guest mode</button></div>
+      {children}
+    </>
+  );
   return (
     <div className="gate rise">
       <img src={`${import.meta.env.BASE_URL}shield.svg`} alt="" width={84} height={84} />
       <h1>Owners only</h1>
       <p className="muted">The GLDL site is for the league’s ten teams. Sign in, or create your account with the league code from the Commissioner.</p>
       <SignIn />
+      <div style={{ marginTop: 14 }}><button className="chip" onClick={enterGuest}>Just looking? Continue as a guest</button></div>
+      {guest && <p className="muted" style={{ fontSize: 13 }}>That page is for league owners. Sign in above, or <Link to="/">go back home</Link>.</p>}
     </div>
   );
 }
