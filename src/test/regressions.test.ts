@@ -301,7 +301,7 @@ describe('weekly recap', () => {
   const r = buildRecap({ season: '2026', week: 5, games, raw, prior: {}, slots: ['QB', 'BN'], players, teams: [], rank: () => null, record: () => '1–0', label: (rid) => `Team ${rid}`, allTimeHigh: 200 })!;
   it('leads with the decimal finish and flags the bench decision that cost a win', () => {
     expect(r.headline).toMatch(/Team 1/);
-    expect(r.dek).toBe('150.40–150.10.');
+    expect(r.dek).toBe('150.4–150.1.'); // just enough decimals to separate the scores
     expect(r.costly).toHaveLength(1);
     expect(r.costly[0]).toMatchObject({ rid: 2 });
     expect(r.stories.find((s) => s.game.id === '2026-1')!.tags).toContain('Costly bench');
@@ -526,5 +526,16 @@ describe('position limits ignore IR slots', () => {
     expect(a.issues.filter((x) => x.includes('QBs'))).toEqual([]);
     const b = auditRoster({ roster_id: 1, players: ['q1', 'q2', 'q3', 'q4', 'q5', 'q6'], reserve: [], taxi: [] } as never, players);
     expect(b.issues.some((x) => x.includes('6 QBs'))).toBe(true);
+  });
+});
+
+import { vsScore, margin } from '../lib/format';
+describe('number display (whole-number default)', () => {
+  it('adds only the decimals needed to separate scores', () => {
+    expect(vsScore(121.3, 98.7)).toBe('121');
+    expect(vsScore(150.4, 150.1)).toBe('150.4');
+    expect(vsScore(150.44, 150.41)).toBe('150.44');
+    expect(margin(0.45)).toBe('0.45');
+    expect(margin(12.6)).toBe('13');
   });
 });

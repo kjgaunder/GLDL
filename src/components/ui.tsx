@@ -1,4 +1,4 @@
-import { dp , decimalsAlways, setDecimalsAlways } from '../lib/format';
+import { dp, decMode, setDecMode, pairDecimals, DEC_LABELS, DEC_SHORT } from '../lib/format';
 import { tabFor, type Tab } from './hubs';
 import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
@@ -38,7 +38,7 @@ export function Masthead({ seasonLabel }: { seasonLabel?: string }) {
         </nav>
         <div className="mast-tools">
           <SearchButton />
-          <button className="theme-btn dec-btn" aria-pressed={decimalsAlways()} aria-label={decimalsAlways() ? 'Hide decimals' : 'Show decimals'} title={decimalsAlways() ? 'Showing decimals: tap for whole numbers' : 'Whole numbers: tap to show decimals'} onClick={() => setDecimalsAlways(!decimalsAlways())}>.00</button>
+          <button className="theme-btn dec-btn" aria-pressed={decMode() > 0} aria-label={`Numbers: ${DEC_LABELS[decMode()]}. Tap to change.`} title={`${DEC_LABELS[decMode()]}: tap to change`} onClick={() => setDecMode(((decMode() + 1) % 3) as 0 | 1 | 2)}>{DEC_SHORT[decMode()]}</button>
           {seasonLabel && <span className="season-pill" aria-label="Current season">{seasonLabel}</span>}
           <ThemeToggle />
         </div>
@@ -149,7 +149,7 @@ export function MatchCard({ head, status, a, b, winner, to, mine, foot }: { head
   const [pctA, pctB] = oa.pct != null ? roundedPair(oa.pct) : [null, null];
   const pa = a.points ?? 0, pb = b.points ?? 0;
   // Whole numbers, unless rounding would make two different scores look tied.
-  const dec = decimalsAlways() || (pa !== pb && Math.round(pa) === Math.round(pb)) ? 2 : 0;
+  const dec = pairDecimals(pa, pb);
   const col = (s: GSide, o: SideOdds, pct: number | null, other: GSide, side: 'l' | 'r') => {
     const who = ownerLabel(s.people, other.people);
     const leading = status === 'final' ? o.outcome === 'won' : (s.points ?? 0) > (other.points ?? 0);
