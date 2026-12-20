@@ -155,6 +155,20 @@ function JoinForm({ signedIn }: { signedIn?: boolean }) {
 }
 
 // ---------- proposals ----------
+/** The rule-change process (A4) in five steps, with the current one highlighted. */
+export function ProcessStrip({ step }: { step: number }) {
+  const steps: [string, string, string?][] = [['Suggest', 'Managers send proposals by Aug 1', '/proposals'], ['Posted', 'Rule proposals go to the group chat Aug 4', '/proposals'], ['Presented', 'Each one is discussed at the meeting', '/meeting'], ['Vote', 'One vote per team; 6 of 10 passes', '/vote'], ['Result', 'Passed rules apply next season', '/vote']];
+  return (
+    <ol className="proc" aria-label="How a rule change works">
+      {steps.map(([t, d, to], i) => (
+        <li key={t} className={i + 1 < step ? 'done' : i + 1 === step ? 'now' : ''}>
+          <Link to={to ?? '#'}><b>{i + 1 < step ? '✓' : i + 1}</b><span><strong>{t}</strong><em>{d}</em></span></Link>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export function Proposals() {
   const season = useUpcomingSeason();
   const { member } = useAuth();
@@ -168,6 +182,8 @@ export function Proposals() {
   return (
     <>
       <div className="pagehead"><div><div className="eyebrow">A4 · {season} meeting</div><h1>Proposals</h1></div></div>
+      <ProcessStrip step={closed ? 2 : 1} />
+      <p className="small" style={{ marginTop: 0 }}><b>What you can do here:</b> managers send official rule proposals (any number) and one punishment idea. Anyone can also send an unofficial suggestion. Voting happens on the <Link to="/vote">Votes</Link> page.</p>
       {!backendReady && <NotConnected what="Proposals" />}
       {w && <div className="status" style={{ marginBottom: 10 }}>Deadline {fmtDate(new Date(w.deadline), { weekday: 'short', month: 'short', day: 'numeric' })} at {fmtTime(new Date(w.deadline))} ET{w.tentative ? ' (tentative)' : ''} · posted {fmtDate(new Date(w.posted_at), { month: 'short', day: 'numeric' })} · {closed ? 'closed' : 'open'}</div>}
       <div className="grid g2">
@@ -263,6 +279,8 @@ export function Vote() {
   return (
     <>
       <div className="pagehead"><div><div className="eyebrow">A4 · one vote per team</div><h1>Rule votes</h1></div></div>
+      <ProcessStrip step={open.length ? 4 : closed.length ? 5 : 3} />
+      <p className="small" style={{ marginTop: 0 }}><b>What you can do here:</b> vote on open ballots (one per team, totals hidden until it closes) and see every result. Want to suggest a change? Use <Link to="/proposals">Proposals</Link>.</p>
       {!backendReady ? <NotConnected what="Voting" /> : !member && <div className="notice info">Voting needs an owner sign-in. <Link to="/signin">Sign in</Link>. Results below are public once a vote closes.</div>}
       <Err e={err} />
       {member && (

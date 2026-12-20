@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { PREFACE, rulebookByVersion, type Block, type Rule } from '../data/rulebook';
 import { asset } from '../components/ui';
 import { RuleVisual } from './RuleVisuals';
+import { KEYWORDS, PLAIN, QUICK } from '../data/ruleGuide';
 
 function hl(text: string, q: string): ReactNode {
   if (!q) return text;
@@ -32,6 +33,7 @@ export function BlockView({ b, q = '', v = '' }: { b: Block; q?: string; v?: str
 export default function Rules() {
   const { id } = useParams();
   const [q, setQ] = useState('');
+  const [allQ, setAllQ] = useState(false);
   const [sp, setSp] = useSearchParams();
   const ver = sp.get('v') === '2026' ? '2026' : sp.get('v') === '2024' ? '2024' : '2027';
   const rb = rulebookByVersion(ver);
@@ -47,8 +49,8 @@ export default function Rules() {
   const matches = useMemo(() => {
     if (q.trim().length < 2) return null;
     const ql = q.trim().toLowerCase();
-    return new Set(rb.sections.flatMap((s) => s.rules).filter((r) => ruleText(r).toLowerCase().includes(ql)).map((r) => r.id));
-  }, [q, rb]);
+    return new Set(rb.sections.flatMap((s) => s.rules).filter((r) => (ruleText(r) + ' ' + (ver === '2027' ? `${KEYWORDS[r.id] ?? ''} ${PLAIN[r.id] ?? ''}` : '')).toLowerCase().includes(ql)).map((r) => r.id));
+  }, [q, rb, ver]);
   const qq = q.trim().length >= 2 ? q.trim() : '';
 
   return (
@@ -74,6 +76,16 @@ export default function Rules() {
         <div>
           <label className="sr-only" htmlFor="rq">Search the rulebook</label>
           <input id="rq" className="rulesearch" type="search" placeholder="Search rules: trade deadline, IR, tiebreaker, C4…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <div className="sec-jump" aria-label="Jump to a section">{rb.sections.map((s) => <a key={s.letter} href={`#sec-${s.letter}`} onClick={(e) => { e.preventDefault(); document.getElementById(`sec-${s.letter}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} title={s.title}><b>{s.letter}</b><span>{s.title.split(/[,&]/)[0].trim()}</span></a>)}</div>
+          {ver === '2027' && !matches && !target && (
+            <section>
+              <div className="sechead"><h2>Quick answers</h2><span className="eyebrow">Tap for the full rule</span></div>
+              <div className={`qa-grid ${allQ ? '' : 'collapsed'}`}>{QUICK.map((x) => (
+                <Link key={x.q} to={`/rules/${x.rule}`} className="card qa-card"><span className="qa-ic" aria-hidden="true">{x.icon}</span><b>{x.q}</b><span className="small">{x.a}</span><span className="mono small qa-id">{x.rule} ›</span></Link>
+              ))}</div>
+              {!allQ && <button className="chip qa-more" onClick={() => setAllQ(true)}>Show all {QUICK.length} quick answers</button>}
+            </section>
+          )}
           {matches && <div className="status" style={{ marginTop: 6 }} aria-live="polite">{matches.size} rule{matches.size === 1 ? '' : 's'} match “{q.trim()}”</div>}
           {rb.sections.map((s) => {
             const rules = s.rules.filter((r) => !matches || matches.has(r.id));
@@ -86,6 +98,7 @@ export default function Rules() {
                     onToggle={(e) => { const o = (e.target as HTMLDetailsElement).open; setOpen((st) => { const n = new Set(st); if (o) n.add(r.id); else n.delete(r.id); return n; }); }}>
                     <summary><span className="id">{r.id}</span><span className="ti">{hl(r.title, qq)}</span></summary>
                     <div className="body">
+                      {ver === '2027' && PLAIN[r.id] && <div className="plain"><span className="eyebrow">In plain words</span><p>{hl(PLAIN[r.id], qq)}</p></div>}
                       {r.blocks.map((b, i) => <BlockView key={i} b={b} q={qq} v={vq} />)}
                       {ver === '2027' && <RuleVisual id={r.id} />}
                       <div className="mono muted" style={{ fontSize: 11 }}>Link: <Link to={`/rules/${r.id}${vq}`}>#/rules/{r.id}{vq}</Link> · {ver === '2027' ? `PDF p.${String(s.page).padStart(2, '0')}` : `section ${s.letter}, pg. ${s.page}`}</div>

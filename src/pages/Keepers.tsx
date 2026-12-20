@@ -1,5 +1,7 @@
-import { PLink } from '../components/nav';
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { PlayerRow, usePageTab } from '../components/nav';
+import { useMyPerson } from '../lib/gameday';
+import { whole } from '../lib/format';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, backendReady, teamIdFor, type KeeperRow } from '../lib/backend';
 import { useAsync } from '../lib/hooks';
@@ -46,48 +48,146 @@ function useKeeperData() {
   return { cur: current.data, season, players, deadline, rows, states: [current, players, rows] };
 }
 
+/** Suggested keepers for one roster: the best MAX_KEEPERS by long-term value within the QB limit. Kickers and
+ *  defenses are rated on their own scale, so they are never auto-kept; teams re-add them in the draft or free agency. */
+export function suggestKeepers(ids: string[], dyn: (id: string) => number, pos: (id: string) => string, keepSpecialists = false) {
+  const ranked = [...ids].sort((a, b) => dyn(b) - dyn(a));
+  const keep: string[] = []; const n: Record<string, number> = {};
+  for (const id of ranked) {
+    const p = pos(id);
+    if (!keepSpecialists && (p === 'K' || p === 'DEF')) continue;
+    if (keep.length >= MAX_KEEPERS) break;
+    if (POS_LIMIT[p] && (n[p] ?? 0) >= POS_LIMIT[p]) continue;
+    keep.push(id); n[p] = (n[p] ?? 0) + 1;
+  }
+  return { ranked, keep, cut: ranked.filter((id) => !keep.includes(id)) };
+}
+
 /** Keeper tracker. Cuts happen in Sleeper (D2), so nothing is submitted here: the page shows where every roster stands
- *  against the 20-player limit, who looks like a keeper by long-term value, and who is on the bubble. */
+ *  against the 20-player limit, suggested keepers by long-term value, and who is likely to be cut league-wide. */
 export default function Keepers() {
   const { current } = useLeague();
   const players = usePlayers();
   const V = useValues();
   const season = useUpcomingSeason();
   const cur = current.data;
-  const [open, setOpen] = useState<number | null>(null);
+  const [tab, bar] = usePageTab([{ key: 'plan', label: 'Plan my keepers' }, { key: 'teams', label: 'Every team' }, { key: 'pool', label: 'Likely cuts' }]);
   const dl = new Date(`${season}-06-30T23:59:00-04:00`);
+  const pos = (id: string) => V.vals?.get(id)?.pos ?? playerPositions(players.data, id)[0] ?? (/^[A-Z]{2,3}$/.test(id) ? 'DEF' : '?');
+  const dyn = (id: string) => V.vals?.get(id)?.dyn ?? 0;
+  const plans = useMemo(() => (cur ? cur.teams.map((t) => { const ids = rosterOf(cur, t); return { t, ids, ...suggestKeepers(ids, dyn, pos) }; }) : []), [cur, V.vals, players.data]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow">{season} keepers · <RuleLinks text="D2" /></div><h1>Keeper tracker</h1></div><DataStatus states={[current, players]} /></div>
+      <div className="pagehead"><div><div className="eyebrow">{season} keepers · <RuleLinks text="D2" /></div><h1>Keepers</h1></div><DataStatus states={[current, players]} /></div>
       <section className="hero rise">
         <div className="eyebrow">Cut-down deadline</div>
         <div style={{ fontFamily: 'var(--head)', fontStyle: 'italic', fontWeight: 700, fontSize: 24 }}>{fmtDate(dl)} at 11:59 PM ET</div>
         {Date.now() < dl.getTime() && <Countdown to={dl} />}
-        <p style={{ margin: '8px 0 0', opacity: .85, fontSize: 14 }}>Cut down to {MAX_KEEPERS} in Sleeper (at most 5 QBs, 3 kickers, 3 defenses). This page just tracks it.</p>
+        <p style={{ margin: '8px 0 0', opacity: .85, fontSize: 14 }}>Bring IR players back, then cut down to {MAX_KEEPERS} in Sleeper (at most 5 QBs, 3 kickers, 3 defenses). This page helps you plan; it doesn't change Sleeper.</p>
       </section>
-      {!cur || !players.data ? <Skeleton rows={8} /> : (
-        <div className="tbl-wrap card"><table className="tbl">
-          <thead><tr><th>Team</th><th className="num">On roster</th><th className="num">To cut</th><th>Bubble (likely 18–22 by long-term value)</th><th /></tr></thead>
-          <tbody>{cur.teams.map((t) => {
-            const ids = rosterOf(cur, t);
-            const ranked = [...ids].sort((a, b) => (V.vals?.get(b)?.dyn ?? 0) - (V.vals?.get(a)?.dyn ?? 0));
-            const w = keeperWarnings(ids.length > MAX_KEEPERS ? ranked.slice(0, MAX_KEEPERS) : ids, ids, players.data, (id) => playerName(players.data, id)).filter((x) => !x.startsWith('No longer'));
-            const cut = Math.max(0, ids.length - MAX_KEEPERS);
-            return (<Fragment key={t.rosterId}>
-              <tr>
-                <td className="mgr"><span className="who"><TeamBadge people={t.people} size="sm" />{teamPeopleLabel(t.people)}</span></td>
-                <td className="num">{ids.length}</td>
-                <td className="num">{cut ? <b className="down">{cut}</b> : <span className="up">✓</span>}</td>
-                <td className="small">{V.vals ? ranked.slice(17, 22).map((id) => playerName(players.data, id)).join(', ') : <span className="muted">needs player values</span>}{w.length > 0 && <div className="down">{w.join(' ')}</div>}</td>
-                <td><button className="chip" onClick={() => setOpen(open === t.rosterId ? null : t.rosterId)}>{open === t.rosterId ? 'Hide' : 'Roster'}</button></td>
-              </tr>
-              {open === t.rosterId && <tr><td colSpan={5}><ol className="small keep-list">{ranked.map((id, k) => <li key={id} className={k >= MAX_KEEPERS ? 'muted' : ''}><PLink pid={id} players={players.data} /> <span className="muted">{playerPositions(players.data, id)[0]}{V.vals?.get(id) ? ` · ${Math.round(V.vals.get(id)!.dyn).toLocaleString()}` : ''}</span>{k === MAX_KEEPERS - 1 && <hr />}</li>)}</ol></td></tr>}
-            </Fragment>);
-          })}</tbody>
-        </table></div>
-      )}
-      <p className="muted small">Order is by long-term value, so it’s a guess at who each team keeps, not their real choice. Rosters update from Sleeper.</p>
+      {bar}
+      {!cur || !players.data ? <Skeleton rows={8} /> : !V.vals ? <div className="card empty">{V.loading ? 'Player values are loading…' : 'Player values are not available right now.'}</div> : <>
+        {tab === 'plan' && <KeeperPlanner cur={cur} plans={plans} players={players.data} pos={pos} dyn={dyn} />}
+        {tab === 'teams' && <KeeperTeams plans={plans} players={players.data} dyn={dyn} pos={pos} />}
+        {tab === 'pool' && <CutPool plans={plans} players={players.data} dyn={dyn} pos={pos} />}
+      </>}
+      <p className="muted small">Suggestions rank players by long-term value (the site's estimate), so they're a guess at what each team keeps, not their real choice. Kickers and defenses aren't auto-kept because they're rated on their own scale and easy to re-add.</p>
     </>
+  );
+}
+
+type Plan = { t: Team; ids: string[]; ranked: string[]; keep: string[]; cut: string[] };
+type Fns = { players: Record<string, SPlayer>; pos: (id: string) => string; dyn: (id: string) => number };
+
+function KeeperPlanner({ cur, plans, players, pos, dyn }: { cur: SeasonData; plans: Plan[] } & Fns) {
+  const [me, setMe] = useMyPerson();
+  const [pick, setPick] = useState<number | null>(null);
+  const mine = cur.teams.find((t) => me && t.people.includes(me as never));
+  const rid = pick ?? mine?.rosterId ?? cur.teams[0].rosterId;
+  const plan = plans.find((p) => p.t.rosterId === rid)!;
+  const key = `gldl.keepplan.${rid}`;
+  const [over, setOver] = useState<Record<string, boolean>>({});
+  useEffect(() => { try { setOver(JSON.parse(localStorage.getItem(key) ?? '{}')); } catch { setOver({}); } }, [key]);
+  const save = (o: Record<string, boolean>) => { setOver(o); try { localStorage.setItem(key, JSON.stringify(o)); } catch { /* blocked */ } };
+  const kept = plan.ranked.filter((id) => over[id] ?? plan.keep.includes(id));
+  const warn = keeperWarnings(kept, plan.ids, players, (id) => playerName(players, id));
+  const tot = kept.reduce((s, id) => s + dyn(id), 0);
+  const sugTot = plan.keep.reduce((s, id) => s + dyn(id), 0);
+  const order = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'];
+  const mix = order.map((p) => [p, kept.filter((id) => pos(id) === p).length] as const).filter(([, n]) => n);
+  const lastKeep = plan.keep[plan.keep.length - 1], firstCut = plan.cut.find((id) => !['K', 'DEF'].includes(pos(id)));
+  return (
+    <section>
+      <div className="chips" style={{ alignItems: 'center', marginBottom: 8 }}>
+        <select aria-label="Team" value={rid} onChange={(e) => { const r = Number(e.target.value); setPick(r); const t = cur.teams.find((x) => x.rosterId === r); if (!me && t) setMe(t.people[0]); }}>{cur.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>
+        {Object.keys(over).length > 0 && <button className="chip" onClick={() => save({})}>Reset to suggestion</button>}
+      </div>
+      <div className="stat">
+        <div><b>{plan.ids.length}</b><span>On roster now</span></div>
+        <div><b className={kept.length > MAX_KEEPERS ? 'down' : ''}>{kept.length}/{MAX_KEEPERS}</b><span>Keeping</span></div>
+        <div><b>{Math.max(0, plan.ids.length - kept.length)}</b><span>To cut</span></div>
+        <div><b>{whole(tot)}</b><span>{Object.keys(over).length ? `Kept value (suggested ${whole(sugTot)})` : 'Kept value'}</span></div>
+      </div>
+      {mix.length > 0 && <div className="kp-mix">{mix.map(([p, n]) => <span key={p} className={`pos ${p}`} style={{ flex: n }}>{p} {n}</span>)}</div>}
+      {warn.length > 0 && <div className="notice" style={{ marginTop: 6 }}>{warn.join(' ')}</div>}
+      {lastKeep && firstCut && <p className="small">Toughest call: <b>{playerName(players, lastKeep)}</b> ({whole(dyn(lastKeep))}) is the last one kept and <b>{playerName(players, firstCut)}</b> ({whole(dyn(firstCut))}) the first one out.</p>}
+      <div className="kp-list card">
+        {plan.ranked.map((id, i) => {
+          const on = over[id] ?? plan.keep.includes(id); const p = pos(id);
+          return (
+            <label key={id} className={`kp-row ${on ? 'on' : ''}`}>
+              <input type="checkbox" checked={on} onChange={() => save({ ...over, [id]: !on })} />
+              <span className="mono small muted">{i + 1}</span>
+              <span className={`pos ${p}`}>{p}</span>
+              <span className="kp-name"><Link to={`/explore/player/${id}`} onClick={(e) => e.stopPropagation()}>{playerName(players, id)}</Link><span className="muted small">{players[id]?.team ?? 'FA'}{players[id]?.age ? ` · ${players[id].age}` : ''}{over[id] != null ? ' · your change' : ''}</span></span>
+              <span className="mono small">{p === 'K' || p === 'DEF' ? 'own scale' : whole(dyn(id))}</span>
+            </label>
+          );
+        })}
+      </div>
+      <p className="muted small">Tick or untick to plan your own list. Changes stay on this device only.</p>
+    </section>
+  );
+}
+
+function KeeperTeams({ plans, players, dyn, pos }: { plans: Plan[] } & Fns) {
+  const [open, setOpen] = useState<number | null>(null);
+  const rows = plans.map((p) => ({ ...p, kv: p.keep.reduce((s, id) => s + dyn(id), 0), cv: p.cut.filter((id) => !['K', 'DEF'].includes(pos(id))).reduce((s, id) => s + dyn(id), 0) })).sort((a, b) => b.kv - a.kv);
+  const max = Math.max(1, ...rows.map((r) => r.kv + r.cv));
+  return (
+    <section>
+      <div className="lo-legend"><span><i style={{ background: 'var(--blue-2)' }} />Value kept (best 20)</span><span><i style={{ background: 'var(--red)' }} />Value cut</span></div>
+      <div className="card pad">
+        {rows.map((r, i) => (
+          <div key={r.t.rosterId}>
+            <button className="cap-row" onClick={() => setOpen(open === r.t.rosterId ? null : r.t.rosterId)} aria-expanded={open === r.t.rosterId}>
+              <span className="rk mono">{i + 1}</span>
+              <span className="cap-name"><b>{teamPeopleLabel(r.t.people)}</b><span className="muted small">{r.ids.length} on roster · {Math.max(0, r.ids.length - MAX_KEEPERS)} must go</span></span>
+              <span className="cap-bar"><i style={{ width: `${(r.kv / max) * 100}%`, background: 'var(--blue-2)' }} /><i style={{ width: `${(r.cv / max) * 100}%`, background: 'var(--red)' }} /></span>
+              <b className="mono">{whole(r.kv)}</b>
+            </button>
+            {open === r.t.rosterId && (
+              <div className="cap-list small">
+                <div><b>Likely cuts:</b> {r.cut.length ? r.cut.map((id, k) => <span key={id}>{k > 0 && ', '}<Link to={`/explore/player/${id}`}>{playerName(players, id)}</Link> <span className="muted">({pos(id)})</span></span>) : 'none'}</div>
+                <div style={{ marginTop: 4 }}><b>Bubble:</b> {r.keep.slice(-3).map((id) => playerName(players, id)).join(', ')}</div>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function CutPool({ plans, players, dyn, pos }: { plans: Plan[] } & Fns) {
+  const [f, setF] = useState('ALL');
+  const pool = plans.flatMap((p) => p.cut.map((id) => ({ id, t: p.t }))).filter((x) => !['K', 'DEF'].includes(pos(x.id)) && (f === 'ALL' || pos(x.id) === f)).sort((a, b) => dyn(b.id) - dyn(a.id)).slice(0, 25);
+  return (
+    <section>
+      <p className="small" style={{ marginTop: 0 }}>Players each team would likely cut if they keep their best 20. Released players join the draft pool (G3), so this is an early look at who could be available.</p>
+      <div className="chips" style={{ marginBottom: 6 }}>{['ALL', 'QB', 'RB', 'WR', 'TE'].map((p) => <button key={p} className={`chip ${f === p ? 'on' : ''}`} onClick={() => setF(p)}>{p === 'ALL' ? 'All' : p}</button>)}</div>
+      <div className="card">{pool.length ? pool.map((x, i) => <PlayerRow key={x.id} pid={x.id} name={playerName(players, x.id)} pos={pos(x.id)} sub={<>{i + 1}. {players[x.id]?.team ?? 'FA'} · likely cut by {teamPeopleLabel(x.t.people)}</>} value={whole(dyn(x.id))} valueLabel="long term" />) : <div className="empty">No likely cuts at this position.</div>}</div>
+    </section>
   );
 }
 

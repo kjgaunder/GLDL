@@ -1,3 +1,4 @@
+import { TeamOutlook } from '../components/TeamOutlook';
 import { dp } from '../lib/format';
 import { Suspense, lazy, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
@@ -46,7 +47,7 @@ export default function TeamPage() {
   const sd = isCur ? current.data : all.data?.seasons.find((s) => s.season === season);
   const seasonGames: Game[] | undefined = isCur ? games.data?.games : all.data?.games.filter((g) => g.season === season);
   const t = sd?.teams.find((x) => String(x.rosterId) === rid);
-  const [tab, tabBar] = usePageTab([{ key: 'overview', label: 'Overview' }, { key: 'roster', label: 'Roster' }, { key: 'schedule', label: 'Schedule' }, { key: 'compare', label: 'Compare' }]);
+  const [tab, tabBar] = usePageTab([{ key: 'overview', label: 'Overview' }, ...(isCur ? [{ key: 'outlook', label: 'Outlook & trades' }] : []), { key: 'roster', label: 'Roster' }, { key: 'schedule', label: 'Schedule' }, { key: 'compare', label: 'Compare' }]);
   if (!sd || !t) return <><div className="pagehead"><h1>Team</h1></div><DataStatus states={[current, all]} />{(current.loading || all.loading) ? <Skeleton rows={6} /> : <div className="card empty">That team isn’t in this season.</div>}</>;
   const roster = sd.rosters.find((r) => r.roster_id === t.rosterId);
   const reg = seasonGames?.filter((g) => g.type === 'regular') ?? [];
@@ -76,6 +77,7 @@ export default function TeamPage() {
         <WeeklyTrend t={t} games={reg} />
         <section id="season-report"><Suspense fallback={<Skeleton rows={3} />}><TeamSeasonReport season={season} rid={t.rosterId} /></Suspense></section>
       </>}
+      {tab === 'outlook' && isCur && <TeamOutlook t={t} />}
       {tab === 'roster' && <>
         <RosterRows t={t} sd={sd} players={players.data} wr={moves.data?.wr} />
         <RosterTable t={t} sd={sd} players={players.data} events={moves.data?.events} wr={moves.data?.wr} seasons={all.data?.seasons ?? [sd]} ir={roster?.reserve ?? []} taxi={roster?.taxi ?? []} />
@@ -112,7 +114,7 @@ export default function TeamPage() {
         { to: `/explore/season/${season}`, title: `${season} season`, sub: 'Standings, playoffs and awards' },
         { to: `/explore/h2h?a=${t.people[0]}`, title: 'Head-to-head', sub: 'Record against every other manager' },
         { to: `/explore/trades?owner=${t.people[0]}`, title: 'Their trades', sub: 'Every trade and what each side got' },
-        { to: `/draft?tab=picks`, title: 'Draft picks owned', sub: 'Who holds which picks' },
+        { to: `/draft?tab=order`, title: 'Draft picks owned', sub: 'Who holds which picks' },
         { to: `/wrapped/${season}/${t.rosterId}`, title: `${season} Wrapped`, sub: 'Their season in cards' },
       ]} />
     </>

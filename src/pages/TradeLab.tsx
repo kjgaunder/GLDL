@@ -135,6 +135,11 @@ function Builder({ A, sp, set }: { A: LabData; sp: URLSearchParams; set: (k: str
         <div className="tm-verdict">{!moved.length ? 'Tap players or picks on any team to move them.' : fair ? 'Every team is within 10%: even by the model.' : <><b>{teamPeopleLabel(winner.t.people)}</b> comes out ahead{two ? '' : `; ${teamPeopleLabel(loser.t.people)} gives up the most`}.</>}</div>
         {balancers.length > 0 && <div className="muted" style={{ fontSize: 13 }}>To even it, {name(winner.r)} could add: {balancers.map((x, i) => <span key={x.id}>{i > 0 && ', '}<button className="linkbtn" onClick={() => toggle(x.id)}>{x.label} ({Math.round(lv(x))})</button></span>)}</div>}
       </div>
+      <QuickAdd cur={cur} assets={A.assets} rids={rids} moves={moves} onAdd={(id, owner) => {
+        // bring the owner into the deal if needed (replacing the empty second team when nothing is moved yet), then send the asset to another team
+        const teams = rids.includes(owner) ? rids : !moves.size ? [rids[0] === owner ? rids[1] : rids[0], owner] : [...rids, owner];
+        const m = new Map(moves); m.set(id, teams.find((r) => r !== owner)!); write(m, teams);
+      }} />
       <div className="chips tb-tools" style={{ alignItems: 'center', margin: '8px 0' }}>
         <span className="eyebrow">Judge by</span>
         {([['trade', 'Value'], ['win', 'This season'], ['dyn', 'Long term']] as const).map(([k, l]) => <button key={k} className={`chip ${lens === k ? 'on' : ''}`} onClick={() => set('lens', k === 'trade' ? null : k)}>{l}</button>)}
@@ -361,6 +366,24 @@ function How({ samples }: { samples: number }) {
         <li><b>In context</b> (in the builder) compares each team’s best legal lineup and best 20 players by Dynasty before and after, so consolidation and roster spots show up next to the raw totals.</li>
       </ol>
       <p className="muted">It can’t see coaching changes, contracts, snap shares or injuries that haven’t been reported. Use it to start a conversation.</p>
+    </div>
+  );
+}
+
+
+/** Type a player or a pick from any team and drop it into the deal. */
+function QuickAdd({ cur, assets, rids, moves, onAdd }: { cur: SeasonData; assets: Map<number, Asset[]>; rids: number[]; moves: Map<string, number>; onAdd: (id: string, owner: number) => void }) {
+  const [q, setQ] = useState('');
+  const t = q.trim().toLowerCase();
+  const hits = t.length < 2 ? [] : [...assets].flatMap(([rid, l]) => l.filter((x) => !moves.has(x.id) && `${x.label} ${x.sub}`.toLowerCase().includes(t)).map((x) => ({ x, rid }))).sort((a, b) => b.x.value - a.x.value).slice(0, 8);
+  return (
+    <div className="card pad" style={{ margin: '8px 0' }}>
+      <input type="search" placeholder="Find any player or pick on any team…" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: '100%', fontSize: 16 }} aria-label="Find a player or pick" />
+      {hits.length > 0 && <div style={{ marginTop: 6 }}>{hits.map(({ x, rid }) => { const tm = cur.teams.find((y) => y.rosterId === rid)!; return (
+        <button key={x.id} className="qa-hit" onClick={() => { onAdd(x.id, rid); setQ(''); }}>
+          <span>{x.pos && <span className={`pos ${x.pos}`}>{x.pos}</span>} {x.label} <span className="muted small">{teamPeopleLabel(tm.people)}{rids.includes(rid) ? '' : ' · adds this team'}</span></span>
+          <span className="mono small">{Math.round(x.value).toLocaleString()}</span>
+        </button>); })}</div>}
     </div>
   );
 }

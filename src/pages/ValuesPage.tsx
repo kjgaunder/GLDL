@@ -1,3 +1,4 @@
+import { useAssets } from './TradeLab';
 import { dp } from '../lib/format';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -35,11 +36,11 @@ export default function ValuesPage() {
   useSnapshotSaver(marketLoading ? undefined : vals, rostered);
   const changes = useValueChanges(30);
   const delta = useMemo(() => new Map((changes.data ?? []).map((c) => [c.pid, c.trade_now - c.trade_then])), [changes.data]);
-  const rankAll = useMemo(() => { const m = new Map<string, number>(); [...(vals?.values() ?? [])].filter((v) => v.trade > 0).sort((a, b) => b.trade - a.trade).forEach((v, i) => m.set(v.pid, i + 1)); return m; }, [vals]);
+  const rankAll = useMemo(() => { const m = new Map<string, number>(); [...(vals?.values() ?? [])].filter((v) => v.trade > 0 && v.pos !== 'K' && v.pos !== 'DEF').sort((a, b) => b.trade - a.trade).forEach((v, i) => m.set(v.pid, i + 1)); return m; }, [vals]);
   const rows = useMemo(() => {
     if (!vals || !players.data) return [] as PVal[];
     const ql = q.trim().toLowerCase();
-    return [...vals.values()].filter((v) => (v.trade > 0 || ownerOf.has(v.pid)) && (pos === 'ALL' || v.pos === pos) && (!rookies || v.rookie) && (!hurt || !!v.diag.status)
+    return [...vals.values()].filter((v) => (v.trade > 0 || ownerOf.has(v.pid)) && (pos === 'ALL' ? v.pos !== 'K' && v.pos !== 'DEF' : v.pos === pos) && (!rookies || v.rookie) && (!hurt || !!v.diag.status)
       && (who === 'all' || (who === 'rostered' ? ownerOf.has(v.pid) : !ownerOf.has(v.pid))) && (owner === 'all' || ownerOf.get(v.pid) === Number(owner))
       && (tier === 'all' || v.tier === tier) && ((v.age ?? 0) >= amin && (v.age ?? 0) <= amax || v.age == null)
       && (!ql || playerName(players.data, v.pid).toLowerCase().includes(ql)))
@@ -54,10 +55,11 @@ export default function ValuesPage() {
     <>
       <div className="pagehead"><div><div className="eyebrow">Values · model {MODEL.version}</div><h1>Player values</h1></div><DataStatus states={states} /></div>
       <p className="muted" style={{ marginTop: 0, fontSize: 13.5 }}><b>Value</b> is what a player is worth in a GLDL trade (0–10,000). <b>This season</b> and <b>Long term</b> split it into now vs. the next six years. <MarketNote market={market} loading={marketLoading} /></p>
+      <TeamValues />
       <div className="chips" role="tablist" aria-label="Rating">{(['trade', 'win', 'dyn'] as Rating[]).map((r) => <button key={r} role="tab" aria-selected={rating === r} className={`chip ${rating === r ? 'on' : ''}`} onClick={() => set('r', r, 'trade')}>{RLABEL[r]}</button>)}</div>
       <div className="chips" style={{ alignItems: 'center', marginTop: 6 }}>
         <input type="search" placeholder="Search any player" aria-label="Search players" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: '1 1 180px', fontSize: 15 }} />
-        <select aria-label="Position" value={pos} onChange={(e) => set('pos', e.target.value, 'ALL')}>{['ALL', ...VPOS].map((p) => <option key={p} value={p}>{p === 'ALL' ? 'All positions' : p}</option>)}</select>
+        <select aria-label="Position" value={pos} onChange={(e) => set('pos', e.target.value, 'ALL')}>{['ALL', ...VPOS].map((p) => <option key={p} value={p}>{p === 'ALL' ? 'QB, RB, WR, TE' : p === 'K' ? 'K (own scale)' : p === 'DEF' ? 'DEF (own scale)' : p}</option>)}</select>
         <select aria-label="Whose players" value={who} onChange={(e) => set('who', e.target.value, 'all')}><option value="all">Everyone</option><option value="rostered">On GLDL rosters</option><option value="fa">Free agents</option></select>
         <select aria-label="GLDL team" value={owner} onChange={(e) => set('owner', e.target.value, 'all')}><option value="all">Any GLDL team</option>{cur?.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>
         <select aria-label="Tier" value={tier} onChange={(e) => set('tier', e.target.value, 'all')}><option value="all">Any tier</option>{TIER_LABELS.map((t) => <option key={t}>{t}</option>)}</select>
@@ -197,6 +199,42 @@ function Method() {
         <li><b>Confidence</b> reflects games played, injuries and missing age, not how good he is.</li>
       </ol>
       <p className="muted">Estimates for negotiating, not official rankings. Not yet included: snap share and usage, and remaining schedule.</p>
+    </section>
+  );
+}
+
+
+/** Team-by-team view: every roster's total value, split by position, plus draft picks. Tap a team for its roster. */
+function TeamValues() {
+  const A = useAssets();
+  const { cur } = A;
+  const [open, setOpen] = useState(false);
+  if (!cur || !A.assets.size) return null;
+  const pos = ['QB', 'RB', 'WR', 'TE'];
+  const rows = cur.teams.map((t) => {
+    const list = A.assets.get(t.rosterId) ?? [];
+    const by = Object.fromEntries(pos.map((p) => [p, list.filter((x) => x.kind === 'player' && x.pos === p).reduce((s, x) => s + x.value, 0)]));
+    const picks = list.filter((x) => x.kind === 'pick').reduce((s, x) => s + x.value, 0);
+    const players = list.filter((x) => x.kind === 'player').reduce((s, x) => s + x.value, 0);
+    return { t, by, picks, players, total: players + picks };
+  }).sort((a, b) => b.total - a.total);
+  const max = Math.max(1, ...rows.map((r) => r.total));
+  const rankIn = (k: string) => new Map([...rows].sort((a, b) => (b.by[k] ?? 0) - (a.by[k] ?? 0)).map((r, i) => [r.t.key, i + 1]));
+  const ranks = Object.fromEntries(pos.map((p) => [p, rankIn(p)]));
+  const COL: Record<string, string> = { QB: '#ef74a1', RB: '#8ff2ca', WR: '#56c9f8', TE: '#feae58', PK: '#c6c4ff' };
+  return (
+    <section className="card pad" style={{ marginBottom: 12 }}>
+      <div className="sechead" style={{ marginTop: 0 }}><h3>Team values</h3><button className="chip" onClick={() => setOpen((x) => !x)}>{open ? 'Less' : 'By position'}</button></div>
+      {rows.map((r, i) => (
+        <Link key={r.t.key} to={`/team/${cur.season}/${r.t.rosterId}?tab=roster`} className="tv-row">
+          <span className="tc-rank" style={{ width: 20 }}>{i + 1}</span>
+          <span className="tv-name">{teamPeopleLabel(r.t.people)}</span>
+          <span className="tv-bar" style={{ width: `${(r.total / max) * 100}%` }}>{[...pos.map((p) => [p, r.by[p]] as const), ['PK', r.picks] as const].map(([k, v]) => <i key={k} style={{ flex: v, background: COL[k] }} title={`${k === 'PK' ? 'Picks' : k}: ${Math.round(v)}`} />)}</span>
+          <span className="mono small">{Math.round(r.total / 1000)}k</span>
+          {open && <span className="tv-pos small">{pos.map((p) => <span key={p}>{p} #{ranks[p].get(r.t.key)}</span>)}<span>Picks {Math.round(r.picks / 1000)}k</span></span>}
+        </Link>
+      ))}
+      <div className="small muted" style={{ marginTop: 6 }}><span style={{ color: '#d75a8a' }}>■</span> QB <span style={{ color: '#3fbf8f' }}>■</span> RB <span style={{ color: '#2aa8de' }}>■</span> WR <span style={{ color: '#e8962f' }}>■</span> TE <span style={{ color: '#8d89e6' }}>■</span> picks · Every rostered player plus owned picks for the next three drafts. Tap a team for its roster.</div>
     </section>
   );
 }

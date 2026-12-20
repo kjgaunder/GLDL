@@ -8,6 +8,15 @@ export function RuleVisual({ id }: { id: string }) {
   if (id === 'F1' || id === 'F2') return <BracketVisual focus={id === 'F2' ? 'losers' : 'champ'} />;
   if (id === 'G1') return <LotteryVisual />;
   if (id === 'G2') return <DraftOrderVisual />;
+  if (id === 'C2') return <ScheduleVisual />;
+  if (id === 'C4') return <TiebreakVisual />;
+  if (id === 'D1') return <RosterVisual />;
+  if (id === 'D3') return <LineupVisual />;
+  if (id === 'F4') return <PayoutVisual />;
+  if (id === 'B3') return <PunishmentVisual />;
+  if (id === 'H1' || id === 'H2') return <ScoringVisual />;
+  if (id === 'I3') return <AllowedVisual />;
+  if (id === 'E1' || id === 'E2') return <SeasonWindowVisual />;
   return null;
 }
 
@@ -108,6 +117,113 @@ function DraftOrderVisual() {
       <div className="eyebrow" style={{ marginTop: 10 }}>Rounds 2–7 · reverse final placement</div>
       <div className="rv-order">{later.map((p, i) => <div key={p} className="rv-pick plain"><b className="mono">x.{String(i + 1).padStart(2, '0')}</b><span>{p}</span></div>)}</div>
       <p className="muted small" style={{ margin: '6px 0 0' }}>The two Wild Card losers are ordered by regular-season record in every round, whatever happens in the fifth-place game. Traded picks go to whoever owns them now; the slot doesn’t change.</p>
+    </div>
+  );
+}
+
+function ScheduleVisual() {
+  const parts: [string, number, string][] = [['Division opponents (4 × 2)', 8, 'var(--blue-2)'], ['Rival (× 2)', 2, 'var(--gold)'], ['Other division (4 × 1)', 4, '#7a8fa3']];
+  return (
+    <div className="rv card pad">
+      <div className="eyebrow">The 14 games</div>
+      <div className="rv-stack">{parts.map(([l, n, c]) => <span key={l} style={{ flex: n, background: c }}>{n}</span>)}</div>
+      <div className="lo-legend" style={{ marginTop: 6 }}>{parts.map(([l, , c]) => <span key={l}><i style={{ background: c }} />{l}</span>)}</div>
+      <p className="muted small" style={{ margin: 0 }}>Week 1 is always the first rivalry game. Rivals change every year by last season's division seeds. At least three weeks separate any two meetings. <a href="#/rivals">See this year's rivals ›</a></p>
+    </div>
+  );
+}
+
+function TiebreakVisual() {
+  const steps = ['Win %', 'Head-to-head among the tied teams', 'Points For', 'Points Against', 'Coin flip'];
+  return (
+    <div className="rv card pad">
+      <div className="eyebrow">Tiebreak ladder · stop at the first step that separates</div>
+      <div className="rv-steps">{steps.map((t, i) => <div key={t} className="rv-step"><b className="mono">{i === 0 ? '=' : i}</b><span>{t}</span></div>)}</div>
+      <p className="muted small" style={{ margin: '6px 0 0' }}>With three or more tied, once one team separates, start over at head-to-head for the rest.</p>
+    </div>
+  );
+}
+
+function RosterVisual() {
+  const cells: [string, number, string][] = [['Active roster', 27, 'var(--blue-2)'], ['IR', 4, '#7a8fa3']];
+  return (
+    <div className="rv card pad">
+      <div className="eyebrow">Roster spots</div>
+      <div className="rv-dots">{cells.flatMap(([l, n, c]) => Array.from({ length: n }, (_, i) => <i key={l + i} style={{ background: c }} title={l} />))}</div>
+      <div className="lo-legend" style={{ marginTop: 6 }}>{cells.map(([l, n, c]) => <span key={l}><i style={{ background: c }} />{l} · {n}</span>)}</div>
+      <div className="rv-limits">{[['QB', 5], ['K', 3], ['DEF', 3]].map(([p, n]) => <div key={p}><span className={`pos ${p}`}>{p}</span><b>max {n}</b></div>)}<div><span className="muted small">RB · WR · TE</span><b>no limit</b></div></div>
+      <p className="muted small" style={{ margin: 0 }}>Limits count the active roster only. IR qualifies: Out, NA, DNR/Holdout, Doubtful. Not Suspended.</p>
+    </div>
+  );
+}
+
+function LineupVisual() {
+  const slots: [string, string][] = [['QB', 'QB'], ['RB', 'RB'], ['WR', 'WR'], ['TE', 'TE'], ['FLEX', 'WRT'], ['FLEX', 'WRT'], ['FLEX', 'WRT'], ['FLEX', 'WRT'], ['SUPER_FLEX', 'WRTQ'], ['K', 'K'], ['DEF', 'DEF']];
+  return (
+    <div className="rv card pad">
+      <div className="eyebrow">Your 11 starters</div>
+      <div className="rv-lineup">{slots.map(([c, l], i) => <span key={i} className={`pos ${c}`}>{l}</span>)}</div>
+      <p className="muted small" style={{ margin: '6px 0 0' }}>WRT = RB, WR or TE. WRTQ (Superflex) also takes a QB, so most teams start two QBs.</p>
+    </div>
+  );
+}
+
+function PayoutVisual() {
+  const p: [string, number][] = [['Champion', 875], ['Runner-up', 250], ['Third place', 125]];
+  return (
+    <div className="rv card pad">
+      <div className="eyebrow">$1,250 prize pool</div>
+      {p.map(([l, v]) => <div key={l} className="rv-pay"><span>{l}</span><span className="rv-paybar"><i style={{ width: `${(v / 875) * 100}%` }} /></span><b className="mono">${v} · {Math.round((v / 1250) * 100)}%</b></div>)}
+      <p className="muted small" style={{ margin: '6px 0 0' }}>Ten teams pay $125 at the meeting. Paid within two weeks of the Championship.</p>
+    </div>
+  );
+}
+
+function PunishmentVisual() {
+  const steps: [string, string][] = [['Reveal', 'Every proposal is shown. No repeats of past punishments.'], ['Round 1', 'Three votes each. Top three advance.'], ['Round 2', 'One vote each. Most votes is out.'], ['Round 3', 'Each finalist gets an NFL team. CPU vs. CPU Madden decides.'], ['Due June 30', 'The 10th-place team completes it, or is removed.']];
+  return (
+    <div className="rv card pad">
+      <div className="eyebrow">How the punishment is picked</div>
+      <div className="rv-flow">{steps.map(([t, d], i) => <div key={t} className="rv-fstep"><b>{i + 1}. {t}</b><span>{d}</span></div>)}</div>
+    </div>
+  );
+}
+
+function ScoringVisual() {
+  const ex: [string, string, number][] = [
+    ['QB', '300 pass yds, 2 pass TD, 1 INT, 20 rush yds', 12 + 8 - 2 + 2],
+    ['RB', '90 rush yds, 1 rush TD, 4 catches, 30 rec yds', 9 + 6 + 4 + 3],
+    ['WR', '8 catches, 110 yds, 1 TD (55 yards)', 8 + 11 + 6 + 5],
+    ['K', 'FGs of 45 and 30, 3 extra points, 1 miss', 4.5 + 3 + 3 - 1],
+  ];
+  return (
+    <div className="rv card pad">
+      <div className="eyebrow">What a game is worth · examples</div>
+      {ex.map(([p, d, v]) => <div key={p} className="rv-ex"><span className={`pos ${p}`}>{p}</span><span className="small">{d}</span><b className="mono">{v}</b></div>)}
+      <p className="muted small" style={{ margin: '6px 0 0' }}>Worked out with the scoring in H1 and H2.</p>
+    </div>
+  );
+}
+
+function AllowedVisual() {
+  const pts: [string, number][] = [['0', 6], ['1–6', 5], ['7–13', 4], ['14–20', 3], ['21–27', 1], ['28–34', -2], ['35+', -4]];
+  const yds: [string, number][] = [['<100', 5], ['100s', 3], ['200s', 2], ['300–349', 0], ['350s', -1], ['400s', -3], ['450s', -5], ['500s', -6], ['550+', -7]];
+  const chart = (title: string, d: [string, number][]) => (
+    <div><div className="small"><b>{title}</b></div>
+      <div className="rv-pm">{d.map(([l, v]) => <div key={l} className="rv-pmc"><span className="up">{v > 0 && <i style={{ height: `${(v / 7) * 100}%` }} />}</span><span className="dn">{v < 0 && <i style={{ height: `${(-v / 7) * 100}%` }} />}</span><em>{l}</em><b>{v > 0 ? `+${v}` : v}</b></div>)}</div>
+    </div>
+  );
+  return <div className="rv card pad"><div className="eyebrow">Both scales count, separately</div>{chart('Points allowed', pts)}{chart('Yards allowed', yds)}</div>;
+}
+
+function SeasonWindowVisual() {
+  const segs: [string, number, string][] = [['Draft → opening day: free agency', 2, '#7a8fa3'], ['Weeks 1–14: waivers + trades', 5, 'var(--blue-2)'], ['Weeks 15–17: waivers, no trades', 2, 'var(--gold)'], ['After the title: trades only', 3, '#b9c4cf']];
+  return (
+    <div className="rv card pad">
+      <div className="eyebrow">When you can add and trade</div>
+      <div className="rv-stack">{segs.map(([l, n, c]) => <span key={l} style={{ flex: n, background: c }} />)}</div>
+      <div className="rv-steps" style={{ marginTop: 6 }}>{segs.map(([l, , c]) => <div key={l} className="rv-step"><i style={{ background: c, width: 10, height: 10, borderRadius: 2, display: 'inline-block' }} /><span className="small">{l}</span></div>)}</div>
+      <p className="muted small" style={{ margin: '6px 0 0' }}>Trade deadline: before the last game of Week 14 ends. Final waiver run: Wednesday of Week 17.</p>
     </div>
   );
 }

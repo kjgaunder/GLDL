@@ -35,8 +35,8 @@ export function ExploreHub() {
         <div className="sechead"><h2>Trophy room</h2></div>
         <div className="trophy-shelf">
           {titles.map((t, i) => (
-            <Link key={i} to={`/explore/season/${t.season}`} className="card pad trophy-card">
-              <TrophyArt size={30} />
+            <Link key={i} to={`/explore/season/${t.season}`} className={`card pad trophy-card ${i === 0 ? 'tr-1' : i < 3 ? 'tr-2' : 'tr-3'}`}>
+              <TrophyArt size={i === 0 ? 56 : i < 3 ? 36 : 24} />
               <span className="eyebrow">{t.season} · {t.label ?? 'Champion'}</span>
               <b><People ids={t.people} /></b>
               {t.points != null && <span className="mono small">{t.points.toFixed(dp())}</span>}
@@ -272,6 +272,7 @@ export function ManagerPage() {
         </div>
       )}
       {season === 'all' && <SeasonWinsChart id={id} rows={rows} titles={line?.titles ?? []} />}
+      <ManagerDepth id={id as PersonId} season={season} all={all.data} />
       <div className="grid g2e">
         <section>
           <div className="sechead"><h2>Season by season</h2></div>
@@ -301,6 +302,71 @@ export function ManagerPage() {
         { to: '/explore', title: 'Trophy room', sub: 'Every champion' },
       ]} />
     </>
+  );
+}
+
+/** Every meeting as a bar: above the line when the first manager won, below when the second did. Tap a bar for the game. */
+function MeetingsChart({ a, b, games }: { a: PersonId; b: PersonId; games: Game[] }) {
+  const fin = games.filter((g) => g.final);
+  if (fin.length < 2) return null;
+  const m = fin.map((g) => { const A = g.a.people.includes(a) ? g.a : g.b, B = A === g.a ? g.b : g.a; return { g, d: A.points - B.points, A: A.points, B: B.points }; });
+  const max = Math.max(10, ...m.map((x) => Math.abs(x.d)));
+  let streak = 0; const lastW = m[m.length - 1].d > 0; for (let i = m.length - 1; i >= 0 && (m[i].d > 0) === lastW && m[i].d !== 0; i--) streak++;
+  const avgA = m.reduce((t, x) => t + x.A, 0) / m.length, avgB = m.reduce((t, x) => t + x.B, 0) / m.length;
+  return (
+    <section className="card pad" style={{ margin: '12px 0' }}>
+      <div className="sechead" style={{ marginTop: 0 }}><h3>Every meeting</h3><span className="eyebrow">{streak > 1 ? `${personName(lastW ? a : b)} has won ${streak} straight` : 'Margin each game'}</span></div>
+      <div className="mt-bars">
+        {m.map((x) => (
+          <Link key={x.g.id} to={x.g.type === 'regular' ? matchupLink(x.g.season, x.g.weeks[0], x.g.id.split('-').pop()!) : h2hLink([a], [b])} className="mt-col" title={`${x.g.season} Wk ${x.g.weeks.join('–')}: ${x.A.toFixed(2)}–${x.B.toFixed(2)}`}>
+            <span className="mt-up">{x.d > 0 && <i style={{ height: `${(x.d / max) * 100}%` }} />}</span>
+            <span className="mt-dn">{x.d < 0 && <i style={{ height: `${(-x.d / max) * 100}%` }} />}</span>
+            <em>{String(x.g.season).slice(2)}{x.g.type !== 'regular' ? '★' : ''}</em>
+          </Link>
+        ))}
+      </div>
+      <div className="small muted">Above the line: {personName(a)} won. Below: {personName(b)} won. ★ = postseason. Average score in these games: {personName(a)} {avgA.toFixed(dp())}, {personName(b)} {avgB.toFixed(dp())}.</div>
+    </section>
+  );
+}
+
+/** A manager's moves, drafts, biggest games and rivals, for one season or all of them. */
+function ManagerDepth({ id, season, all }: { id: PersonId; season: string; all?: AllData }) {
+  const moves = useMoves(all); const players = usePlayers();
+  if (!all) return null;
+  const mineR = (s: string, r: number | null) => r != null && !!all.seasons.find((x) => x.season === s)?.teams.find((t) => t.rosterId === r)?.people.includes(id);
+  const inS = (s: string) => season === 'all' || s === season;
+  const ev = (moves.data?.events ?? []).filter((e) => inS(e.season));
+  const trades = ev.filter((e) => e.kind === 'trade' && e.legs.some((l) => mineR(e.season, l.from) || mineR(e.season, l.to)));
+  const partners = new Map<string, number>();
+  for (const e of trades) for (const l of e.legs) { const other = [l.from, l.to].find((r) => r != null && !mineR(e.season, r)); if (other == null) continue; const t = all.seasons.find((x) => x.season === e.season)?.teams.find((x) => x.rosterId === other); if (t) { const k = t.people[0]; partners.set(k, (partners.get(k) ?? 0) + 1 / Math.max(1, e.legs.length)); } }
+  const topPartner = [...partners].sort((a, b) => b[1] - a[1])[0];
+  const adds = ev.filter((e) => (e.kind === 'waiver' || e.kind === 'free_agent') && e.legs.some((l) => l.from == null && mineR(e.season, l.to))).length;
+  const picks = ev.filter((e) => e.kind === 'draft' && e.draft && mineR(e.season, e.legs[0].to));
+  const games = all.games.filter((g) => g.final && inS(g.season) && (g.a.people.includes(id) || g.b.people.includes(id)));
+  const me = (g: Game) => (g.a.people.includes(id) ? g.a : g.b), op = (g: Game) => (g.a.people.includes(id) ? g.b : g.a);
+  const best = [...games].sort((x, y) => me(y).points - me(x).points)[0];
+  const bigWin = [...games].filter((g) => me(g).points > op(g).points).sort((x, y) => (me(y).points - op(y).points) - (me(x).points - op(x).points))[0];
+  const worstLoss = [...games].filter((g) => me(g).points < op(g).points).sort((x, y) => (op(y).points - me(y).points) - (op(x).points - me(x).points))[0];
+  const h2h = peopleSorted().filter((o) => o.id !== id).map((o) => ({ o, h: headToHead(id, o.id, games) })).filter((x) => x.h.games.length);
+  const nemesis = [...h2h].sort((a, b) => (b.h.reg[1] - b.h.reg[0]) - (a.h.reg[1] - a.h.reg[0]))[0];
+  const victim = [...h2h].sort((a, b) => (b.h.reg[0] - b.h.reg[1]) - (a.h.reg[0] - a.h.reg[1]))[0];
+  const gl = (g: Game) => (g.type === 'regular' ? matchupLink(g.season, g.weeks[0], g.id.split('-').pop()!) : h2hLink(g.a.people, g.b.people));
+  const cards: [string, React.ReactNode, string?][] = [
+    ['Trades', <><b>{trades.length}</b>{topPartner ? <span className="small muted"> · most with {personName(topPartner[0] as PersonId)}</span> : null}</>, `/explore/trades?owner=${id}`],
+    ['Waiver & free-agent adds', <b>{adds}</b>, `/explore/moves`],
+    ['Draft picks made', <><b>{picks.length}</b>{picks[0] && <span className="small muted"> · latest: {playerName(players.data, picks[picks.length - 1].legs[0].asset.slice(7))}</span>}</>, '/explore/drafts'],
+    ...(best ? [['Best week', <><b>{me(best).points.toFixed(dp())}</b><span className="small muted"> · {best.season} Wk {best.weeks.join('–')}</span></>, gl(best)] as [string, React.ReactNode, string]] : []),
+    ...(bigWin ? [['Biggest win', <><b>+{(me(bigWin).points - op(bigWin).points).toFixed(dp())}</b><span className="small muted"> vs {teamPeopleLabel(op(bigWin).people)}, {bigWin.season}</span></>, gl(bigWin)] as [string, React.ReactNode, string]] : []),
+    ...(worstLoss ? [['Worst loss', <><b>−{(op(worstLoss).points - me(worstLoss).points).toFixed(dp())}</b><span className="small muted"> vs {teamPeopleLabel(op(worstLoss).people)}, {worstLoss.season}</span></>, gl(worstLoss)] as [string, React.ReactNode, string]] : []),
+    ...(nemesis && nemesis.h.reg[1] > nemesis.h.reg[0] ? [['Nemesis', <><b>{nemesis.o.name}</b><span className="small muted"> · {nemesis.h.reg[0]}–{nemesis.h.reg[1]}</span></>, h2hLink([id], [nemesis.o.id])] as [string, React.ReactNode, string]] : []),
+    ...(victim && victim.h.reg[0] > victim.h.reg[1] ? [['Favorite opponent', <><b>{victim.o.name}</b><span className="small muted"> · {victim.h.reg[0]}–{victim.h.reg[1]}</span></>, h2hLink([id], [victim.o.id])] as [string, React.ReactNode, string]] : []),
+  ];
+  return (
+    <section style={{ marginBottom: 12 }}>
+      <div className="sechead"><h2>{season === 'all' ? 'Career' : season} at a glance</h2></div>
+      <div className="mgr-cards">{cards.map(([k, v, to]) => to ? <Link key={k} to={to} className="card pad mgr-card"><span className="eyebrow">{k}</span><span>{v}</span></Link> : <div key={k} className="card pad mgr-card"><span className="eyebrow">{k}</span><span>{v}</span></div>)}</div>
+    </section>
   );
 }
 
@@ -361,6 +427,7 @@ export function H2HPage() {
         <div><b>{h.pfA.toFixed(dp())}–{h.pfB.toFixed(dp())}</b><span>Combined points</span></div>
         <div><b>{h.games.length}</b><span>Meetings (2022–)</span></div>
       </div>
+      <MeetingsChart a={a} b={b} games={h.games} />
       <H2HDepth a={a} b={b} games={h.games} />
       <PairTrades a={a} b={b} />
       {jointNote && <p className="muted" style={{ fontSize: 12.5 }}>Curtis Elliot and Josiah Goff manage one team together. Its games count for each of them and are labeled joint.</p>}

@@ -2,25 +2,43 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import { decMode, setDecMode, DEC_LABELS, type DecMode } from '../lib/format';
 
-const GROUPS: { title: string; items: [string, string, string][] }[] = [
-  { title: 'Offseason', items: [['/draft', 'Draft center', 'Lottery, draft order, pick ownership'], ['/keepers', 'Keepers', 'Who you’re keeping under the 20-player limit'], ['/meeting', 'Annual meeting', 'Agenda, awards, punishment']] },
-  { title: 'Rules & votes', items: [['/rules', 'Rulebook', 'Every rule, with visuals'], ['/proposals', 'Proposals', 'Suggest rule changes'], ['/vote', 'Votes', 'Open ballots and results']] },
-  { title: 'Your account', items: [['/account', 'My account', 'Name, password, leaving the league'], ['/status', 'Connection check', 'Is Sleeper reachable?']] },
+import { BookOpen, CalendarBlank, CheckSquare, Gavel, Handshake, Ticket, UserCircle, WifiHigh, type Icon } from '@phosphor-icons/react';
+import { allEvents } from '../lib/calendar';
+import { useNow } from '../lib/hooks';
+
+type Item = { to: string; title: string; sub: string; icon: Icon; event?: string };
+const MAIN: Item[] = [
+  { to: '/draft', title: 'Draft center', sub: 'Lottery, order, pick values', icon: Ticket, event: 'lottery' },
+  { to: '/keepers', title: 'Keepers', sub: 'Plan your 20, see likely cuts', icon: CheckSquare, event: 'keepers' },
+  { to: '/rules', title: 'Rulebook', sub: 'Quick answers and every rule', icon: BookOpen },
+  { to: '/meeting', title: 'Annual meeting', sub: 'Step by step on meeting night', icon: Handshake, event: 'meeting' },
+  { to: '/vote', title: 'Votes & proposals', sub: 'Ballots, results, suggest a change', icon: Gavel },
+  { to: '/calendar', title: 'Calendar', sub: 'Every date in one place', icon: CalendarBlank },
+];
+const SMALL: Item[] = [
+  { to: '/account', title: 'My account', sub: 'Name, password, leaving', icon: UserCircle },
+  { to: '/status', title: 'Connection check', sub: 'Is Sleeper reachable?', icon: WifiHigh },
 ];
 
 export default function More() {
   const auth = useAuth();
   const official = auth.official;
+  const now = useNow(60000);
+  const evs = allEvents().filter((e) => e.at && e.at > now);
+  const when = (k?: string) => { if (!k) return null; const e = evs.find((x) => x.id.includes(k) || x.focus === k); if (!e?.at) return null; const d = Math.ceil((e.at.getTime() - now.getTime()) / 86400000); return `${e.title.split(' and ')[0]} in ${d} day${d === 1 ? '' : 's'}`; };
   return (
     <>
       <div className="pagehead"><div><div className="eyebrow">GLDL</div><h1>More</h1></div></div>
-      <div className="grid g2">
-        {GROUPS.map((g) => (
-          <section key={g.title}>
-            <div className="sechead"><h2>{g.title}</h2></div>
-            <div className="list-links">{g.items.map(([to, t, d]) => <Link key={to} className="card" to={to}>{t} <span>{d} ›</span></Link>)}</div>
-          </section>
-        ))}
+      <div className="menu-grid">
+        {MAIN.map((it) => { const w = when(it.event); const I = it.icon; return (
+          <Link key={it.to} to={it.to} className="card menu-card"><I size={28} weight="duotone" aria-hidden="true" /><b>{it.title}</b><span className="small muted">{it.sub}</span>{w && <span className="tag">{w}</span>}</Link>
+        ); })}
+      </div>
+      <div className="grid g2" style={{ marginTop: 12 }}>
+        <section>
+          <div className="sechead"><h2>Account</h2></div>
+          <div className="list-links">{SMALL.map((it) => <Link key={it.to} className="card" to={it.to}>{it.title} <span>{it.sub} ›</span></Link>)}</div>
+        </section>
         <section>
           <div className="sechead"><h2>Display</h2></div>
           <div className="card pad">

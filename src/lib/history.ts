@@ -1,4 +1,4 @@
-import { dp } from './format';
+import { dp, margin } from './format';
 // History aggregation: per-manager records, head-to-head and the record book.
 import { HISTORY, type HistSeason } from '../data/history';
 import { PEOPLE, type PersonId } from '../data/league';
@@ -90,8 +90,8 @@ export function recordBook(games: Game[], rows: HistSeason[], name: (p: PersonId
   out['Highest combined score'] = best(combined, (x) => x.c).slice(0, limit).map(({ g, c }) => ({ label: fmtG(g), value: c.toFixed(dp()), who: (() => { const [w, l] = wl(g); return g.a.points === g.b.points ? `${name(g.a.people)} tied ${name(g.b.people)}` : `Winner ${name(w.people)} · Loser ${name(l.people)}`; })(), game: g, detail: (() => { const [w, l] = wl(g); return `${w.points.toFixed(dp())}–${l.points.toFixed(dp())}`; })() }));
   // Margins in whole hundredths so floating-point noise can't reorder close games.
   const margins = single.map((g) => ({ g, m: Math.abs(Math.round(g.a.points * 100) - Math.round(g.b.points * 100)) / 100 }));
-  out['Biggest blowouts'] = best(margins, (x) => x.m).slice(0, limit).map(({ g, m }) => { const [w, l] = wl(g); return { label: fmtG(g), value: `+${m.toFixed(dp())}`, who: `Winner ${name(w.people)}`, game: g, detail: `${w.points.toFixed(dp())}–${l.points.toFixed(dp())} · Loser ${name(l.people)}` }; });
-  out['Closest games'] = [...margins].sort((x, y) => x.m - y.m).slice(0, limit).map(({ g, m }) => { const [w, l] = wl(g); return { label: fmtG(g), value: m === 0 ? 'Tie' : `+${m.toFixed(dp())}`, who: m === 0 ? `${name(w.people)} tied ${name(l.people)}` : `Winner ${name(w.people)}`, game: g, detail: `${w.points.toFixed(dp())}–${l.points.toFixed(dp())}${m === 0 ? '' : ` · Loser ${name(l.people)}`}` }; });
+  out['Biggest blowouts'] = best(margins, (x) => x.m).slice(0, limit).map(({ g, m }) => { const [w, l] = wl(g); return { label: fmtG(g), value: `+${margin(m)}`, who: `Winner ${name(w.people)}`, game: g, detail: `${w.points.toFixed(dp())}–${l.points.toFixed(dp())} · Loser ${name(l.people)}` }; });
+  out['Closest games'] = [...margins].sort((x, y) => x.m - y.m).slice(0, limit).map(({ g, m }) => { const [w, l] = wl(g); return { label: fmtG(g), value: m === 0 ? 'Tie' : `+${margin(m)}`, who: m === 0 ? `${name(w.people)} tied ${name(l.people)}` : `Winner ${name(w.people)}`, game: g, detail: `${w.points.toFixed(dp())}–${l.points.toFixed(dp())}${m === 0 ? '' : ` · Loser ${name(l.people)}`}` }; });
 
   // Regular-season streaks by manager, chronological across seasons (gaps from missing data break streaks).
   const seq = new Map<PersonId, { r: 'W' | 'L' | 'T'; g: Game }[]>();

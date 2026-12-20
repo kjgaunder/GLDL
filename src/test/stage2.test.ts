@@ -53,8 +53,10 @@ describe('analytics', () => {
   const get = (k: string) => a.find((t) => t.key === k)!;
   it('computes all-play records and expected wins', () => {
     expect([get('w').allPlayW, get('w').allPlayL]).toEqual([4, 2]); // wk1 beats all 3; wk2 60 beats only y
-    expect(get('w').expectedWins).toBeCloseTo(1 + 1 / 3);
-    expect(get('w').luck).toBeCloseTo(2 - 4 / 3);
+    // vs. the league median: wk1 100 > 85 (win), wk2 60 < 85 (loss)
+    expect([get('w').medW, get('w').medL]).toEqual([1, 1]);
+    expect(get('w').expectedWins).toBeCloseTo(1);
+    expect(get('w').luck).toBeCloseTo(1);
     expect(get('z').allPlayW).toBe(2); // wk2 110 beats 60 and 50
   });
   it('remaining schedule strength uses opponents’ points per game', () => {

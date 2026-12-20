@@ -1,3 +1,4 @@
+import { PageErrorBoundary } from './components/ErrorBoundary';
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { HashRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { LeagueProvider, useLeague } from './lib/context';
@@ -30,6 +31,8 @@ const Scores = lazy(() => import('./pages/Scores'));
 const Keepers = lazy(() => import('./pages/Keepers'));
 const ScoreRecords = lazy(() => import('./pages/ScoreRecords'));
 const ValuesPage = lazy(() => import('./pages/ValuesPage'));
+const ComparePlayers = lazy(() => import('./pages/ComparePlayers'));
+const PlayerStats = lazy(() => import('./pages/PlayerStats'));
 const WhatIfRosters = lazy(() => import('./pages/WhatIfRosters'));
 const RecapPage = lazy(() => import('./pages/RecapPage'));
 const WhatIfPage = lazy(() => import('./pages/WhatIfPage'));
@@ -41,6 +44,9 @@ const NewsPage = lazy(() => import('./pages/News'));
 const PlayersHub = lazy(() => import('./pages/Players'));
 const Rosters = lazy(() => import('./pages/Rosters'));
 const TradeLab = lazy(() => import('./pages/TradeLab'));
+const TradeFinder = lazy(() => import('./pages/TradeFinder'));
+const TeamsIndex = lazy(() => import('./components/TeamOutlook').then((m) => ({ default: m.TeamsIndex })));
+const RivalryWeek = lazy(() => import('./pages/RivalryWeek'));
 const More = lazy(() => import('./pages/More'));
 const H2HLeague = lazy(() => import('./pages/H2HLeague'));
 const DailySnapshot = lazy(() => import('./pages/DailySnapshot'));
@@ -83,6 +89,7 @@ function Gate({ children }: { children: React.ReactNode }) {
 
 function Shell() {
   const { current } = useLeague();
+  const loc = useLocation();
   const [, bump] = useState(0);
   useEffect(() => { if (backendReady) api.overrides().then((o) => { setOverrides(o); bump((x) => x + 1); }).catch(() => {}); }, []);
   const s = current.data?.season;
@@ -94,6 +101,7 @@ function Shell() {
         <Gate>
         <HubBar />
         <SnapshotGate />
+        <PageErrorBoundary resetKey={loc.pathname + loc.search}>
         <Suspense fallback={<div style={{ paddingTop: 20 }}><Skeleton rows={6} /></div>}>
         <Routes>
           <Route path="/" element={<Home />} />
@@ -131,8 +139,13 @@ function Shell() {
           <Route path="/news" element={<NewsPage />} />
           <Route path="/players" element={<PlayersHub />} />
           <Route path="/players/values" element={<ValuesPage />} />
+          <Route path="/players/compare" element={<ComparePlayers />} />
+          <Route path="/players/stats" element={<PlayerStats />} />
           <Route path="/rosters" element={<Rosters />} />
           <Route path="/trade-lab" element={<TradeLab />} />
+          <Route path="/trade-finder" element={<TradeFinder />} />
+          <Route path="/teams" element={<TeamsIndex />} />
+          <Route path="/rivals" element={<RivalryWeek />} />
           <Route path="/more" element={<More />} />
           <Route path="/history" element={<Navigate to="/explore" replace />} />
           <Route path="/insights" element={<Navigate to="/league/around" replace />} />
@@ -150,6 +163,7 @@ function Shell() {
           <Route path="*" element={<div className="empty">Page not found. <Link to="/">Home</Link></div>} />
         </Routes>
         </Suspense>
+        </PageErrorBoundary>
         </Gate>
       </main>
       <footer className="foot">GLDL · Est. 2021 · Stevensville, MI · Data from Sleeper (read-only) · Lineups, trades and the draft stay in Sleeper · <Link to="/status">Connection check</Link> · <Link to="/signin">Owner sign-in</Link></footer>

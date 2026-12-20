@@ -1,11 +1,12 @@
-import { useSearchParams, Link } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { useLeague } from '../lib/context';
-import { useAll } from './exploreData';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
 import { WeekGames, WeeklyAwards } from './HomeParts';
 import { StandingsTables } from './League';
-import type { Game, SeasonData, SeasonGames } from '../lib/model';
+import { WeeklyGrid } from './SeasonReview';
+import { DIVISIONAL_FROM, type Game, type SeasonData, type SeasonGames } from '../lib/model';
+import { useAll } from './exploreData';
 
 /** Every week of every Sleeper season: scoreboards, week facts, awards, standings as of that week. */
 export default function Scores() {
@@ -20,7 +21,8 @@ export default function Scores() {
   const curWeek = isCur ? nowWeek : 99;
   const weeksWithData = sg ? Object.keys(sg.raw).map(Number).filter((w) => (sg.raw[w] ?? []).some((m) => m.matchup_id != null)).sort((a, b) => a - b) : [];
   const playable = weeksWithData.filter((w) => w <= Math.min(curWeek, 17));
-  const def = playable.filter((w) => w < curWeek || !isCur).pop() ?? playable[playable.length - 1] ?? 1;
+  // the current week by default (live or upcoming); past seasons open on their last week
+  const def = (isCur && playable.includes(curWeek) ? curWeek : playable[playable.length - 1]) ?? 1;
   const week = Number(sp.get('week') ?? def);
   const set = (k: string, v: string) => setSp((prev) => { const n = new URLSearchParams(prev); n.set(k, v); if (k === 'season') n.delete('week'); return n; }, { replace: true });
   const reg = sg?.regularWeeks ?? 14;
@@ -31,10 +33,13 @@ export default function Scores() {
       <div className="chips" role="tablist" aria-label="Season">{seasons.map((s) => <button key={s} role="tab" aria-selected={s === season} className={`chip ${s === season ? 'on' : ''}`} onClick={() => set('season', s)}>{s}</button>)}</div>
       {!sd || !sg ? <><div style={{ height: 10 }} /><Skeleton rows={6} /></> : (
         <>
-          <div className="weeksel" role="tablist" aria-label="Week" style={{ marginTop: 8 }}>
-            {playable.map((w) => <button key={w} role="tab" aria-selected={w === week} className={`chip ${w === week ? 'on' : ''} ${w > reg ? 'po' : ''}`} onClick={() => set('week', String(w))}>{w > reg ? `P${w - reg}` : `Wk ${w}`}</button>)}
+          <div className="wkpick">
+            <button className="chip" aria-label="Previous week" disabled={playable.indexOf(week) <= 0} onClick={() => set('week', String(playable[playable.indexOf(week) - 1]))}>‹</button>
+            <select aria-label="Week" value={week} onChange={(e) => set('week', e.target.value)}>
+              {playable.map((w) => <option key={w} value={w}>{wkLabel(w, reg, season)}</option>)}
+            </select>
+            <button className="chip" aria-label="Next week" disabled={playable.indexOf(week) >= playable.length - 1} onClick={() => set('week', String(playable[playable.indexOf(week) + 1]))}>›</button>
           </div>
-          <div className="muted" style={{ fontSize: 12, margin: '4px 0 0' }}>P = playoff weeks. Two-week finals show each week’s half here; the bracket on <Link to={`/explore/season/${season}`}>the season page</Link> has the totals.</div>
           <div className="grid g2" style={{ marginTop: 6 }}>
             <div>
               <WeekGames cur={sd} sg={sg} week={curWeek} sel={week} title={`${season} · ${week > reg ? `Playoffs, Week ${week}` : `Week ${week}`}`} labels={sg.games} summary />
@@ -50,6 +55,10 @@ export default function Scores() {
               {week < curWeek || !isCur ? <WeeklyAwards cur={sd} sg={sg} week={week} /> : <div className="card pad muted">Awards post once Week {week} is final.</div>}
             </aside>
           </div>
+          <details className="card pad" style={{ marginTop: 12 }}>
+            <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Results grid: every team, every week of {season}</summary>
+            <WeeklyGrid sd={sd} games={sg.games.filter((g) => g.type === 'regular')} raw={sg.raw} />
+          </details>
         </>
       )}
     </>
@@ -69,3 +78,10 @@ export function asOf(sd: SeasonData, gs: Game[]): SeasonData {
     return { ...t, wins, losses, ties, pf: Math.round(pf * 100) / 100, pa: Math.round(pa * 100) / 100 };
   }) };
 }
+
+
+const wkLabel = (w: number, reg: number, season: string) => {
+  if (w <= reg) return `Week ${w}${w === 1 && Number(season) >= 2026 ? ' · Rivalry Week' : ''}`;
+  const r = w - reg;
+  return Number(season) >= DIVISIONAL_FROM ? `Week ${w} · ${['Wild Card', 'Semifinals', 'Championship'][r - 1] ?? 'Playoffs'}` : `Week ${w} · Playoffs (round ${Math.ceil(r / 2)})`;
+};

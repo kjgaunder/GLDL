@@ -10,6 +10,10 @@ import { useValues } from './valueData';
 import { playerName, playerPositions } from '../lib/allData';
 import { DataTable, Skeleton } from '../components/kit';
 import { DataStatus, RuleLinks } from '../components/ui';
+import { useMyPerson } from '../lib/gameday';
+import { teamPeopleLabel } from '../lib/model';
+import type { SPlayer } from '../lib/sleeper';
+import type { PVal } from '../lib/values';
 
 const POS = ['ALL', 'QB', 'RB', 'WR', 'TE', 'FLEX', 'SUPERFLEX', 'K', 'DEF'];
 const FLEXES: Record<string, string[]> = { FLEX: ['RB', 'WR', 'TE'], SUPERFLEX: ['QB', 'RB', 'WR', 'TE'] };
@@ -78,6 +82,7 @@ export default function FreeAgents() {
     <>
       <div className="pagehead"><div><div className="eyebrow">{season} · Not on any GLDL roster</div><h1>Free agents</h1></div><DataStatus states={[current, players, stats]} /></div>
       <p className="muted small" style={{ margin: '0 0 8px' }}>Claims happen in Sleeper by waiver priority (<RuleLinks text="E1" />). Tap a column header to sort.</p>
+      {cur && V.vals && <SmartAdds cur={cur} rows={rows} vals={V.vals} players={players.data} />}
       <div className="fa-bar">
         <input type="search" placeholder="Search free agents" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search free agents" />
         <div className="weeksel" role="tablist" aria-label="Position">{POS.map((p) => <button key={p} role="tab" aria-selected={pos === p} className={`chip ${pos === p ? 'on' : ''}`} onClick={() => setPos(p)}>{p}</button>)}</div>
@@ -110,3 +115,35 @@ export default function FreeAgents() {
     </>
   );
 }
+
+
+/** Smart adds for your team: free agents who'd beat the weakest player you'd start at that spot, plus who to drop. */
+function SmartAdds({ cur, rows, vals, players }: { cur: NonNullable<ReturnType<typeof useLeague>['current']['data']>; rows: FRow[]; vals: Map<string, PVal>; players?: Record<string, SPlayer> }) {
+  const [me, setMe] = useMyPerson();
+  const mine = cur.teams.find((t) => me && t.people.includes(me as never));
+  if (!mine) return (
+    <div className="card pad" style={{ marginBottom: 10 }}><b>Smart adds</b><p className="small muted" style={{ margin: '4px 0 6px' }}>Pick your team to see which free agents would actually help you.</p>
+      <select aria-label="Your team" value="" onChange={(e) => setMe(e.target.value)}><option value="">Choose your team…</option>{cur.teams.map((t) => <option key={t.key} value={t.people[0]}>{t.teamName} ({teamPeopleLabel(t.people)})</option>)}</select></div>
+  );
+  const r = cur.rosters.find((x) => x.roster_id === mine.rosterId);
+  const ids = [...new Set([...(r?.players ?? []), ...(r?.reserve ?? [])])];
+  // how many of each position this lineup really uses (superflex makes QB2 a starter; four flexes add RB/WR/TE depth)
+  const NEED: Record<string, number> = { QB: 2, RB: 4, WR: 5, TE: 2, K: 1, DEF: 1 };
+  const win = (pid: string) => vals.get(pid)?.win ?? 0;
+  const bar = Object.fromEntries(Object.entries(NEED).map(([pos, n]) => { const mineAt = ids.filter((id) => playerPositions(players, id)[0] === pos).map(win).sort((a, b) => b - a); return [pos, mineAt[n - 1] ?? 0]; }));
+  const picks = rows.map((f) => ({ f, gain: win(f.pid) - (bar[f.pos] ?? 0) })).filter((x) => x.gain > 50).sort((a, b) => b.gain - a.gain).slice(0, 6);
+  const drop = ids.filter((id) => !(r?.reserve ?? []).includes(id)).map((id) => ({ id, v: vals.get(id)?.trade ?? 0 })).sort((a, b) => a.v - b.v).slice(0, 3);
+  return (
+    <section className="card pad" style={{ marginBottom: 10 }}>
+      <div className="sechead" style={{ marginTop: 0 }}><h3>Smart adds for {mine.teamName}</h3><button className="linkbtn small" onClick={() => setMe(null)}>change team</button></div>
+      {picks.length ? picks.map(({ f, gain }) => (
+        <div key={f.pid} className="ev"><div><span className={`pos ${f.pos}`}>{f.pos}</span> <Link to={`/explore/player/${f.pid}`}><b>{f.name}</b></Link> <span className="muted small">{f.nfl}{f.inj ? ` · ${f.inj}` : ''}</span>
+          <div className="small muted">Better this season than your {ordinalN(NEED[f.pos] ?? 1)} {f.pos} by {Math.round(gain).toLocaleString()} value{f.recent != null ? ` · ${f.recent.toFixed(dp())} pts lately` : ''}</div></div>
+          <span className="mono small">{Math.round(win(f.pid)).toLocaleString()}</span></div>
+      )) : <p className="small muted" style={{ margin: '4px 0' }}>No free agent beats the players you’d start right now. Check back after injuries and waivers.</p>}
+      {drop.length > 0 && <p className="small" style={{ margin: '8px 0 0' }}><b>Drop candidates:</b> {drop.map((d, i) => <span key={d.id}>{i > 0 && ', '}<Link to={`/explore/player/${d.id}`}>{playerName(players, d.id)}</Link> ({Math.round(d.v)})</span>)}</p>}
+      <p className="muted small" style={{ margin: '4px 0 0' }}>Compares each free agent’s this-season value with the weakest player you’d start at his position (2 QB, 4 RB, 5 WR, 2 TE with the flex spots). Suggestions only; claims happen in Sleeper.</p>
+    </section>
+  );
+}
+const ordinalN = (n: number) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}`;

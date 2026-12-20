@@ -13,30 +13,37 @@ export function weekScores(games: Game[]): WeekScore[] {
 export interface TeamAnalytics {
   key: string; games: number; wins: number; losses: number; ties: number; pf: number; pa: number; ppg: number; sd: number;
   allPlayW: number; allPlayL: number; allPlayT: number; allPlayPct: number; expectedWins: number; luck: number;
-  recentAllPlayPct: number; power: number; powerRank: number; pastSos: number; remainingSos: number | null; remainingGames: number;
+  recentAllPlayPct: number; medW: number; medL: number; medT: number; medianPct: number; recentMedianPct: number; power: number; powerRank: number; pastSos: number; remainingSos: number | null; remainingGames: number;
 }
 
 /**
- * All-play: each week, a team "plays" every other team's score. Expected wins = Σ weekly (teams outscored + ½ ties) / (n−1).
- * Luck = actual wins − expected wins.
- * Power score (0–100) = 60% season all-play % + 25% all-play % over the last 4 completed weeks + 15% actual win %.
+ * Vs. the median: each week a team "wins" if it outscores the league median that week. Expected wins = those median
+ * wins; Luck = actual wins − expected wins. (All-play against every team is still kept for reference.)
+ * Power score (0–100) = 40% median win % + 20% median win % over the last 4 weeks + 25% scoring + 15% actual win %.
  * Past SOS = opponents' average points per game (season), for opponents faced. Remaining SOS = same, for scheduled opponents.
  */
+const ppg_ = (xs: { points: number }[]) => (xs.length ? xs.reduce((t, w) => t + w.points, 0) / xs.length : 0);
 export function seasonAnalytics(games: Game[], keys: string[], remaining: { a: string; b: string }[] = []): TeamAnalytics[] {
   const ws = weekScores(games);
   const weeks = [...new Set(ws.map((w) => w.week))].sort((a, b) => a - b);
   const recent = new Set(weeks.slice(-4));
   const ppgOf = new Map<string, number>();
   for (const k of keys) { const s = ws.filter((w) => w.key === k); ppgOf.set(k, s.length ? s.reduce((t, w) => t + w.points, 0) / s.length : 0); }
+  // league median each week: the GLDL "vs. the league median" measure
+  const medOf = new Map<number, number>();
+  for (const wk of weeks) { const xs = ws.filter((w) => w.week === wk).map((w) => w.points).sort((a, b) => a - b); medOf.set(wk, xs.length ? (xs[Math.floor((xs.length - 1) / 2)] + xs[Math.ceil((xs.length - 1) / 2)]) / 2 : 0); }
+  const ppgs = [...ppgOf.values()]; const pMin = Math.min(...ppgs), pMax = Math.max(...ppgs);
   const out = keys.map((k) => {
     const mine = ws.filter((w) => w.key === k);
-    let apW = 0, apL = 0, apT = 0, exp = 0, rW = 0, rG = 0;
+    let apW = 0, apL = 0, apT = 0, rW = 0, rG = 0, mW = 0, mL = 0, mT = 0, rmW = 0, rmG = 0;
     for (const m of mine) {
       const others = ws.filter((w) => w.week === m.week && w.key !== k);
       const w = others.filter((o) => m.points > o.points).length, t = others.filter((o) => m.points === o.points).length, l = others.length - w - t;
       apW += w; apL += l; apT += t;
-      if (others.length) exp += (w + t / 2) / others.length;
       if (recent.has(m.week)) { rW += w + t / 2; rG += others.length; }
+      const md = medOf.get(m.week) ?? 0;
+      if (m.points > md) mW++; else if (m.points < md) mL++; else mT++;
+      if (recent.has(m.week)) { rmW += m.points > md ? 1 : m.points === md ? 0.5 : 0; rmG++; }
     }
     const wins = mine.filter((m) => m.points > m.oppPoints).length, ties = mine.filter((m) => m.points === m.oppPoints).length;
     const pf = mine.reduce((s, m) => s + m.points, 0), pa = mine.reduce((s, m) => s + m.oppPoints, 0);
@@ -45,13 +52,20 @@ export function seasonAnalytics(games: Game[], keys: string[], remaining: { a: s
     const apTot = apW + apL + apT;
     const allPlayPct = apTot ? (apW + apT / 2) / apTot : 0;
     const recentAllPlayPct = rG ? rW / rG : allPlayPct;
+    const medGames = mW + mL + mT; const medianPct = medGames ? (mW + mT / 2) / medGames : 0;
+    const recentMedianPct = rmG ? rmW / rmG : medianPct;
+    const exp = mW + mT / 2; // expected wins = wins against the league median
+    const ppgPct = pMax > pMin ? (ppg_(mine) - pMin) / (pMax - pMin) : 0.5;
     const winPct = mine.length ? (wins + ties / 2) / mine.length : 0;
     const opps = mine.map((m) => ppgOf.get(m.opp) ?? 0);
     const rem = remaining.filter((r) => r.a === k || r.b === k).map((r) => ppgOf.get(r.a === k ? r.b : r.a) ?? 0);
     return {
       key: k, games: mine.length, wins, losses: mine.length - wins - ties, ties, pf, pa, ppg, sd,
-      allPlayW: apW, allPlayL: apL, allPlayT: apT, allPlayPct, expectedWins: exp, luck: wins - exp, recentAllPlayPct,
-      power: 100 * (0.6 * allPlayPct + 0.25 * recentAllPlayPct + 0.15 * winPct), powerRank: 0,
+      allPlayW: apW, allPlayL: apL, allPlayT: apT, allPlayPct, recentAllPlayPct,
+      medW: mW, medL: mL, medT: mT, medianPct, recentMedianPct, expectedWins: exp, luck: wins - exp,
+      // Power (0–100): 40% record vs. the league median, 20% vs. the median over the last 4 weeks, 25% scoring
+      // (points per game, scaled from the league's lowest to highest), 15% actual win %.
+      power: 100 * (0.4 * medianPct + 0.2 * recentMedianPct + 0.25 * ppgPct + 0.15 * winPct), powerRank: 0,
       pastSos: opps.length ? opps.reduce((a, b) => a + b, 0) / opps.length : 0,
       remainingSos: rem.length ? rem.reduce((a, b) => a + b, 0) / rem.length : null, remainingGames: rem.length,
     };

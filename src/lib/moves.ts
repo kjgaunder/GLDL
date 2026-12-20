@@ -29,6 +29,11 @@ export interface SeasonMoves { season: string; transactions: STransaction[]; dra
  */
 export const ROSTER_IMPORT = { season: '2022', from: Date.UTC(2022, 6, 5, 0, 0), to: Date.UTC(2022, 6, 6, 6, 0) };
 export const STARTUP_DRAFT_SEASON = '2022';
+/** The July 5, 2022 startup draft that filled every roster when the league moved to Sleeper (15 rounds of veterans).
+ * The Aug 21, 2022 rookie draft (draft 850048519787102208, 6 rounds) is a real GLDL draft and stays a draft. */
+export const STARTUP_DRAFT_ID = '850040544435503104';
+export const isStartupDraft = (d: { draft_id: string; season: string; settings?: { rounds?: number } }) =>
+  d.draft_id === STARTUP_DRAFT_ID || (d.season === STARTUP_DRAFT_SEASON && d.draft_id !== '850048519787102208' && (d.settings?.rounds ?? 0) >= 10);
 /**
  * Feb 20, 2026: the supplemental draft for the three new teams (Colin, Curtis & Josiah, Creighton) was held in
  * person; the commissioner then entered the picks in Sleeper as commissioner moves (verified against Sleeper,
@@ -63,8 +68,8 @@ export function normalize(seasons: SeasonMoves[]): MoveEvent[] {
       for (const p of picks) {
         const orig = Number(slotMap[String(p.draft_slot)] ?? p.roster_id);
         const pick = pickAsset(draft.season, p.round, orig);
-        // The 2022 "draft" only loaded the existing 2021 rosters into Sleeper: it's part of the startup import, not a draft.
-        if (draft.season === STARTUP_DRAFT_SEASON) { ev.push({ id: `draft-${draft.draft_id}-${p.pick_no}`, kind: 'import', season: draft.season, leg: 0, ts: (draft.start_time ?? 0) + p.pick_no, legs: [{ asset: playerAsset(p.player_id), from: null, to: Number(p.roster_id) }] }); continue; }
+        // The July 2022 startup "draft" only loaded the existing 2021 rosters into Sleeper: it is part of the import. The Aug 2022 rookie draft is real.
+        if (isStartupDraft(draft)) { ev.push({ id: `draft-${draft.draft_id}-${p.pick_no}`, kind: 'import', season: draft.season, leg: 0, ts: (draft.start_time ?? 0) + p.pick_no, legs: [{ asset: playerAsset(p.player_id), from: null, to: Number(p.roster_id) }] }); continue; }
         ev.push({ id: `draft-${draft.draft_id}-${p.pick_no}`, kind: 'draft', season: draft.season, leg: 0, ts: (draft.start_time ?? 0) + p.pick_no, legs: [{ asset: playerAsset(p.player_id), from: null, to: Number(p.roster_id) }], draft: { round: p.round, pickNo: p.pick_no, slot: p.draft_slot, pick } });
       }
     }

@@ -13,6 +13,18 @@ import { allEvents } from '../lib/calendar';
 import { Countdown } from '../components/ui';
 import { teamLabelById } from '../lib/draftCenter';
 
+/** What happens in each stage, and what an owner needs to do, so everyone can follow along. */
+const STAGE_HELP: Record<string, { what: string; you: string; time?: string }> = {
+  agenda: { what: 'Arrival, fees and the plan for the night.', you: 'Pay $125 (plus $25 for pizza if you missed the playoffs).', time: '4 PM' },
+  awards: { what: 'The eight B2 awards and the Championship trophy.', you: 'Nothing. Just watch.', time: '4:30 PM' },
+  punishment: { what: 'Punishment ideas are revealed and voted down to one (B3).', you: 'Vote in each round from your phone.', time: '4:45 PM' },
+  proposals: { what: 'Each rule proposal is presented and discussed (A4).', you: 'Ask questions. Voting comes next.', time: '5 PM' },
+  voting: { what: 'Votes on the rule proposals. Six of ten Pass votes passes a rule.', you: 'Vote on each open ballot from your phone.', time: '5 PM' },
+  results: { what: 'Results of every closed vote.', you: 'Nothing. Totals are shown once a vote closes.' },
+  draft: { what: 'The seven-round league draft (G3).', you: 'First ten picks go on cards; the rest are made in Sleeper.', time: '6 PM' },
+  schedule: { what: 'Next season’s schedule, revealed week by week.', you: 'Nothing. Enjoy the reveal.', time: '~8 PM' },
+};
+
 const STAGES = [['agenda', 'Agenda'], ['awards', 'Awards'], ['punishment', 'Punishment'], ['proposals', 'Proposals'], ['voting', 'Voting'], ['results', 'Results'], ['draft', 'Draft'], ['schedule', 'Schedule']] as const;
 
 export default function Meeting() {
@@ -32,9 +44,7 @@ export default function Meeting() {
       <Head season={season}>
         <button className="chip" onClick={() => { const n = new URLSearchParams(sp); if (display) n.delete('display'); else n.set('display', '1'); setSp(n); }}>{display ? 'Phone view' : 'Shared display'}</button>
       </Head>
-      <div className="chips" role="tablist" aria-label="Meeting stage" style={{ marginBottom: 12 }}>
-        {STAGES.map(([k, l]) => <button key={k} role="tab" aria-selected={stage === k} className={`chip ${stage === k ? 'on' : ''}`} disabled={!official} onClick={() => act(api.setMeeting(season, true, k, null))}>{l}</button>)}
-      </div>
+      <MeetingStepper stage={stage} official={!!official} go={(k) => act(api.setMeeting(season, true, k, null))} />
       {!official && <div className="status" style={{ marginBottom: 8 }}>Following the officials’ screen. Updates every few seconds.</div>}
       {err && <div className="notice" role="alert">{err}</div>}
       {stage === 'agenda' && <><AgendaBuilder season={season} /><Agenda /><ExpectedFromLeague /></>}
@@ -44,6 +54,33 @@ export default function Meeting() {
       {(stage === 'voting' || stage === 'results') && <VotingStage season={season} results={stage === 'results'} />}
       {stage === 'draft' && <DraftStage />}
       {stage === 'schedule' && <ScheduleStage season={season} onError={setErr} />}
+    </div>
+  );
+}
+
+function MeetingStepper({ stage, official, go }: { stage: string; official: boolean; go: (k: string) => void }) {
+  const i = Math.max(0, STAGES.findIndex(([k]) => k === stage));
+  const help = STAGE_HELP[stage];
+  const next = STAGES[i + 1];
+  return (
+    <div className="mstep-wrap">
+      <ol className="mstep" aria-label="Meeting stages">
+        {STAGES.map(([k, l], n) => (
+          <li key={k} className={n < i ? 'done' : n === i ? 'now' : ''}>
+            <button disabled={!official} onClick={() => go(k)} aria-current={n === i ? 'step' : undefined}><b>{n < i ? '✓' : n + 1}</b><span>{l}</span></button>
+          </li>
+        ))}
+      </ol>
+      <div className="mnow card pad">
+        <div className="eyebrow">Now · step {i + 1} of {STAGES.length}{help?.time ? ` · about ${help.time}` : ''}</div>
+        <h2 style={{ margin: '4px 0' }}>{STAGES[i][1]}</h2>
+        {help && <p style={{ margin: '0 0 4px' }}>{help.what}</p>}
+        {help && <p className="small" style={{ margin: 0 }}><b>What you do:</b> {help.you}</p>}
+        <div className="row-between" style={{ marginTop: 8 }}>
+          <span className="muted small">{next ? <>Up next: <b>{next[1]}</b></> : 'Last step of the night.'}</span>
+          {official && <span className="chips"><button className="chip" disabled={i === 0} onClick={() => go(STAGES[i - 1][0])}>‹ Back</button><button className="chip on" disabled={!next} onClick={() => next && go(next[0])}>Next stage ›</button></span>}
+        </div>
+      </div>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { dp } from '../lib/format';
+import { dp, margin } from '../lib/format';
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { pairWeek, teamPeopleLabel, type Game, type SeasonData, type SeasonGames } from '../lib/model';
@@ -76,7 +76,7 @@ export function WeekSummary({ pairs, season, week }: { pairs: ReturnType<typeof 
       <Link to={`/team/${season}/${hi.rosterId}`} className="h2h-cell"><span className="eyebrow">High score</span><b className="mono">{hi.points.toFixed(dp())}</b><span className="muted" style={{ fontSize: 12 }}>{nm(hi)}</span></Link>
       <Link to={`/team/${season}/${lo.rosterId}`} className="h2h-cell"><span className="eyebrow">Low score</span><b className="mono">{lo.points.toFixed(dp())}</b><span className="muted" style={{ fontSize: 12 }}>{nm(lo)}</span></Link>
       <div className="h2h-cell"><span className="eyebrow">League average</span><b className="mono">{avg.toFixed(dp())}</b><span className="muted" style={{ fontSize: 12 }}>median {median.toFixed(dp())}</span></div>
-      <Link to={matchupLink(season, week, close.matchupId)} className="h2h-cell"><span className="eyebrow">Closest game</span><b className="mono">{Math.abs(close.a.points - close.b.points).toFixed(dp())}</b><span className="muted" style={{ fontSize: 12 }}>{nm(close.a)} vs {nm(close.b)}</span></Link>
+      <Link to={matchupLink(season, week, close.matchupId)} className="h2h-cell"><span className="eyebrow">Closest game</span><b className="mono">{margin(Math.abs(close.a.points - close.b.points))}</b><span className="muted" style={{ fontSize: 12 }}>{nm(close.a)} vs {nm(close.b)}</span></Link>
       <Link to={matchupLink(season, week, blow.matchupId)} className="h2h-cell"><span className="eyebrow">Biggest margin</span><b className="mono">{Math.abs(blow.a.points - blow.b.points).toFixed(dp())}</b><span className="muted" style={{ fontSize: 12 }}>{nm(blow.a.points > blow.b.points ? blow.a : blow.b)} won</span></Link>
       {unlucky && <Link to={`/team/${season}/${unlucky.rosterId}`} className="h2h-cell"><span className="eyebrow">Best losing score</span><b className="mono">{unlucky.points.toFixed(dp())}</b><span className="muted" style={{ fontSize: 12 }}>{nm(unlucky)}{unlucky.points > median ? ', above the median' : ''}</span></Link>}
     </div>

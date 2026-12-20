@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useByes } from '../lib/byes';
 import { dp } from '../lib/format';
 import { useMemo } from 'react';
@@ -52,6 +53,9 @@ export default function Matchup() {
   const done = !live && !upcoming;
   const wa = done ? (pa.actual > pb.actual ? 1 : pa.actual < pb.actual ? 0 : 0.5) : winChance(pa.projected, pb.projected);
   const slots = sd.league.roster_positions.filter((p) => p !== 'BN');
+  // each starter's GLDL average before this week, to show whether this week was above or below his norm
+  const avg = new Map<string, number>();
+  if (moves.data) for (const pid of [...(ma.starters ?? []), ...(mb.starters ?? [])]) { if (!pid || pid === '0') continue; const xs = moves.data.wr.filter((w) => w.season === season && w.week < week && w.players.includes(pid)).map((w) => w.pp[pid] ?? 0).filter((x) => x > 0); if (xs.length) avg.set(pid, xs.reduce((a, b) => a + b, 0) / xs.length); }
   return (
     <>
       <Head season={season} week={week} />
@@ -70,13 +74,14 @@ export default function Matchup() {
         {!done && <div className="mono" style={{ fontSize: 11, opacity: .7, marginTop: 6 }}>Projections: RotoWire via Sleeper, scored with GLDL settings. Win chance assumes about a 25-point swing either way.</div>}
       </section>
 
+      {(ma.starters?.length || mb.starters?.length) ? <KeyMoments ta={ta} tb={tb} ma={ma} mb={mb} players={players.data} idx={idx} slots={slots} all={sd.league.roster_positions} done={done} /> : null}
       <div className="grid g2" style={{ marginTop: 16 }}>
         <section>
           <div className="sechead"><h2>Starting lineups</h2><span className="eyebrow">{done ? 'Final points' : 'Points · projection'}</span></div>
           {!(ma.starters?.length || mb.starters?.length) ? <div className="card empty">Sleeper didn’t send lineups for this week{isFixtureMode() ? ' (the offline preview only has team totals)' : ''}.</div> : <div className="card" style={{ overflow: 'hidden' }}>
             <div className="lineups">
               {slots.map((slot, i) => (
-                <LineRow key={i} slot={slot} a={ma.starters?.[i]} b={mb.starters?.[i]} pa={ma.starters_points?.[i]} pb={mb.starters_points?.[i]} players={players.data} idx={idx} showProj={!done} byeTeams={byeTeams} />
+                <LineRow key={i} slot={slot} a={ma.starters?.[i]} b={mb.starters?.[i]} pa={ma.starters_points?.[i]} pb={mb.starters_points?.[i]} players={players.data} idx={idx} showProj={!done} byeTeams={byeTeams} avg={avg} />
               ))}
               <div className="lu-row" style={{ background: 'var(--tint)' }}><span className="pn">Total</span><span className="pp"><Num value={pa.actual} /></span></div>
               <div className="lu-slot" style={{ background: 'var(--tint)' }} />
@@ -90,7 +95,7 @@ export default function Matchup() {
           </div>
         </section>
         <aside className="grid" style={{ alignContent: 'start' }}>
-          <Notes sd={sd} ta={ta} tb={tb} ma={ma} mb={mb} week={week} players={players.data} idx={idx} />
+          <Notes sd={sd} ta={ta} tb={tb} ma={ma} mb={mb} week={week} players={players.data} idx={idx} byeTeams={byeTeams} done={done} />
           <History ta={ta} tb={tb} />
           <Trades ta={ta} tb={tb} sd={sd} events={moves.data?.events} players={players.data} seasons={all.data?.seasons ?? [sd]} />
         </aside>
@@ -115,12 +120,12 @@ function TeamHead({ t, pts, live, upcoming, right }: { t: Team; pts: { actual: n
   );
 }
 
-function PlayerCell({ pid, pts, players, idx, showProj, right, byeTeams }: { pid?: string; pts?: number; players?: Record<string, SPlayer>; idx?: LineIndex; showProj: boolean; right?: boolean; byeTeams?: Set<string> }) {
+function PlayerCell({ pid, pts, players, idx, showProj, right, byeTeams, avg }: { pid?: string; pts?: number; players?: Record<string, SPlayer>; idx?: LineIndex; showProj: boolean; right?: boolean; byeTeams?: Set<string>; avg?: number }) {
   if (!pid || pid === '0') return <div className={`lu-row empty ${right ? 'right' : ''}`}>{right && <span className="pp">—</span>}<span className="pn">Empty</span>{!right && <span className="pp">—</span>}</div>;
   const p = players?.[pid];
   const l = idx?.get(pid);
   const pos = playerPositions(players, pid)[0] ?? '';
-  const meta = [pos, p?.team ?? l?.line.team, l?.line.opponent ? `vs ${l.line.opponent}` : null, (p as { injury_status?: string } | undefined)?.injury_status].filter(Boolean).join(' · ');
+  const meta = [pos, p?.team ?? l?.line.team, l?.line.opponent ? `vs ${l.line.opponent}` : null, (p as { injury_status?: string } | undefined)?.injury_status, avg != null ? `avg ${avg.toFixed(dp())}` : null].filter(Boolean).join(' · ');
   const name = <Link to={`/explore/player/${pid}`} style={{ color: 'inherit' }}>{playerName(players, pid)}</Link>;
   const onBye = !!p?.team && !!byeTeams?.has(p.team) && !pts;
   const val = onBye ? <span className="pp"><span className="tag">BYE</span></span> : <span className="pp">{(pts ?? 0).toFixed(dp())}{showProj && l && <small>{l.pts.toFixed(dp())} proj</small>}</span>;
@@ -129,12 +134,12 @@ function PlayerCell({ pid, pts, players, idx, showProj, right, byeTeams }: { pid
     : <div className="lu-row"><span style={{ minWidth: 0 }}><span className="pn" style={{ display: 'block' }}>{name}</span><span className="pm" style={{ display: 'block' }}>{meta}</span></span>{val}</div>;
 }
 
-function LineRow({ slot, a, b, pa, pb, players, idx, showProj, byeTeams }: { slot: string; a?: string; b?: string; pa?: number; pb?: number; players?: Record<string, SPlayer>; idx?: LineIndex; showProj: boolean; byeTeams?: Set<string> }) {
+function LineRow({ slot, a, b, pa, pb, players, idx, showProj, byeTeams, avg }: { slot: string; a?: string; b?: string; pa?: number; pb?: number; players?: Record<string, SPlayer>; idx?: LineIndex; showProj: boolean; byeTeams?: Set<string>; avg?: Map<string, number> }) {
   return (
     <>
-      <PlayerCell pid={a} pts={pa} players={players} idx={idx} showProj={showProj} byeTeams={byeTeams} />
+      <PlayerCell pid={a} pts={pa} players={players} idx={idx} showProj={showProj} byeTeams={byeTeams} avg={a ? avg?.get(a) : undefined} />
       <div className="lu-slot"><span className={`pos ${slot}`}>{SLOT_LABEL[slot] ?? slot}</span></div>
-      <PlayerCell pid={b} pts={pb} players={players} idx={idx} showProj={showProj} right byeTeams={byeTeams} />
+      <PlayerCell pid={b} pts={pb} players={players} idx={idx} showProj={showProj} right byeTeams={byeTeams} avg={b ? avg?.get(b) : undefined} />
     </>
   );
 }
@@ -156,21 +161,78 @@ function Bench({ m, t, players, idx, slots, done }: { m: SMatchup; t: Team; play
   );
 }
 
-function Notes({ sd, ta, tb, ma, mb, week, players, idx }: { sd: SeasonData; ta: Team; tb: Team; ma: SMatchup; mb: SMatchup; week: number; players?: Record<string, SPlayer>; idx?: LineIndex }) {
-  const notes: string[] = [];
+function Notes({ sd, ta, tb, ma, mb, week, players, idx, byeTeams, done }: { sd: SeasonData; ta: Team; tb: Team; ma: SMatchup; mb: SMatchup; week: number; players?: Record<string, SPlayer>; idx?: LineIndex; byeTeams?: Set<string>; done?: boolean }) {
+  const notes: ReactNode[] = [];
   const team = (pid: string) => players?.[pid]?.team ?? idx?.get(pid)?.line.team;
   const opp = (pid: string) => idx?.get(pid)?.line.opponent;
+  const pos = (pid: string) => playerPositions(players, pid)[0];
+  const L = (pid: string) => <Link to={`/explore/player/${pid}`}>{playerName(players, pid)}</Link>;
   const sa = (ma.starters ?? []).filter((p) => p && p !== '0'), sb = (mb.starters ?? []).filter((p) => p && p !== '0');
+  const side = [[ta, ma, sa], [tb, mb, sb]] as const;
+  // players on the same NFL team or in the same NFL game, across the two lineups
   for (const x of sa) for (const y of sb) {
-    if (team(x) && team(x) === team(y)) notes.push(`${playerName(players, x)} and ${playerName(players, y)} both play for ${team(x)}.`);
-    else if (opp(x) && opp(x) === team(y)) notes.push(`${playerName(players, x)} (${team(x)}) and ${playerName(players, y)} (${team(y)}) are in the same NFL game.`);
+    if (team(x) && team(x) === team(y)) notes.push(<>{L(x)} and {L(y)} both play for {team(x)}: one offense, two GLDL teams.</>);
+    else if (opp(x) && opp(x) === team(y)) notes.push(<>{L(x)} ({team(x)}) and {L(y)} ({team(y)}) are in the same NFL game{pos(x) === 'DEF' || pos(y) === 'DEF' ? ', and one is a defense facing the other' : ''}.</>);
+  }
+  for (const [t, m, st] of side) {
+    // stacks: a QB with his own receivers on the same GLDL lineup
+    for (const q of st.filter((p) => pos(p) === 'QB')) { const mates = st.filter((p) => p !== q && ['WR', 'TE', 'RB'].includes(pos(p) ?? '') && team(p) && team(p) === team(q)); if (mates.length) notes.push(<>{teamPeopleLabel(t.people)} is stacking {L(q)} with {mates.map((p, i) => <span key={p}>{i > 0 && ', '}{L(p)}</span>)} ({team(q)}).</>); }
+    // lineup problems: empty slots, players on bye, players ruled out
+    const empty = (m.starters ?? []).filter((p) => !p || p === '0').length;
+    if (empty) notes.push(<>{teamPeopleLabel(t.people)} has {empty} empty starting spot{empty > 1 ? 's' : ''}.</>);
+    for (const p of st) { const tm = team(p); if (tm && byeTeams?.has(tm) && !(m.players_points?.[p])) notes.push(<>{L(p)} is starting for {teamPeopleLabel(t.people)} on a bye week.</>); }
+    if (!done) for (const p of st) { const inj = players?.[p]?.injury_status; if (inj && ['Out', 'IR', 'Doubtful', 'Suspended'].includes(inj)) notes.push(<>{L(p)} is listed {inj} and starting for {teamPeopleLabel(t.people)}.</>); }
   }
   void sd; void week;
   return (
     <section className="card pad">
       <h3>Matchup notes</h3>
-      {notes.length ? notes.slice(0, 8).map((n, i) => <div key={i} className="ev" style={{ fontSize: 14 }}>{n}</div>) : <div className="muted" style={{ fontSize: 14, marginTop: 6 }}>{idx ? 'No starters share an NFL team or game this week.' : 'Opponent details load with Sleeper projections.'}</div>}
-      <div className="muted" style={{ fontSize: 12.5, marginTop: 6 }}><People ids={ta.people} plain /> vs <People ids={tb.people} plain /></div>
+      {notes.length ? notes.slice(0, 10).map((n, i) => <div key={i} className="ev" style={{ fontSize: 14 }}><div>{n}</div></div>) : <div className="muted" style={{ fontSize: 14, marginTop: 6 }}>{idx ? 'No shared NFL teams, stacks or lineup problems this week.' : 'Opponent details load from Sleeper’s weekly stats.'}</div>}
+      <div className="muted" style={{ fontSize: 12.5, marginTop: 6 }}><People ids={ta.people} /> vs <People ids={tb.people} /></div>
+    </section>
+  );
+}
+
+/** The story of the game: who carried each side, the swing player, bench mistakes, and a position-by-position battle. */
+function KeyMoments({ ta, tb, ma, mb, players, idx, slots, all, done }: { ta: Team; tb: Team; ma: SMatchup; mb: SMatchup; players?: Record<string, SPlayer>; idx?: LineIndex; slots: string[]; all: string[]; done: boolean }) {
+  const pts = (m: SMatchup, p: string) => (done ? m.players_points?.[p] ?? 0 : idx?.get(p)?.pts ?? 0);
+  const L = (pid: string) => <Link to={`/explore/player/${pid}`}>{playerName(players, pid)}</Link>;
+  const total = (m: SMatchup) => (done ? m.points ?? 0 : (m.starters ?? []).reduce((t, p) => t + (p && p !== '0' ? pts(m, p) : 0), 0));
+  const sides = [{ t: ta, m: ma }, { t: tb, m: mb }].map((x) => {
+    const st = (x.m.starters ?? []).filter((p) => p && p !== '0');
+    const top = [...st].sort((a, b) => pts(x.m, b) - pts(x.m, a));
+    const opt = done && players && x.m.players_points ? optimalLineup((x.m.players ?? []).map((id) => ({ id, positions: playerPositions(players, id), points: x.m.players_points![id] ?? 0 })), all).total : null;
+    // best single bench swap: a bench player who outscored a starter he could have replaced
+    let swap: { in: string; out: string; gain: number } | null = null;
+    if (done && players) for (const b of (x.m.players ?? []).filter((p) => !st.includes(p))) for (const [i, s] of (x.m.starters ?? []).entries()) {
+      if (!s || s === '0') continue; const slot = slots[i]; const ok = slot === 'FLEX' ? ['RB', 'WR', 'TE'] : slot === 'SUPER_FLEX' ? ['QB', 'RB', 'WR', 'TE'] : [slot];
+      if (!playerPositions(players, b).some((q) => ok.includes(q))) continue; const g = pts(x.m, b) - pts(x.m, s); if (g > 0 && (!swap || g > swap.gain)) swap = { in: b, out: s, gain: g };
+    }
+    return { ...x, st, top, total: total(x.m), opt, swap };
+  });
+  const [A, B] = sides; const lead = A.total >= B.total ? A : B, trail = lead === A ? B : A; const marginPts = lead.total - trail.total;
+  const swing = done && marginPts > 0 ? lead.top.find((p) => pts(lead.m, p) > marginPts) : undefined;
+  const flip = done ? sides.find((x) => x !== lead && x.opt != null && x.opt > lead.total) : undefined;
+  const groups = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'];
+  const byPos = (x: typeof A) => Object.fromEntries(groups.map((g) => [g, x.st.filter((p) => playerPositions(players, p)[0] === g).reduce((t, p) => t + pts(x.m, p), 0)]));
+  const pa = byPos(A), pb = byPos(B);
+  return (
+    <section style={{ marginTop: 14 }}>
+      <div className="sechead"><h2>{done ? 'Key moments' : 'What to watch'}</h2></div>
+      <div className="km-grid">
+        {sides.map((x) => x.top[0] && (
+          <div key={x.t.key} className="card pad km"><div className="eyebrow">{done ? 'Carried' : 'Projected leader'} · {teamPeopleLabel(x.t.people)}</div><div><b>{L(x.top[0])}</b> <span className="mono">{pts(x.m, x.top[0]).toFixed(dp())}</span></div>{x.top[1] && <div className="small muted">then {L(x.top[1])} {pts(x.m, x.top[1]).toFixed(dp())}</div>}</div>
+        ))}
+        {swing && <div className="card pad km"><div className="eyebrow">Difference maker</div><div>{L(swing)} scored {pts(lead.m, swing).toFixed(dp())} for {teamPeopleLabel(lead.t.people)}, more than the {marginPts.toFixed(dp())}-point margin.</div></div>}
+        {done && sides.map((x) => x.swap && <div key={'s' + x.t.key} className="card pad km"><div className="eyebrow">Bench call · {teamPeopleLabel(x.t.people)}</div><div>Starting {L(x.swap.in)} over {L(x.swap.out)} was worth +{x.swap.gain.toFixed(dp())}.{x.opt != null && x.opt - x.total > 0.01 ? ` Best possible lineup: ${x.opt.toFixed(dp())}.` : ''}</div></div>)}
+        {flip && <div className="card pad km km-alert"><div className="eyebrow">Should have won</div><div>{teamPeopleLabel(flip.t.people)}’s best lineup ({flip.opt!.toFixed(dp())}) beats the {lead.total.toFixed(dp())} that won it.</div></div>}
+      </div>
+      <div className="card pad" style={{ marginTop: 8 }}>
+        <div className="eyebrow" style={{ marginBottom: 6 }}>Position battle{done ? '' : ' (projected)'}</div>
+        {groups.filter((g) => pa[g] || pb[g]).map((g) => { const tot = Math.max(1, pa[g] + pb[g]); return (
+          <div key={g} className="pb-row"><span className="mono">{pa[g].toFixed(dp())}</span><span className="pb-bar"><i style={{ width: `${(pa[g] / tot) * 100}%` }} className={pa[g] >= pb[g] ? 'w' : ''} /><b className={`pos ${g}`}>{g}</b><i style={{ width: `${(pb[g] / tot) * 100}%` }} className={pb[g] > pa[g] ? 'w' : ''} /></span><span className="mono">{pb[g].toFixed(dp())}</span></div>); })}
+        <div className="small muted" style={{ marginTop: 4 }}>Points by position from starters, flex spots counted by each player’s position. Left: {teamPeopleLabel(ta.people)} · right: {teamPeopleLabel(tb.people)}.</div>
+      </div>
     </section>
   );
 }

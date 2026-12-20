@@ -97,7 +97,7 @@ export const RULEBOOK_2027: Rulebook = {
       { id: 'D1', title: 'Roster limits and injured reserve', blocks: [
         tbl(['Category', 'Limit or eligibility'], [
           ['Active roster', '27 players, including starters'], ['Injured reserve (IR)', '4 additional spots'],
-          ['Position limits, including IR', '5 QBs, 3 kickers and 3 defenses'], ['RB, WR and TE', 'No separate position limits'],
+          ['Position limits (active roster; IR and taxi do not count)', '5 QBs, 3 kickers and 3 defenses'], ['RB, WR and TE', 'No separate position limits'],
         ]),
         p('Sleeper designations Out, NA, DNR/Holdout and Doubtful qualify for IR. Suspended players do not qualify. Sleeper locks roster moves if a team exceeds the roster limit or keeps an ineligible player on IR.'),
       ] },

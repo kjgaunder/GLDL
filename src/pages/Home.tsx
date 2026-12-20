@@ -10,6 +10,8 @@ import { HISTORY } from '../data/history';
 import { MatchRows, Countdown, DataStatus, People, Trophy, realError } from '../components/ui';
 import { MyTeamPicker, WeekGames } from './HomeParts';
 import { HomeTiles } from './HomeTiles';
+import { AwardSnapshot } from '../components/AwardRace';
+import { useAll, useMoves, usePlayers } from './exploreData';
 import { BracketTree, BMini } from '../components/BracketTree';
 import { NewsTicker } from './News';
 import { SeasonReview } from './SeasonReview';
@@ -40,6 +42,10 @@ export default function Home() {
           <h1>{greeting(now, auth.member?.display_name)}</h1>
         </div>
       </div>
+      {/* Scores first during the season: your matchup sorts to the top */}
+      {cur && (phase === 'regular' || phase === 'playoffs') && <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, margin: '0 0 8px', flexWrap: 'wrap' }}><MyTeamPicker cur={cur} /><Link to="/scores" className="eyebrow">All weeks & scores ›</Link></div>}
+      {cur && sg && phase === 'playoffs' && week <= 17 && <WeekGames cur={cur} sg={sg} week={week} sel={week} title={`Week ${week} games`} labels={sg.games} />}
+      {cur && sg && phase === 'regular' && <RegularHome cur={cur} sg={sg} week={week} part="games" />}
       {nextEv && (
         <Link to={`/calendar?event=${nextEv.id}`} className="card next-ev">
           <div><div className="eyebrow">Next up</div><b>{nextEv.title}</b><div className="muted" style={{ fontSize: 13 }}>{nextEv.whenLabel}</div></div>
@@ -47,12 +53,11 @@ export default function Home() {
         </Link>
       )}
       <Announcements />
+      {cur && (phase === 'regular' || phase === 'playoffs') && <HomeAwards />}
       <HomeTiles cur={cur} />
       {cur && (phase === 'regular' || phase === 'playoffs') && <Suspense fallback={null}><HomeAround /></Suspense>}
       <NewsTicker />
-      {cur && (phase === 'regular' || phase === 'playoffs') && <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, margin: '-4px 0 8px', flexWrap: 'wrap' }}><MyTeamPicker cur={cur} /><Link to="/scores" className="eyebrow">All weeks & scores ›</Link></div>}
       {err && !cur && <ErrorPanel error={err} />}
-      {cur && sg && phase === 'playoffs' && week <= 17 && <WeekGames cur={cur} sg={sg} week={week} sel={week} title={`Week ${week} games`} labels={sg.games} />}
       {cur && sg && phase === 'playoffs' && <><div style={{ display: 'flex', justifyContent: 'flex-end', margin: '0 0 4px' }}><label className="small" style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={showScores} onChange={(e) => { setShowScores(e.target.checked); try { localStorage.setItem('gldl.homeScores', e.target.checked ? '1' : '0'); } catch { /* storage off */ } }} />Show scores in brackets</label></div><PlayoffBrackets cur={cur} sg={sg} week={week} noScores={!showScores} /></>}
       <div style={{ marginTop: 14 }}>
         <div>
@@ -62,7 +67,7 @@ export default function Home() {
               <ExpandableStandings cur={cur} sg={sg} />
             </section>
           )}
-          {cur && sg && phase === 'regular' && <RegularHome cur={cur} sg={sg} week={week} />}
+          {cur && sg && phase === 'regular' && <RegularHome cur={cur} sg={sg} week={week} part="standings" />}
           {cur && phase === 'offseason' && <OffseasonHome cur={cur} sg={sg} />}
           {cur && !sg && games.loading && <div className="card empty">Loading matchups…</div>}
         </div>
@@ -135,10 +140,16 @@ export function PlayoffBrackets({ cur, sg, week, noScores }: { cur: SeasonData; 
   );
 }
 
-function RegularHome({ cur, sg, week }: { cur: SeasonData; sg: SeasonGames; week: number }) {
+function RegularHome({ cur, sg, week, part }: { cur: SeasonData; sg: SeasonGames; week: number; part: 'games' | 'standings' }) {
   const [sel, setSel] = useState(week);
   useEffect(() => setSel(week), [week]);
   const reg = sg.regularWeeks;
+  if (part === 'standings') return (
+    <section>
+      <div className="sechead"><h2>Division standings</h2><Link to="/league" className="eyebrow">Full standings ›</Link></div>
+      <ExpandableStandings cur={cur} sg={sg} />
+    </section>
+  );
   return (
     <>
       <div className="weeksel" role="tablist" aria-label="Week">
@@ -147,10 +158,6 @@ function RegularHome({ cur, sg, week }: { cur: SeasonData; sg: SeasonGames; week
         ))}
       </div>
       <WeekGames cur={cur} sg={sg} week={week} sel={sel} title={sel === 1 ? 'Rivalry Week' : `Week ${sel} games`} />
-      <section>
-        <div className="sechead"><h2>Division standings</h2><Link to="/league" className="eyebrow">Full standings ›</Link></div>
-        <ExpandableStandings cur={cur} sg={sg} />
-      </section>
     </>
   );
 }
@@ -249,5 +256,20 @@ export function ExpandableStandings({ cur, sg }: { cur: SeasonData; sg: SeasonGa
       <StandingsTables cur={cur} games={reg} compact={!full} raw={full ? sg.raw : undefined} />
       <button className="btn ghost" style={{ marginTop: 6 }} aria-expanded={full} onClick={() => setFull(!full)}>{full ? 'Show fewer columns' : 'Show all standings columns'}</button>
     </>
+  );
+}
+
+/** Projected awards on Home during the season: MVP, Manager of the Year and Unluckiest Team, with pace. */
+function HomeAwards() {
+  const { current, games } = useLeague();
+  const all = useAll(); const moves = useMoves(all.data); const players = usePlayers();
+  const sd = current.data; const sg = games.data;
+  if (!sd || !sg) return null;
+  const lastWk = Math.max(0, ...sg.games.filter((g) => g.final && g.type === 'regular').map((g) => g.weeks[0]));
+  return (
+    <section>
+      <div className="sechead"><h2>{lastWk < sg.regularWeeks ? 'Projected awards' : 'Award leaders'}</h2><Link className="eyebrow" to="/league/around?tab=league">All 8 awards ›</Link></div>
+      <AwardSnapshot sd={sd} games={sg.games} wr={moves.data?.wr ?? []} regW={sg.regularWeeks} lastWk={lastWk} players={players.data as never} />
+    </section>
   );
 }

@@ -137,3 +137,59 @@ Status: [x] done and verified · [~] partly done (see note) · [ ] not started �
 - [x] More names link: award winners, keeper lists, recap players, manager season-by-season team names
 - [x] What could have been → Best possible roster: today's roster with missed draft/waiver pickups swapped in and value-losing trades undone, top 27 by value, list of every change
 - [x] Payouts corrected to the real numbers: $1,250 pool, 1st $875, 2nd $250, 3rd $125 (current rulebook F4, home and brackets). The archived 2026–27 Pre-Draft Edition is left as it was written.
+- [x] Page crash guard: if a page errors, it shows the error and a Reload button instead of a blank screen; other pages keep working. Record book margins keep decimals under a point.
+- [x] Best possible roster only swaps in players on an NFL team today with real value; trades are undone only when the players coming back are worth more today.
+- [x] 2022 drafts split correctly: only the July 5 startup draft (15 rounds, roster load) is treated as the import; the Aug 21, 2022 rookie draft (6 rounds: Breece Hall, Kenneth Walker…) is back as a real GLDL draft everywhere (draft classes, picks, player histories, what could have been).
+
+## Walkthrough round (Dec 20 afternoon)
+- [x] Home: this week's scores first (your matchup on top), then Next up, tiles, news
+- [x] League tab: one row of pages (Standings, Scores, Playoffs, Power & odds, Recaps, Around the League, Calendar); Record book, Score records and What If moved to History
+- [x] Standings: leaders strip; team cards with clinch/odds, power rank, PF rank, games back, this week's opponent; tap to expand; standings-over-time chart; "All stats" button
+- [x] Scores: week dropdown with ‹ › and named playoff weeks; results grid moved here
+- [x] Matchup: Key moments (carried, difference maker, bench calls, should-have-won), position battle, season averages, smarter notes
+- [x] Playoffs: prize & stakes panel, stacked brackets on phones, road for each playoff team
+- [x] Vs. the league median replaces all-play for expected wins, luck and power; Power & odds merged into one page
+- [x] Player page: week-by-week for any season with year-vs-year compare, game log, plain-language GLDL history timeline, clearer value section, Compare button
+- [x] New pages: Player stats (last N games, stats only) and Compare players
+- [x] Values: team-by-team values by position and picks
+- [x] Trade calculator: find any player or pick on any team
+- [x] Free agents: Smart adds for your team plus drop candidates
+- [x] Kickers and defenses rated on their own scale (ranked only against their position; left out of overall ranks and the main values list)
+- [x] "Inside the number" breakdown on every player's value (scoring vs replacement, form, availability, age curve, consistency, market vs GLDL model)
+- [x] Merged without removing: Search & news, Rosters (+ Started vs. bench), Records (Record book + Score records), Managers (+ All-time table), What if (both pages)
+- [x] Trophy room: newest champion biggest, shrinking with age
+- [x] Manager pages: career / season at a glance (trades and top partner, adds, draft picks, best week, biggest win, worst loss, nemesis, favorite opponent)
+- [x] Head-to-head: every-meeting margin chart, current streak, average scores
+
+## Walkthrough round 3 (Dec 20 evening): Draft, Rules, Meeting
+- [x] Draft Center split into tabs: Lottery · Order & picks · Pick values · History
+- [x] Lottery odds chart (chance at each of 1.01–1.04, average landing spot, chance to move up or drop); entry table folded; 10,000 practice draws checked against the exact odds
+- [x] Draft capital by team (next three drafts, split by year, tap for each pick's value, league-average marker)
+- [x] What a pick is worth: value by slot for each round, with a current player of similar value
+- [x] Pick trading: picks sent and received per team since 2022
+- [x] Past first rounds: who was picked, by whom (and via whom), and what they're worth now
+- [x] Rules: quick-answer cards, section jump bar, "In plain words" for every current rule, smarter search (payout, money, IR, keeper…)
+- [x] New rule visuals: schedule (C2), tiebreak ladder (C4), roster spots (D1), lineup (D3), add/trade windows (E1/E2), payouts (F4), punishment steps (B3), example scoring (H1/H2), points/yards allowed chart (I3)
+- [x] Rulebook D1 now says IR and taxi don't count toward position limits
+- [x] Meeting: numbered stage tracker with "Now / What you do / Up next" and Back / Next for officials
+- [x] Awards: week-by-week race (MVP, Manager of the Year, Unluckiest) with projected pace lines
+
+## Walkthrough round 4: Keepers, Calendar, More, Votes, Random timeline
+- [x] Keepers page: tabs Plan my keepers (suggested best 20 within limits, tick to adjust, kept value, position mix, toughest call) · Every team (value kept vs cut, likely cuts, bubble) · Likely cuts (best players likely released league-wide, by position)
+- [x] Calendar: Up next card with countdown, the two events after it, league-year strip with a Today marker, show/hide chips by kind
+- [x] More tab: Votes and Proposals merged into one chip (Ballots & results / Suggest a change); menu page is an icon grid with live countdowns
+- [x] Votes and Proposals: five-step "how a rule change works" tracker with the current step highlighted, plus "what you can do here"
+- [x] What if → Random timeline: random but realistic alternate decisions (nearby draft picks, same-position waiver adds within two weeks, skipped trades), roll again, "how different" setting, roster and value vs. reality (tests added)
+
+## Round 5: team hub, trade finder, Rivalry Week
+- [x] Teams page (League → Teams): every team's identity (Dynasty power / Win-now contender / Building for later / Needs a reset / In the middle), win-now, long-term and draft-capital ranks, thin spots
+- [x] Team page "Outlook & trades" tab: identity and advice, position strength vs. league average with upgrade links, age profile, most valuable players, thin spots and partner teams, offseason checklist
+- [x] Trade finder (Players → Trade finder): Get a player (fair 1–3 piece offers, keep-starters option, opens in the calculator), Fill a need (upgrades your bench and picks can pay for), Best partners (strong where you're thin); tests added
+- [x] Rivalry Week (History → Head-to-head → Rivalry Week): next season's rival pairs by matching division seed after Week 14 (they change every year), each pair's all-time record and streak, plus this season's Week 1 games and rematches. Rule C2 help text updated: rivals change yearly.
+
+## Final pass (Dec 20)
+- [x] Scores opens on the current week (live or upcoming); past seasons open on their last week
+- [x] Projected awards on Home during the season (MVP, Manager of the Year, Unluckiest Team, with pace and the runner-up gap); "All 8 awards" link
+- [x] Phone polish: power rankings table readable (notes hidden on phones), Rulebook quick answers show 6 with "Show all"
+- [x] Pre-upload checks: 250 tests, build, every page at phone and laptop sizes (no errors, overflow, NaN/undefined), internal links, no secret keys, no phone numbers in hosted PDFs
+- [x] public/_redirects: the RosterAudit proxy file must live in public/ so Netlify deploys it

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { allEvents, type Resolved } from '../lib/calendar';
-import { EventRow, RuleLinks } from '../components/ui';
+import { Countdown, EventRow, RuleLinks } from '../components/ui';
 import { useNow } from '../lib/hooks';
 import { fmtDate, ymdET } from '../lib/time';
 
@@ -26,6 +26,8 @@ export default function Calendar() {
           <button role="tab" aria-selected={view === 'month'} className={`chip ${view === 'month' ? 'on' : ''}`} onClick={() => setView('month')}>Month</button>
         </div>
       </div>
+      <UpNext evs={evs} first={upcomingIdx} />
+      <YearStrip evs={evs} now={now} />
       {view === 'list' ? <ListView evs={evs} firstUpcoming={upcomingIdx} /> : <MonthView evs={evs} now={now} />}
     </>
   );
@@ -34,15 +36,54 @@ export default function Calendar() {
 const KIND: Record<string, [string, string]> = { game: ['Games', 'var(--blue-2, #007eae)'], deadline: ['Deadlines', 'var(--orange, #f36032)'], lottery: ['Lottery', 'var(--gold, #d49b00)'], draft: ['Draft', '#1f8a57'], meeting: ['Meeting', '#8a5cc2'], other: ['Other', '#6b7280'] };
 const kindOf = (e: Resolved) => (e.focus && KIND[e.focus] ? e.focus : 'other');
 
+/** The next event large, with a countdown, and the two after it. */
+function UpNext({ evs, first }: { evs: Resolved[]; first: number }) {
+  if (first < 0) return null;
+  const e = evs[first]; const after = evs.slice(first + 1, first + 3).filter((x) => x.at);
+  const k = kindOf(e);
+  return (
+    <section className="cal-next">
+      <div className="deadline" style={{ borderLeft: `6px solid ${KIND[k][1]}` }}>
+        <div className="eyebrow">Up next · {KIND[k][0]}</div>
+        <h3 style={{ margin: '4px 0' }}>{e.title}</h3>
+        <div className="small" style={{ opacity: .85 }}>{e.whenLabel}{e.certainty !== 'confirmed' ? ` · ${e.certainty}` : ''}</div>
+        {e.at && <Countdown to={e.at} />}
+      </div>
+      {after.length > 0 && <div className="cal-after">{after.map((x) => <div key={x.id} className="card pad"><span className="eyebrow" style={{ color: KIND[kindOf(x)][1] }}>{KIND[kindOf(x)][0]}</span><b>{x.title}</b><span className="small muted">{x.whenLabel}</span></div>)}</div>}
+    </section>
+  );
+}
+
+/** The league year as one strip: in season, playoffs, lottery, keeper cuts, meeting and draft, with a today marker. */
+function YearStrip({ evs, now }: { evs: Resolved[]; now: Date }) {
+  const dated = evs.filter((e) => e.at && e.at.getTime() > now.getTime() - 120 * 86400000).slice(0, 14);
+  if (dated.length < 3) return null;
+  const t0 = Math.min(now.getTime(), dated[0].at!.getTime()) - 7 * 86400000;
+  const t1 = dated[dated.length - 1].at!.getTime() + 7 * 86400000;
+  const x = (t: number) => ((t - t0) / (t1 - t0)) * 100;
+  const months: Date[] = []; const s0 = new Date(t0); for (let d = new Date(s0.getFullYear(), s0.getMonth() + 1, 1); d.getTime() < t1; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) months.push(d);
+  return (
+    <section className="card pad cal-strip" aria-label="League year at a glance">
+      <div className="eyebrow">League year at a glance</div>
+      <div className="cs-track">
+        {months.filter((m) => m.getTime() > t0 && m.getTime() < t1 && (months.length <= 8 || m.getMonth() % 3 === 0)).map((m) => <span key={m.getTime()} className="cs-month" style={{ left: `${x(m.getTime())}%` }}>{m.toLocaleDateString('en-US', { month: 'short' })}{m.getMonth() === 0 ? ` ’${String(m.getFullYear()).slice(2)}` : ''}</span>)}
+        {dated.map((e) => <span key={e.id} className="cs-dot" style={{ left: `${x(e.at!.getTime())}%`, background: KIND[kindOf(e)][1] }} title={`${e.title} · ${e.whenLabel}`} />)}
+        <span className="cs-now" style={{ left: `${x(now.getTime())}%` }}><em>Today</em></span>
+      </div>
+    </section>
+  );
+}
+
 function ListView({ evs, firstUpcoming }: { evs: Resolved[]; firstUpcoming: number }) {
   const [past, setPast] = useState(false);
-  const shown = evs.filter((e, i) => past || i >= firstUpcoming || !e.at);
+  const [off, setOff] = useState<Set<string>>(new Set());
+  const shown = evs.filter((e, i) => (past || i >= firstUpcoming || !e.at) && !off.has(kindOf(e)));
   const months = new Map<string, Resolved[]>();
   for (const e of shown) { const k = e.at ? e.at.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'America/Detroit' }) : 'Date not set yet'; months.set(k, [...(months.get(k) ?? []), e]); }
   const used = [...new Set(evs.map(kindOf))];
   return (
     <>
-      <div className="cal-legend">{used.map((k) => <span key={k}><i style={{ background: KIND[k][1] }} />{KIND[k][0]}</span>)}</div>
+      <div className="chips" style={{ marginBottom: 6 }} aria-label="Show or hide kinds of events">{used.map((k) => <button key={k} className={`chip ${off.has(k) ? '' : 'on'}`} aria-pressed={!off.has(k)} onClick={() => { const n = new Set(off); if (n.has(k)) n.delete(k); else n.add(k); setOff(n); }}><i className="cal-key" style={{ background: KIND[k][1] }} />{KIND[k][0]}</button>)}</div>
       {firstUpcoming > 0 && <button className="linkbtn small" onClick={() => setPast(!past)}>{past ? 'Hide past events' : `Show ${firstUpcoming} past events`}</button>}
       {[...months].map(([m, list]) => (
         <section key={m}>

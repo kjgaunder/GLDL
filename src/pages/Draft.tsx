@@ -13,6 +13,10 @@ import { cryptoRng, exactOdds, keeperCuts, simulateDraw, TRADED_LABEL, type Draw
 import { draftCenter, teamLabelById, type TradedPick } from '../lib/draftCenter';
 import { api, backendReady, teamIdFor } from '../lib/backend';
 import { fmtDate, fmtTime } from '../lib/time';
+import { DraftCapital, LotteryChart, PastFirstRounds, PickTradeActivity, PickValueCurve } from '../components/DraftInsights';
+import { useAll, useMoves, usePlayers } from './exploreData';
+import { useValues } from './valueData';
+import { usePageTab, Related } from '../components/nav';
 
 export function useDraftData() {
   const { current, games, week } = useLeague();
@@ -41,13 +45,16 @@ export default function Draft() {
   const [fOwner, setFOwner] = useState('all'); const [fRound, setFRound] = useState('all'); const [fTraded, setFTraded] = useState(false);
   const owner = (rid: number) => { const t = cur?.teams.find((x) => x.rosterId === rid); return t ? teamPeopleLabel(t.people) : `Roster ${rid}`; };
   const seasons = cur ? [0, 1, 2].map((i) => String(Number(cur.season) + 1 + i)) : [];
+  const [tab, tabBar] = usePageTab([{ key: 'lottery', label: 'Lottery' }, { key: 'order', label: 'Order & picks' }, { key: 'capital', label: 'Pick values' }, { key: 'history', label: 'History' }]);
 
   return (
     <>
       {stage && <LotteryStage results={stage.results} title={stage.title} label={label} onClose={() => setStage(null)} />}
       <div className="pagehead"><div><div className="eyebrow">Draft Center</div><h1>{dc ? `${dc.draftSeason} draft` : 'Draft'}</h1></div><DataStatus states={[current]} /></div>
+      {tabBar}
       <div className="grid g2">
         <div>
+          {tab === 'lottery' && <>
           {lotteryEv?.at && !drawn && (
             <div className="deadline">
               <div className="eyebrow">Official draft lottery · Super Bowl Sunday</div>
@@ -58,8 +65,9 @@ export default function Draft() {
 
           <section>
             <div className="sechead"><h2>Lottery odds</h2><span className="eyebrow">{dc ? `${dc.dr.lotteryRule} · ${dc.dr.label}` : 'exact'}</span></div>
+            {dc && dc.picks.length === 4 && <LotteryChart picks={dc.picks} odds={odds} label={label} />}
             {dc && dc.picks.length === 4 ? (
-              <div className="tbl-wrap card"><table className="tbl">
+              <details className="card pad" style={{ marginTop: 8 }}><summary style={{ cursor: 'pointer', fontWeight: 700 }}>Entry table (base, bonus, exact odds)</summary><div className="tbl-wrap"><table className="tbl">
                 <thead><tr><th>Rank</th><th>Pick owner</th><th className="num" title="Entries from overall rank">Base</th><th className="num" title="Toilet Bowl bonus entries">Bonus</th><th className="num">Total</th><th className="num">1.01</th><th className="num hide-m">1.02</th><th className="num hide-m">1.03</th><th className="num hide-m">1.04</th></tr></thead>
                 <tbody>{dc.picks.map((p) => (
                   <tr key={p.pick_id}><td className="rk">{p.rank}th</td>
@@ -67,7 +75,7 @@ export default function Draft() {
                     <td className="num">{p.base}</td><td className="num">{p.traded ? <span className="muted" title={TRADED_LABEL}>none</span> : p.bonusKnown ? `+${p.bonus}` : <span className="muted">pending</span>}</td><td className="num"><b>{p.entries}</b></td>
                     {odds[p.pick_id].map((o, i) => <td key={i} className={`num ${i ? 'hide-m' : ''}`}>{(o * 100).toFixed(1)}%</td>)}</tr>
                 ))}</tbody>
-              </table></div>
+              </table></div></details>
             ) : <div className="card empty">Odds appear once the four non-playoff teams are set.</div>}
             {dc && dc.flags.length > 0 && <ul className="muted" style={{ fontSize: 12.5, paddingLeft: 18 }}>{dc.flags.map((f, i) => <li key={i}>{f}</li>)}</ul>}
             <Fold>Regular-season entries come from overall rank (14 for 10th down to 11 for 7th), plus Toilet Bowl entries (+2 for 7th overall, +1 for 8th). Entries are drawn one at a time for picks 1–4; once a pick is drawn, its remaining entries leave the pool. A traded lottery pick stays at its base entries: no bonus entries can be added to it, and the new owner can’t earn any for it. One manager can win more than one pick.</Fold>
@@ -104,6 +112,8 @@ export default function Draft() {
             </section>
           )}
 
+          </>}
+          {tab === 'order' && <>
           <section>
             <div className="sechead"><h2>Draft order</h2><span className="eyebrow">{dc?.dr.book === '2026' ? 'E3, F6 · 2026–27 edition' : 'G2'} · seven rounds, linear</span></div>
             {dc?.dr.book === '2026' && <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>Picks 1.05–1.10 follow reverse Championship bracket finish, so the fifth-place game counts. Rounds 2–7 follow reverse final standings. The 2027–28 rulebook changes this from the 2028 draft on.</p>}
@@ -141,6 +151,9 @@ export default function Draft() {
               );
             })}
           </section>
+          </>}
+          {tab === 'capital' && cur && <DraftDepth cur={cur} />}
+          {tab === 'history' && cur && <DraftHistory cur={cur} />}
         </div>
         <aside className="grid" style={{ alignContent: 'start' }}>
           {draftEv?.at && <div className="deadline"><div className="eyebrow">Draft countdown</div><h3>{draftEv.whenLabel}</h3><Countdown to={draftEv.at} /></div>}
@@ -153,6 +166,28 @@ export default function Draft() {
           </section>
         </aside>
       </div>
+    </>
+  );
+}
+
+function DraftDepth({ cur }: { cur: SeasonData }) {
+  const all = useAll(); const moves = useMoves(all.data);
+  return (
+    <>
+      <section><div className="sechead"><h2>Draft capital</h2><span className="eyebrow">Next three drafts · tap a team</span></div><DraftCapital cur={cur} /></section>
+      <section><div className="sechead"><h2>What a pick is worth</h2><span className="eyebrow">By slot</span></div><PickValueCurve cur={cur} /></section>
+      <section><div className="sechead"><h2>Pick trading</h2><span className="eyebrow">Since 2022</span></div>{moves.data ? <PickTradeActivity cur={cur} events={moves.data.events} /> : <div className="card empty">Loading trades…</div>}</section>
+    </>
+  );
+}
+
+function DraftHistory({ cur }: { cur: SeasonData }) {
+  const all = useAll(); const moves = useMoves(all.data); const players = usePlayers(); const V = useValues();
+  return (
+    <>
+      <section><div className="sechead"><h2>Past first rounds</h2><span className="eyebrow">What they're worth now</span></div>
+        {moves.data ? <PastFirstRounds cur={cur} events={moves.data.events} vals={V.vals as never} players={players.data as never} /> : <div className="card empty">Loading drafts…</div>}</section>
+      <Related items={[{ to: '/explore/drafts', title: 'Draft classes', sub: 'Every pick, grades, steals and busts' }, { to: '/rules/G1', title: 'Lottery rules', sub: 'G1' }, { to: '/trade-lab', title: 'Trade calculator', sub: 'Price a pick' }]} />
     </>
   );
 }
