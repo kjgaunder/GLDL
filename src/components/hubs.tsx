@@ -1,3 +1,4 @@
+import { HubArt } from './art';
 // One place that says how the site is organised: five bottom tabs, and inside them a few tabbed hubs.
 // Every page keeps its own address (old links keep working); pages that belong together share a tab strip,
 // so they read and work as one page.
@@ -45,7 +46,7 @@ export const HUBS: Hub[] = [
   { key: 'history', title: 'History', tab: 'history', tabs: [
     { to: '/explore', label: 'Seasons', match: (p) => p === '/explore' || p.startsWith('/explore/season/') },
     { to: '/explore/alltime', label: 'All-time' },
-    { to: '/explore/h2h', label: 'Head-to-head' },
+    { to: '/explore/h2h', label: 'Head-to-head', match: starts('/explore/h2h') },
     { to: '/explore/managers', label: 'Managers', match: (p) => p === '/explore/managers' || p.startsWith('/explore/manager/') },
     { to: '/explore/drafts', label: 'Draft classes' },
   ] },
@@ -80,6 +81,7 @@ export function HubBar() {
   const siblings = HUBS.filter((x) => x.tab === h.hub.tab && x.tab !== 'more' && x.tab !== 'history');
   return (
     <nav className="hubbar" aria-label={h.hub.title}>
+      <HubArt hub={h.hub.key} title={h.hub.title} />
       {siblings.length > 1 && <div className="hub-groups">{siblings.map((x) => <Link key={x.key} to={x.tabs[0].to === '/team/' ? '/league' : x.tabs[0].to} className={x.key === h.hub.key ? 'on' : ''}>{x.title}</Link>)}</div>}
       <div className="hub-tabs" role="tablist">
         {h.hub.tabs.filter((t) => t.to !== '/team/' || t === h.active).map((t) => (

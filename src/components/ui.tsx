@@ -1,5 +1,5 @@
 import { tabFor, type Tab } from './hubs';
-import { useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { personById, type PersonId } from '../data/league';
 import type { AsyncState } from '../lib/hooks';
@@ -36,6 +36,7 @@ export function Masthead({ seasonLabel }: { seasonLabel?: string }) {
           {NAV.map((n) => <NavLink key={n.to} to={n.to} end={n.to === '/'} className={({ isActive }) => (isActive ? 'on' : '')}>{n.label}</NavLink>)}
         </nav>
         <div className="mast-tools">
+          <SearchButton />
           {seasonLabel && <span className="season-pill" aria-label="Current season">{seasonLabel}</span>}
           <ThemeToggle />
         </div>
@@ -44,6 +45,18 @@ export function Masthead({ seasonLabel }: { seasonLabel?: string }) {
       {isFixtureMode() && <div className="fixture-banner" role="status">{isSnapshotBuild ? 'PREVIEW · snapshot of real Sleeper data from Dec 19, 2026 · the deployed site loads live scores' : 'TEST FIXTURE MODE · snapshot of real Sleeper data from Dec 19, 2026 · not live'}</div>}
     </header>
   );
+}
+
+const SearchOverlay = lazy(() => import('./Search'));
+function SearchButton() {
+  const [open, setOpen] = useState(false);
+  const loc = useLocation();
+  useEffect(() => { setOpen(false); }, [loc.pathname, loc.search]);
+  useEffect(() => { const k = (e: KeyboardEvent) => { if ((e.key === '/' && !(e.target as HTMLElement).closest('input, textarea, select')) || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k')) { e.preventDefault(); setOpen(true); } }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, []);
+  return <>
+    <button className="theme-btn" aria-label="Search the site" title="Search (/)" onClick={() => setOpen(true)}><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg></button>
+    {open && <Suspense fallback={null}><SearchOverlay onClose={() => setOpen(false)} /></Suspense>}
+  </>;
 }
 
 export function BottomNav() {
@@ -114,7 +127,7 @@ export function MatchRows({ a, b, done, winner, aFrom, bFrom, noScores }: { a: M
     <div className={`mrow ${done && winner === side ? 'win' : ''} ${done && winner && winner !== side && winner !== 'tie' ? 'lose' : ''}`}>
       <span className="seed">{s?.seed ?? ''}</span>
       {s ? <span className="t">{s.teamName}<span className="m"><People ids={s.people} plain /></span></span> : <span className="t tbd">{from ?? 'TBD'}</span>}
-      {noScores ? <span className="sc">{done && winner === side ? '✓' : ''}</span> : <span className="sc">{s && s.points != null ? s.points.toFixed(2) : '—'}</span>}
+      {noScores ? <span className="sc">{done && winner === side ? '✓' : ''}</span> : <span className="sc">{s && s.points != null ? s.points.toFixed(0) : '—'}</span>}
     </div>
   );
   return <>{row(a, 'a', aFrom)}{row(b, 'b', bFrom)}</>;
@@ -133,6 +146,8 @@ export function MatchCard({ head, status, a, b, winner, to, mine, foot }: { head
   const oa = odds[ida], ob = odds[idb];
   const [pctA, pctB] = oa.pct != null ? roundedPair(oa.pct) : [null, null];
   const pa = a.points ?? 0, pb = b.points ?? 0;
+  // Whole numbers, unless rounding would make two different scores look tied.
+  const dec = pa !== pb && Math.round(pa) === Math.round(pb) ? 2 : 0;
   const col = (s: GSide, o: SideOdds, pct: number | null, other: GSide, side: 'l' | 'r') => {
     const who = ownerLabel(s.people, other.people);
     const leading = status === 'final' ? o.outcome === 'won' : (s.points ?? 0) > (other.points ?? 0);
@@ -141,8 +156,8 @@ export function MatchCard({ head, status, a, b, winner, to, mine, foot }: { head
         <TeamBadge people={s.people} />
         <span className="t" title={s.teamName}>{s.teamName}</span>
         <span className="m"><People ids={s.people} plain /></span>
-        <span className="pts">{s.points != null ? <Num value={s.points} /> : '—'}</span>
-        {status !== 'final' && s.proj != null && <span className="proj">proj {s.proj.toFixed(1)}</span>}
+        <span className="pts">{s.points != null ? <Num value={s.points} decimals={dec} /> : '—'}</span>
+        {status !== 'final' && s.proj != null && <span className="proj">proj {s.proj.toFixed(0)}</span>}
         <span className="odds">
           {status === 'final' ? <><b>{who}</b> · {o.outcome === 'won' ? 'Won' : o.outcome === 'lost' ? 'Lost' : 'Tied'}</>
             : pct != null ? <><b>{who}</b> · {pct}% chance to win</> : <><b>{who}</b> · Win probability unavailable</>}
@@ -163,7 +178,7 @@ export function MatchCard({ head, status, a, b, winner, to, mine, foot }: { head
           <i style={{ width: `${pctA}%` }} /><i style={{ width: `${pctB}%` }} />
         </div>
       )}
-      {status === 'final' && pa !== pb && <div className="gmargin">Won by {Math.abs(pa - pb).toFixed(2)}</div>}
+      {status === 'final' && pa !== pb && <div className="gmargin">Won by {Math.abs(pa - pb).toFixed(0)}</div>}
       {foot}
     </>
   );

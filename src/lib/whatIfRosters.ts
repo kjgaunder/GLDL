@@ -48,8 +48,17 @@ export interface FaAlt { event: MoveEvent; pid: string; mine: PlayerWeeks; alt: 
  * For each free-agent or waiver add: a player another GLDL team added from free agency within the next 14 days
  * (so he was free when you made your move) who scored more over the rest of that season.
  */
-export function faAlternatives(events: MoveEvent[], wr: WeekRoster[], isMine: (e: MoveEvent) => boolean, windowMs = 14 * 86400000): FaAlt[] {
+export function faAlternatives(events: MoveEvent[], wr: WeekRoster[], isMine: (e: MoveEvent) => boolean, windowMs = 14 * 86400000, pos?: (pid: string) => string): FaAlt[] {
   const adds = events.filter((e) => (e.kind === 'waiver' || e.kind === 'free_agent') && e.ts > 1e11);
+  // Was he off every GLDL roster at the moment you moved? His last move before then decides it; with no move that
+  // season, he was free unless he was already on a roster the week before.
+  const freeAt = (pid: string, e: MoveEvent) => {
+    const a = `player:${pid}`;
+    const last = [...events].filter((x) => x.season === e.season && x.ts <= e.ts && x.legs.some((l) => l.asset === a)).sort((x, y) => y.ts - x.ts)[0];
+    if (last) return last.legs.filter((l) => l.asset === a).every((l) => l.to == null);
+    const prev = Math.max(0, (e.leg || 1) - 1);
+    return !wr.some((w) => w.season === e.season && w.week === prev && w.players.includes(pid));
+  };
   return adds.filter(isMine).flatMap((e) => e.legs.filter((l) => l.from == null && l.to != null && l.asset.startsWith('player:')).map((l) => {
     const pid = l.asset.slice(7);
     const mine = pointsSince(wr, pid, e.season, e.leg || 1, true);
@@ -59,6 +68,8 @@ export function faAlternatives(events: MoveEvent[], wr: WeekRoster[], isMine: (e
       for (const ol of o.legs) {
         if (ol.from != null || ol.to == null || ol.to === l.to || !ol.asset.startsWith('player:')) continue;
         const p = ol.asset.slice(7); if (p === pid) continue;
+        if (pos && pos(p) !== pos(pid)) continue; // same position only, so it's a real either-or
+        if (!freeAt(p, e)) continue; // he must have been free when you made your add
         const pts = pointsSince(wr, p, o.season, o.leg || 1, true);
         if (pts.total > mine.total && (!alt || pts.total > alt.pts.total)) alt = { pid: p, by: ol.to, event: o, pts };
       }

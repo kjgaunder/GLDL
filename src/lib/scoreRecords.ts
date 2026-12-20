@@ -1,3 +1,4 @@
+import { margin } from './format';
 // Score records computed straight from individual matchups. Margins are compared in whole hundredths
 // (Sleeper scores have two decimals) so rounding can never reorder close games.
 import type { Game, Side } from './model';
@@ -10,7 +11,7 @@ export type Range = 'all' | 'season' | 'regular' | 'playoffs' | 'first7' | 'last
 export interface RangeOpts { range: Range; season?: string; week?: number; from?: number; to?: number; owner?: PersonId | 'all' }
 
 export const cents = (x: number) => Math.round(x * 100);
-export const fromCents = (c: number) => (c / 100).toFixed(2);
+export const fromCents = (c: number) => (c / 100).toFixed(0);
 
 /** One-week games only (two-week finals are totals, not weekly scores), filtered by range and owner. */
 export function gamesInRange(games: Game[], o: RangeOpts, regularWeeksOf: (season: string) => number): Game[] {
@@ -71,9 +72,9 @@ export function scoreRecords(games: Game[], opts: { limit?: number; bench?: (g: 
   const cats: RecCategory[] = [];
   const margins = games.map((g) => { const r = result(g); return { g, r, m: cents(r.w.points) - cents(r.l.points) }; });
   cats.push({ key: 'closest', title: 'Closest games', how: 'Smallest winning margin, compared to the hundredth of a point. Ties count as a margin of zero.',
-    rows: margins.map(({ g, r, m }) => pair(g, r.w, r.l, r.roleW, r.roleL, m === 0 ? 'Tie' : `by ${fromCents(m)}`, m)).sort(byKey(1)).slice(0, lim) });
+    rows: margins.map(({ g, r, m }) => pair(g, r.w, r.l, r.roleW, r.roleL, m === 0 ? 'Tie' : `by ${margin(m / 100)}`, m)).sort(byKey(1)).slice(0, lim) });
   cats.push({ key: 'blowouts', title: 'Biggest blowouts', how: 'Largest winning margin.',
-    rows: margins.map(({ g, r, m }) => pair(g, r.w, r.l, r.roleW, r.roleL, `by ${fromCents(m)}`, m)).sort(byKey(-1)).slice(0, lim) });
+    rows: margins.map(({ g, r, m }) => pair(g, r.w, r.l, r.roleW, r.roleL, `by ${margin(m / 100)}`, m)).sort(byKey(-1)).slice(0, lim) });
   const teamRow = (x: typeof sides[number], label: string) => { const won = cents(x.s.points) > cents(x.o.points), tie = cents(x.s.points) === cents(x.o.points); return pair(x.g, x.s, x.o, `${label} · ${tie ? 'tied' : won ? 'won' : 'lost'}`, 'Opponent', fromCents(cents(x.s.points)), cents(x.s.points)); };
   cats.push({ key: 'high', title: 'Highest team scores', how: 'Most points by one team in one week.', rows: sides.map((x) => teamRow(x, 'Scored')).sort(byKey(-1)).slice(0, lim) });
   cats.push({ key: 'low', title: 'Lowest team scores', how: 'Fewest points by one team in one week (zero-point forfeits excluded).', rows: sides.filter((x) => x.s.points > 0).map((x) => teamRow(x, 'Scored')).sort(byKey(1)).slice(0, lim) });
@@ -87,7 +88,7 @@ export function scoreRecords(games: Game[], opts: { limit?: number; bench?: (g: 
   const prior = priorAverages(games);
   const upsets = wins.map((x) => { const aw = prior.get(`${x.g.id}|${x.s.rosterId}`), al = prior.get(`${x.g.id}|${x.o.rosterId}`); return aw != null && al != null && al > aw ? { x, gap: al - aw } : null; }).filter((u): u is NonNullable<typeof u> => !!u);
   cats.push({ key: 'upsets', title: 'Biggest upsets', how: 'The winner was averaging fewer points per game than the loser going into the week (needs two earlier games for both teams). Ranked by that gap. Sleeper doesn’t keep old projections, so this uses scoring averages instead.',
-    rows: upsets.map(({ x, gap }) => pair(x.g, x.s, x.o, 'Underdog · won', 'Favourite · lost', `${gap.toFixed(1)} PPG gap`, Math.round(gap * 100), `${fromCents(cents(x.s.points))}–${fromCents(cents(x.o.points))}`)).sort(byKey(-1)).slice(0, lim) });
+    rows: upsets.map(({ x, gap }) => pair(x.g, x.s, x.o, 'Underdog · won', 'Favourite · lost', `${gap.toFixed(0)} PPG gap`, Math.round(gap * 100), `${fromCents(cents(x.s.points))}–${fromCents(cents(x.o.points))}`)).sort(byKey(-1)).slice(0, lim) });
   if (opts.bench) {
     const bench = sides.map((x) => { const b = opts.bench!(x.g, x.s); return b ? { x, miss: cents(b.optimal) - cents(b.actual), b } : null; }).filter((v): v is NonNullable<typeof v> => !!v && v.miss > 0);
     cats.push({ key: 'bench', title: 'Largest bench mistakes', how: 'Points left on the bench: the best legal lineup from that roster minus the points actually started. Marked when it cost the game.',

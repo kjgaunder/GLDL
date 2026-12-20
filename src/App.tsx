@@ -13,6 +13,7 @@ const [AllTime, ExploreHub, H2HPage, ManagerPage, Managers, Records, SeasonPage]
 import { AuthProvider, useAuth } from './lib/auth';
 import { api, backendReady } from './lib/backend';
 import { setOverrides } from './lib/calendar';
+import { isFixtureMode } from './lib/fixtures';
 const Meeting = lazy(() => import('./pages/Meeting'));
 const Official = lazy(() => import('./pages/Official'));
 import { SignIn } from './pages/Owners';
@@ -41,6 +42,8 @@ const PlayersHub = lazy(() => import('./pages/Players'));
 const Rosters = lazy(() => import('./pages/Rosters'));
 const TradeLab = lazy(() => import('./pages/TradeLab'));
 const More = lazy(() => import('./pages/More'));
+const H2HLeague = lazy(() => import('./pages/H2HLeague'));
+const DailySnapshot = lazy(() => import('./pages/DailySnapshot'));
 import { HubBar } from './components/hubs';
 
 function ScrollTop() {
@@ -90,6 +93,7 @@ function Shell() {
       <main id="main" tabIndex={-1}>
         <Gate>
         <HubBar />
+        <SnapshotGate />
         <Suspense fallback={<div style={{ paddingTop: 20 }}><Skeleton rows={6} /></div>}>
         <Routes>
           <Route path="/" element={<Home />} />
@@ -103,6 +107,7 @@ function Shell() {
           <Route path="/explore/managers" element={<Managers />} />
           <Route path="/explore/manager/:id" element={<ManagerPage />} />
           <Route path="/explore/h2h" element={<H2HPage />} />
+          <Route path="/explore/h2h/all" element={<H2HLeague />} />
           <Route path="/explore/records" element={<Records />} />
           <Route path="/explore/moves" element={<Moves />} />
           <Route path="/explore/trades" element={<Trades />} />
@@ -160,4 +165,13 @@ export default function App() {
       <LeagueProvider><AuthProvider><Shell /></AuthProvider></LeagueProvider>
     </HashRouter>
   );
+}
+
+/** Mounts the daily value snapshot only for signed-in members who haven't saved one today, outside test mode. */
+function SnapshotGate() {
+  const { member } = useAuth();
+  const day = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
+  let done = false; try { done = Object.keys(localStorage).some((k) => k.startsWith('gldl.snap.') && k.endsWith(day)); } catch { /* storage off */ }
+  if (!member || done || isFixtureMode() || !backendReady) return null;
+  return <Suspense fallback={null}><DailySnapshot /></Suspense>;
 }

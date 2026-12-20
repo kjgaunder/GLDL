@@ -1,3 +1,4 @@
+import { vsScore, margin as fmtMargin } from './format';
 // The weekly recap, built only from what happened: final Sleeper scores and player points for that week,
 // records through that week, and moves made that week. Tone: factual summaries with a few fun headlines.
 // Wording is picked deterministically from the week, so the same week always reads the same.
@@ -7,7 +8,7 @@ import { optimalLineup } from './analytics';
 import { playerName, playerPositions } from './allData';
 
 const pickOf = <T,>(xs: T[], seed: number) => xs[Math.abs(seed) % xs.length];
-const f2 = (x: number) => x.toFixed(2);
+const f2 = (x: number) => fmtMargin(x);
 
 export interface PlayerLine { pid: string; pts: number; rid: number }
 export interface TeamWeek { rid: number; pts: number; optimal: number | null; starters: PlayerLine[]; bench: PlayerLine[] }
@@ -70,7 +71,7 @@ export function buildRecap(c: Ctx): Recap | null {
     if (tied) parts.push(`${c.label(g.a.rosterId)} and ${c.label(g.b.rosterId)} tied at ${f2(g.a.points)}.`);
     else {
       const verb = margin < 3 ? pickOf(['survived', 'edged', 'held off'], seed + w.rosterId) : margin > 50 ? pickOf(['ran away from', 'flattened', 'rolled past'], seed + w.rosterId) : pickOf(['beat', 'got past', 'took down'], seed + w.rosterId);
-      parts.push(`${c.label(w.rosterId)} ${verb} ${c.label(l.rosterId)} ${f2(w.points)}–${f2(l.points)}${two ? ' over two weeks' : ''}${margin < 1 ? `, a ${f2(margin)}-point finish` : ''}.`);
+      parts.push(`${c.label(w.rosterId)} ${verb} ${c.label(l.rosterId)} ${vsScore(w.points, l.points)}–${vsScore(l.points, w.points)}${two ? ' over two weeks' : ''}${margin < 1 ? `, a ${fmtMargin(margin)}-point finish` : ''}.`);
     }
     if (!two && tW && tW.pts > 0) parts.push(`${name(tW.pid)} led the winners with ${f2(tW.pts)}${tL && tL.pts > 0 ? `; ${name(tL.pid)} had ${f2(tL.pts)} for ${c.label(l.rosterId)}` : ''}.`);
     if (!two && !tied && lw?.optimal != null && cents(lw.optimal) > cents(w.points)) {
@@ -99,10 +100,10 @@ export function buildRecap(c: Ctx): Recap | null {
   const champ = stories.find((s) => /championship/i.test(s.game.label ?? '') && s.winner);
   const close = [...stories].filter((s) => s.winner).sort((a, b) => a.margin - b.margin)[0];
   const upset = stories.find((s) => s.tags.includes('Upset'));
-  if (champ) { headline = `${c.label(champ.winner!.rosterId)} wins the ${c.season} championship`; dek = `${f2(champ.winner!.points)}–${f2(champ.loser!.points)} over ${c.label(champ.loser!.rosterId)}${champ.game.weeks.length > 1 ? ' across the two-week final' : ''}.`; }
+  if (champ) { headline = `${c.label(champ.winner!.rosterId)} wins the ${c.season} championship`; dek = `${vsScore(champ.winner!.points, champ.loser!.points)}–${vsScore(champ.loser!.points, champ.winner!.points)} over ${c.label(champ.loser!.rosterId)}${champ.game.weeks.length > 1 ? ' across the two-week final' : ''}.`; }
   else if (high && c.allTimeHigh != null && high.pts > c.allTimeHigh) { headline = `${c.label(high.rid)} sets a new GLDL record with ${f2(high.pts)}`; dek = 'The highest single-week score the league has seen.'; }
-  else if (close && close.margin < 1) { headline = pickOf([`${c.label(close.winner!.rosterId)} wins by ${f2(close.margin)}. Breathe.`, `Decided by decimals: ${c.label(close.winner!.rosterId)} over ${c.label(close.loser!.rosterId)}`], seed); dek = `${f2(close.winner!.points)}–${f2(close.loser!.points)}.`; }
-  else if (upset) { headline = `Upset: ${c.label(upset.winner!.rosterId)} knocks off ${c.label(upset.loser!.rosterId)}`; dek = `${f2(upset.winner!.points)}–${f2(upset.loser!.points)}.`; }
+  else if (close && close.margin < 1) { headline = pickOf([`${c.label(close.winner!.rosterId)} wins by ${fmtMargin(close.margin)}. Breathe.`, `Decided by decimals: ${c.label(close.winner!.rosterId)} over ${c.label(close.loser!.rosterId)}`], seed); dek = `${vsScore(close.winner!.points, close.loser!.points)}–${vsScore(close.loser!.points, close.winner!.points)}.`; }
+  else if (upset) { headline = `Upset: ${c.label(upset.winner!.rosterId)} knocks off ${c.label(upset.loser!.rosterId)}`; dek = `${vsScore(upset.winner!.points, upset.loser!.points)}–${vsScore(upset.loser!.points, upset.winner!.points)}.`; }
   else if (high) { headline = pickOf([`${c.label(high.rid)} lights up Week ${c.week} with ${f2(high.pts)}`, `Week ${c.week} belongs to ${c.label(high.rid)}`], seed); dek = `The week’s top score; the league median was ${f2(median)}.`; }
   return { headline, dek, gotw, stories, standouts, duds, costly, perfect, median, high, low };
 }

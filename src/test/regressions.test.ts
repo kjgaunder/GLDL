@@ -508,3 +508,12 @@ describe('2022 startup draft and 2026 supplemental draft', () => {
     expect(ev.find((e) => e.id === 'c1')!.kind).toBe('commissioner');
   });
 });
+
+import { sumLines, weekDay } from '../pages/RebuildValues';
+describe('rebuilt values helpers', () => {
+  it('adds weekly lines into season-to-date and dates each week', () => {
+    const s = sumLines([[{ player_id: 'a', stats: { gp: 1, pts: 10 } }], [{ player_id: 'a', stats: { gp: 1, pts: 5 } }, { player_id: 'b', stats: { gp: 1 } }]] as never);
+    expect(s.find((x) => x.player_id === 'a')!.stats).toEqual({ gp: 2, pts: 15 });
+    expect(weekDay('2024', 1)).toBe('2024-09-10'); // first Thursday Sep 5, 2024 → Tuesday after
+  });
+});

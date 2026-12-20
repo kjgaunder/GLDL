@@ -39,7 +39,7 @@ export function TeamBadge({ people, size }: { people: string[]; size?: 'sm' | 'l
 }
 
 // ---------- count-up number ----------
-export function Num({ value, decimals = 2, duration = 700 }: { value: number; decimals?: number; duration?: number }) {
+export function Num({ value, decimals = 0, duration = 700 }: { value: number; decimals?: number; duration?: number }) {
   const reduce = usePrefersReducedMotion();
   const [v, setV] = useState(reduce ? value : 0);
   const from = useRef(0);

@@ -31,6 +31,8 @@ beforeAll(async () => {
   await db.exec(read('UPDATE-3.sql')); // the live-project paste file must be safe to run again
   await db.exec(read('migrations/20261220000004_value_snapshots.sql'));
   await db.exec(read('migrations/20261220000004_value_snapshots.sql')); // safe to run twice
+  await db.exec(read('migrations/20261220000005_rebuilt_values.sql'));
+  await db.exec(read('migrations/20261220000005_rebuilt_values.sql'));
   await db.exec(`select public.admin_set_join_code('lake-effect-27')`);
   const people = ['ryan-gaunder', 'alex-warman', 'kyle-gaunder', 'lucas-meyer', 'colin-brushwyler', 'john-baird', 'jake-taylor', 'kyle-krager', 'creighton-lee', 'curtis-elliot', 'josiah-goff'];
   for (const [i, p] of people.entries()) {
@@ -366,5 +368,15 @@ describe('update 3: retirement requests', () => {
     await fails(as('jake-taylor', `select public.save_value_snapshot('2.0.0', $1::jsonb)`, [JSON.stringify([{ pid: 'x', win: 20000, dyn: 0, trade: 0 }])]), /check constraint|violates/);
     const ex = await as('jake-taylor', `select public.snapshot_exists('2.0.0') e`);
     expect((ex.rows[0] as { e: boolean }).e).toBe(true);
+  });
+  it('rebuilt values: only officials, only past days, only rebuilt- models', async () => {
+    const rows = JSON.stringify([{ pid: '4984', win: 5000, dyn: 6000, trade: 5500 }]);
+    await fails(as('jake-taylor', `select public.save_rebuilt_snapshot('2024-10-01', 'rebuilt-2.3.0', $1::jsonb)`, [rows]), /official/i);
+    await fails(as('ryan-gaunder', `select public.save_rebuilt_snapshot('2024-10-01', '2.3.0', $1::jsonb)`, [rows]), /rebuilt-/);
+    await fails(as('ryan-gaunder', `select public.save_rebuilt_snapshot('2019-10-01', 'rebuilt-2.3.0', $1::jsonb)`, [rows]), /range/);
+    const n = await as('ryan-gaunder', `select public.save_rebuilt_snapshot('2024-10-01', 'rebuilt-2.3.0', $1::jsonb) n`, [rows]);
+    expect((n.rows[0] as { n: number }).n).toBe(1);
+    const d = await as('jake-taylor', `select public.rebuilt_days('rebuilt-2.3.0') d`);
+    expect(d.rows.length).toBe(1);
   });
 });

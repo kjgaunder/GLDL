@@ -12,7 +12,7 @@ function Slot({ s, from, pts, win, done, noScores, teams }: { s: Seeded | null; 
   return (
     <div className={`bt-slot ${done ? (win ? 'w' : 'l') : ''}`}>
       {t ? <><span className="bt-seed">{s!.seed}</span><span className="bt-name">{teamPeopleLabel(t.people)}</span></> : <><span className="bt-seed" /><span className="bt-name muted">{from ?? 'TBD'}</span></>}
-      {!noScores && pts != null && <span className="bt-pts mono">{pts.toFixed(2)}</span>}
+      {!noScores && pts != null && <span className="bt-pts mono">{pts.toFixed(0)}</span>}
     </div>
   );
 }
