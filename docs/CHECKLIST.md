@@ -121,6 +121,6 @@ Status: [x] done and verified · [~] partly done (see note) · [ ] not started �
 - [x] Dark mode checked on the new pages; search closes when you change pages
 - [x] Game-day win odds were already on matchup cards ("% chance to win")
 - [x] Numbers rounded to whole numbers across the site (scores, points, averages, ages, percentages). Two decimals only where rounding would hide the answer: two different scores that round to the same number, or a margin under one point. Luck, expected wins and lottery odds keep one decimal.
-- [x] Show decimals toggle: .00 button in the header (orange when on) and More → Display. Off = whole numbers with decimals only when needed; on = two decimals on every score and point total. Saved per device.
+- [x] Number display: Whole numbers (default) / One decimal / Two decimals. Header button cycles 0 → .0 → .00; also More → Display. Extra decimals only where two different scores would look tied or a margin would show as 0. Saved per device.
 - [x] Hand-drawn art replaced with Phosphor Icons (free, MIT license): section icons, trophies, award badges. New dependency @phosphor-icons/react (package.json + package-lock.json).
 - [x] Position limits (5 QB / 3 K / 3 DEF) count the active roster only; IR and taxi slots don't count (Rosters page and roster checks). Rulebook D1 text still says 'including IR' — pending Kyle's call.
