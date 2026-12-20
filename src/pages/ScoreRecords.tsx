@@ -32,7 +32,7 @@ export default function ScoreRecords() {
   const n = all.data ? gamesInRange(all.data.games, { range, season, week, from, to, owner }, regOf).length : 0;
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow"><Link to="/explore">Explore</Link> / Records</div><h1>Score records</h1></div><DataStatus states={[all]} /></div>
+      <div className="pagehead"><div><div className="eyebrow">Records</div><h1>Score records</h1></div><DataStatus states={[all]} /></div>
       <p className="muted" style={{ marginTop: 0, fontSize: 14 }}>Rebuilt from every individual Sleeper matchup since 2022, compared to the hundredth of a point before anything is rounded. Two-week finals count as two separate weeks here. 2021 isn’t included because its scores weren’t recorded.</p>
       <div className="chips" style={{ alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <select aria-label="Time period" value={range} onChange={(e) => set('range', e.target.value)}>{RANGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>

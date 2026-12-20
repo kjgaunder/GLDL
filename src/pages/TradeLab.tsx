@@ -4,22 +4,24 @@ import { useValues } from './valueData';
 import { MODEL } from '../lib/valuation';
 import { useAsync } from '../lib/hooks';
 import { sleeper } from '../lib/sleeper';
-import { playerName, type MovesData } from '../lib/allData';
+import { playerName } from '../lib/allData';
 import { standings, teamPeopleLabel, type SeasonData, type Team } from '../lib/model';
 import { pickValue, type PVal, type VPos } from '../lib/values';
-import { parsePick } from '../lib/moves';
 import { teamStrength, ValueNote, type Strength } from './Rosters';
 import { useMyPerson } from '../lib/gameday';
 import { DataTable, Skeleton, TeamBadge } from '../components/kit';
 import { DataStatus } from '../components/ui';
 import type { TradedPick } from '../lib/draftCenter';
-import type { SPlayer } from '../lib/sleeper';
 
 interface Asset { id: string; label: string; sub: string; value: number; kind: 'player' | 'pick'; pos?: string }
 
-/** A package is worth a little less than the sum of its parts: roster spots are limited and stars win weeks. */
-export function packageValue(vals: number[]) {
-  return [...vals].sort((a, b) => b - a).reduce((s, v, i) => s + v * Math.max(0.55, 1 - i * 0.12), 0);
+/** A package is worth less than the sum of its parts: roster spots are limited and stars win weeks. The side's best
+ *  piece counts in full; every other piece is discounted more the smaller it is next to the best asset in the whole
+ *  deal (`top`), so four depth players don't add up to a star. */
+export function packageValue(vals: number[], top?: number) {
+  const s = [...vals].filter((v) => v > 0).sort((a, b) => b - a); if (!s.length) return 0;
+  const best = Math.max(top ?? 0, s[0]);
+  return s.reduce((acc, v, i) => acc + (i === 0 ? v : v * (0.35 + 0.55 * Math.sqrt(v / best)) * Math.max(0.6, 1 - (i - 1) * 0.1)), 0);
 }
 
 export function useAssets() {
@@ -64,15 +66,14 @@ export default function TradeLab() {
   const set = (k: string, v: string | null) => setSp((prev) => { if (k === '__all') return new URLSearchParams(v ?? ''); const n = new URLSearchParams(prev); if (v == null || v === '') n.delete(k); else n.set(k, v); return n; }, { replace: true });
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow"><Link to="/players">Players</Link> / Trade lab</div><h1>Trade lab</h1></div><DataStatus states={[...A.states, A.traded]} /></div>
-      <div className="notice info">Estimates to start a conversation, not verdicts. Trades still happen in Sleeper, and the model can’t see injuries that haven’t shown up in stats yet, team needs beyond position counts, or anyone’s gut.</div>
-      <div className="chips" role="tablist">{[['build', 'Build a trade'], ['ideas', 'Suggestions'], ['values', 'Values & picks'], ['market', 'Past trades'], ['how', 'How it works']].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => set('tab', k)}>{l}</button>)}</div>
+      <div className="pagehead"><div><div className="eyebrow">Trades</div><h1>Trade calculator</h1></div><DataStatus states={[...A.states, A.traded]} /></div>
+      <p className="muted small" style={{ margin: '0 0 8px' }}>Estimates to start a conversation, not verdicts. Trades still happen in Sleeper.</p>
+      <div className="chips" role="tablist">{[['build', 'Build a trade'], ['ideas', 'Suggestions'], ['values', 'Pick values'], ['how', 'How it works']].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => set('tab', k)}>{l}</button>)}</div>
       <div style={{ height: 10 }} />
       {!A.cur || !A.players.data || (A.loading && !A.vals) ? <Skeleton rows={8} /> : !A.vals ? <div className="card empty">The trade lab needs Sleeper’s season stats, which didn’t load.</div>
         : tab === 'build' ? <Builder A={A} sp={sp} set={set} />
         : tab === 'ideas' ? <Ideas A={A} />
         : tab === 'values' ? <Values A={A} />
-        : tab === 'market' ? <Market seasons={A.all.data?.seasons ?? [A.cur]} cur={A.cur} moves={A.moves.data} vals={A.vals} players={A.players.data} curve={A.curve?.curve} />
         : <How samples={A.curve?.samples ?? 0} />}
     </>
   );
@@ -99,7 +100,8 @@ function Builder({ A, sp, set }: { A: LabData; sp: URLSearchParams; set: (k: str
   // the same assets seen through a different rating: Win-Now gives picks nothing (they can't play this season)
   const lv = (x: Asset) => (lens === 'trade' ? x.value : x.kind === 'pick' ? (lens === 'win' ? 0 : x.value) : (A.vals!.get(x.id.slice(7))?.[lens] ?? 0));
   const sa = la.filter((x) => give.has(x.id)), sb = lb.filter((x) => get.has(x.id));
-  const va = packageValue(sa.map(lv)), vb = packageValue(sb.map(lv));
+  const topAll = Math.max(0, ...sa.map(lv), ...sb.map(lv));
+  const va = packageValue(sa.map(lv), topAll), vb = packageValue(sb.map(lv), topAll);
   const [copied, setCopied] = useState(false);
   const swap = () => { const n = new URLSearchParams(sp); n.set('a', String(rb)); n.set('b', String(ra)); n.set('give', [...get].join(',')); n.set('get', [...give].join(',')); ['give', 'get'].forEach((k) => { if (!n.get(k)) n.delete(k); }); set('__all', n.toString()); };
   const copy = async () => { try { await navigator.clipboard.writeText(location.href); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { prompt('Copy this link', location.href); } };
@@ -343,35 +345,6 @@ function Values({ A }: { A: LabData }) {
           { key: 'v', label: 'Value', num: true, value: (r) => r.v, render: (r) => Math.round(r.v) },
         ]} />
       </section>
-    </>
-  );
-}
-
-function Market({ seasons, cur, moves, vals, players, curve }: { seasons: SeasonData[]; cur: SeasonData; moves?: MovesData; vals: Map<string, PVal>; players: Record<string, SPlayer>; curve?: number[] }) {
-  if (!moves) return <Skeleton rows={6} />;
-  const drafted = new Map(moves.events.filter((e) => e.kind === 'draft' && e.draft).map((e) => [e.draft!.pick, e.legs[0].asset.slice(7)]));
-  const valueOf = (asset: string) => {
-    if (asset.startsWith('player:')) return vals.get(asset.slice(7))?.value ?? 0;
-    const used = drafted.get(asset); if (used) return vals.get(used)?.value ?? 0;
-    const p = parsePick(asset); return curve ? pickValue(curve, p.season, p.round, null, cur.season, cur.teams.length) : 0;
-  };
-  const label = (asset: string) => { if (asset.startsWith('player:')) return playerName(players, asset.slice(7)); const p = parsePick(asset); const u = drafted.get(asset); return `${p.season} R${p.round}${u ? ` (${playerName(players, u)})` : ''}`; };
-  const trades = moves.events.filter((e) => e.kind === 'trade').reverse();
-  return (
-    <>
-      <p className="muted" style={{ marginTop: 0, fontSize: 14 }}>Every GLDL trade, with what each side received valued at today’s numbers. Picks that were used show the player taken. It describes how things look now, not who won at the time.</p>
-      <div className="grid">
-        {trades.map((e) => {
-          const sides = [...new Set(e.legs.map((l) => l.to).filter((x): x is number => x != null))];
-          return (
-            <Link key={e.id} to={`/explore/trade/${e.id}`} className="card pad mkt" style={{ color: 'inherit', textDecoration: 'none' }}>
-              <div className="eyebrow">{e.season} · Week {e.leg}</div>
-              <div className="mkt-sides">{sides.map((rid) => { const got = e.legs.filter((l) => l.to === rid && l.from != null); const v = packageValue(got.map((l) => valueOf(l.asset))); return (
-                <div key={rid}><b>{(() => { const t = seasons.find((x) => x.season === e.season)?.teams.find((x) => x.rosterId === rid); return t ? teamPeopleLabel(t.people) : `Roster ${rid}`; })()}</b> got <span className="mono">{Math.round(v)}</span><div className="muted" style={{ fontSize: 12.5 }}>{got.map((l) => label(l.asset)).join(', ')}</div></div>); })}</div>
-            </Link>
-          );
-        })}
-      </div>
     </>
   );
 }

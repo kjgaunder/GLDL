@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useValues } from './valueData';
 import { playerName } from '../lib/allData';
 import { teamPeopleLabel } from '../lib/model';
-import { DataTable, Skeleton, TeamBadge } from '../components/kit';
+import { DataTable, Skeleton, TeamBadge, Fold } from '../components/kit';
 import { DataStatus } from '../components/ui';
 import { VPOS, type PVal } from '../lib/values';
 import { MODEL, TIERS } from '../lib/valuation';
@@ -19,7 +19,7 @@ export const TierBadge = ({ t }: { t: string }) => <span className={tierClass(t)
 
 /** Every player on the shared 0–10,000 scale: Trade by default, Win-Now and Dynasty one tap away. */
 export default function ValuesPage() {
-  const { cur, players, vals, states, loading, statsMissing } = useValues();
+  const { cur, players, vals, states, loading, statsMissing, market, marketLoading } = useValues();
   const { official } = useAuth();
   const [sp, setSp] = useSearchParams();
   const pos = sp.get('pos') ?? 'ALL', who = sp.get('who') ?? 'all', rookies = sp.get('rookies') === '1', hurt = sp.get('hurt') === '1';
@@ -31,7 +31,7 @@ export default function ValuesPage() {
   const set = (k: string, v: string, def: string) => setSp((prev) => { const n = new URLSearchParams(prev); if (v === def) n.delete(k); else n.set(k, v); if (k !== 'page') n.delete('page'); return n; }, { replace: true });
   const ownerOf = useMemo(() => { const m = new Map<string, number>(); for (const r of cur?.rosters ?? []) for (const id of new Set([...(r.players ?? []), ...(r.reserve ?? []), ...(r.taxi ?? [])])) m.set(id, r.roster_id); return m; }, [cur]);
   const rostered = useMemo(() => new Set(ownerOf.keys()), [ownerOf]);
-  useSnapshotSaver(vals, rostered);
+  useSnapshotSaver(marketLoading ? undefined : vals, rostered);
   const changes = useValueChanges(30);
   const delta = useMemo(() => new Map((changes.data ?? []).map((c) => [c.pid, c.trade_now - c.trade_then])), [changes.data]);
   const rankAll = useMemo(() => { const m = new Map<string, number>(); [...(vals?.values() ?? [])].filter((v) => v.trade > 0).sort((a, b) => b.trade - a.trade).forEach((v, i) => m.set(v.pid, i + 1)); return m; }, [vals]);
@@ -51,8 +51,8 @@ export default function ValuesPage() {
   const toggleCmp = (pid: string) => setCmp((c) => (c.includes(pid) ? c.filter((x) => x !== pid) : c.length >= 4 ? c : [...c, pid]));
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow"><Link to="/players">Players</Link> / Values · model {MODEL.version}</div><h1>Player values</h1></div><DataStatus states={states} /></div>
-      <p className="muted" style={{ marginTop: 0, fontSize: 13.5 }}>Every player on one 0–10,000 scale. <b>Trade</b> (default) is a neutral GLDL price; <b>Win-Now</b> is help this season; <b>Dynasty</b> is value over the next six seasons. Season {cur?.season ?? '—'}; recalculated whenever Sleeper data refreshes.</p>
+      <div className="pagehead"><div><div className="eyebrow">Values · model {MODEL.version}</div><h1>Player values</h1></div><DataStatus states={states} /></div>
+      <p className="muted" style={{ marginTop: 0, fontSize: 13.5 }}>One 0–10,000 scale. <b>Trade</b>: neutral price · <b>Win-Now</b>: this season · <b>Dynasty</b>: next six seasons. <MarketNote market={market} loading={marketLoading} /></p>
       <div className="chips" role="tablist" aria-label="Rating">{(['trade', 'win', 'dyn'] as Rating[]).map((r) => <button key={r} role="tab" aria-selected={rating === r} className={`chip ${rating === r ? 'on' : ''}`} onClick={() => set('r', r, 'trade')}>{RLABEL[r]}</button>)}</div>
       <div className="chips" style={{ alignItems: 'center', marginTop: 6 }}>
         <input type="search" placeholder="Search any player" aria-label="Search players" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: '1 1 180px', fontSize: 15 }} />
@@ -171,9 +171,14 @@ function Diagnostics({ vals, nm, players }: { vals: Map<string, PVal>; nm: (p: s
             <td className="num"><b>{fmt(v.win)} / {fmt(v.dyn)} / {fmt(v.trade)}</b></td>
           </tr>); })}</tbody>
       </table></div>
-      <p className="muted small">Score = 10,000 × min(1, surplus ÷ {MODEL.scale.surplusAtMax})^{MODEL.scale.curve}. Surplus = estimated PPG − waiver line (the {MODEL.waiverRank}rd-best free agent at the position with 4+ games; * = no free agents qualified, lowest rostered starters used). Win-Now = score(surplus × availability). Dynasty = score of six seasons of surplus × age multiplier × chance still active, weighted {MODEL.futureWeights.join('/')}, blended with the prospect estimate by games played, × (0.95 + 0.05 × keeper score). Trade = (0.45 D + 0.30 W) ÷ 0.75. Not connected: {vals.values().next().value?.diag.missing.join('; ')}.</p>
+      <Fold>Score = 10,000 × min(1, surplus ÷ {MODEL.scale.surplusAtMax})^{MODEL.scale.curve}. Surplus = estimated PPG − waiver line (the {MODEL.waiverRank}rd-best free agent at the position with 4+ games; * = no free agents qualified, lowest rostered starters used). Win-Now = score(surplus × availability). Dynasty = score of six seasons of surplus × age multiplier × chance still active, weighted {MODEL.futureWeights.join('/')}, blended with the prospect estimate by games played, × (0.95 + 0.05 × keeper score). Trade = (0.45 D + 0.30 W) ÷ 0.75. Not connected: {vals.values().next().value?.diag.missing.join('; ')}.</Fold>
     </details>
   );
+}
+
+export function MarketNote({ market, loading }: { market: { label: string; url: string } | null; loading?: boolean }) {
+  if (loading) return <span>Loading outside market values…</span>;
+  return market ? <span>Blended with <a href={market.url} target="_blank" rel="noreferrer">{market.label}</a>.</span> : <span>Outside market values didn’t load, so these use GLDL data only.</span>;
 }
 
 function Method() {
@@ -185,10 +190,12 @@ function Method() {
         <li><b>Replacement:</b> value is what a player scores above the <b>best realistic free agent</b> at his position (the 3rd-best unrostered player with 4+ games, from actual GLDL ownership). Starting QBs are all rostered in a superflex league, so the free-agent QB line is low and good QBs carry big surplus. Kickers and defenses on waivers score close to most starters, so their edge is small.</li>
         <li><b>Win-Now:</b> surplus × this season’s availability (injury status), turned into 0–10,000 with a fixed curve so the scale doesn’t drift.</li>
         <li><b>Dynasty:</b> six seasons ahead, weighted 100/90/80/65/50/35%. Each season applies a smooth age curve by position (RB prime 23–26, WR 24–28, TE 25–29, QB 25–32, K 26–34) and the chance he’s still playing. Injury only discounts the current season. Players with few NFL games blend in a prospect estimate (Sleeper player rank placed against established players at his position): 100% at 0 games, 60% at 8, 35% at 17, 10% at 34. Players outside what GLDL teams would keep under the 20-keeper limit lose up to 5%.</li>
-        <li><b>Trade:</b> 45% Dynasty + 30% Win-Now + 20% outside dynasty market + 5% GLDL trade history. The market and GLDL-history inputs aren’t connected yet, so it’s 60% Dynasty + 40% Win-Now. If injury alone lowered Win-Now, Trade keeps half of his healthy Win-Now, because the value comes back.</li>
+        <li><b>Outside market:</b> superflex dynasty values from <a href="https://rosteraudit.com" target="_blank" rel="noreferrer">RosterAudit.com</a> (built from real dynasty trades and rankings), refreshed twice a day. They make up 55% of Dynasty and Trade, so GLDL’s numbers stay close to what managers everywhere actually pay. Kickers and defenses aren’t priced by the market and use GLDL’s model only.</li>
+        <li><b>Trade:</b> 55% outside market + 25% GLDL Dynasty + 20% Win-Now. If the market can’t load, it’s 60% Dynasty + 40% Win-Now from GLDL data alone. If injury alone lowered Win-Now, Trade keeps half of his healthy Win-Now.</li>
+        <li><b>Gone or idle:</b> players with no NFL team keep only a fraction of their value; inactive players have none; a healthy player who hasn’t played this season can’t coast on old seasons.</li>
         <li><b>Confidence</b> reflects games played, injuries and missing age, not how good he is.</li>
       </ol>
-      <p className="muted">Estimates for negotiating, not official rankings. Not yet included: snap share and usage, remaining schedule, and outside market prices.</p>
+      <p className="muted">Estimates for negotiating, not official rankings. Not yet included: snap share and usage, and remaining schedule.</p>
     </section>
   );
 }

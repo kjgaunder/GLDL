@@ -26,42 +26,13 @@ export function ExploreHub() {
   const titles = HISTORY.flatMap((h) => h.champions.map((c) => ({ season: h.season, ...c })));
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow">Since 2021</div><h1>Explore</h1></div><DataStatus states={[all]} /></div>
+      <div className="pagehead"><div><div className="eyebrow">Since 2021</div><h1>History</h1></div><DataStatus states={[all]} /></div>
       {coverageNote(all.data, realError(all))}
       <div className="grid g2">
         <div>
           <div className="sechead"><h2>Seasons</h2><span className="eyebrow">2021–{HISTORY[0].season}</span></div>
           <div className="chips">{HISTORY.map((h) => <Link key={h.season} className="chip" to={`/explore/season/${h.season}`}>{h.season}{h.coverage === 'partial' ? ' · partial' : ''}</Link>)}</div>
-          <div className="sechead"><h2>Go deeper</h2></div>
-          <div className="list-links">
-            <Link className="card" to="/scores">Scores <span>Every week since 2022, with awards ›</span></Link>
-            <Link className="card" to="/players">Players <span>Values, rosters, team strength, free agents ›</span></Link>
-            <Link className="card" to="/trade-lab">Trade lab <span>Build fair trades, see suggestions ›</span></Link>
-            <Link className="card" to="/explore/alltime">All-time standings <span>Regular season by manager ›</span></Link>
-            <Link className="card" to="/explore/h2h">Head-to-head <span>Any two managers, every game ›</span></Link>
-            <Link className="card" to="/explore/records">Record book <span>Highs, lows, blowouts, streaks ›</span></Link>
-            <Link className="card" to="/explore/score-records">Score records <span>Top 5 closest, blowouts, upsets, by range ›</span></Link>
-            <Link className="card" to="/brackets">Brackets <span>Every postseason since 2022 ›</span></Link>
-            <Link className="card" to="/explore/managers">Managers <span>Profiles and team names ›</span></Link>
-          </div>
           <Rivalries games={all.data?.games} />
-          <div className="sechead"><h2>Moves</h2></div>
-          <div className="list-links">
-            <Link className="card" to="/explore/moves">Transactions <span>Search every trade, claim and drop ›</span></Link>
-            <Link className="card" to="/explore/trades">Trades & trade trees <span>Follow every asset ›</span></Link>
-            <Link className="card" to="/explore/drafts">Draft classes <span>Picks, owners, production ›</span></Link>
-            <Link className="card" to="/explore/usage">Started vs. Bench Points <span>Lineup points vs bench points, wrong calls ›</span></Link>
-            <Link className="card" to="/free-agents">Free agents <span>Who’s available right now ›</span></Link>
-          </div>
-          <div className="sechead"><h2>Insights</h2></div>
-          <div className="list-links">
-            <Link className="card" to="/explore/power">Power rankings <span>All-play, luck, schedule, missed points ›</span></Link>
-            <Link className="card" to="/explore/odds">Playoff odds & scenarios <span>Pick winners, see seeds ›</span></Link>
-            <Link className="card" to="/explore/whatif">What If <span>Same scores, different schedule ›</span></Link>
-            <Link className="card" to="/league/around">Around the League <span>Season reports and Season Wrapped ›</span></Link>
-            <Link className="card" to="/explore/whatif-rosters">What could have been <span>Draft, waiver and trade what-ifs ›</span></Link>
-            <Link className="card" to="/explore/recap">Weekly recap <span>Every week since 2022, sports-page style ›</span></Link>
-          </div>
         </div>
         <aside>
           <div className="sechead"><h2>Trophy room</h2></div>
@@ -127,7 +98,7 @@ export function SeasonPage() {
   const sd = all.data?.seasons.find((s) => s.season === season);
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow"><Link to="/explore">Explore</Link> / Season</div><h1>League history</h1></div><span className="yr">{season}</span></div>
+      <div className="pagehead"><div><div className="eyebrow">Season</div><h1>League history</h1></div><span className="yr">{season}</span></div>
       <SeasonSummary h={h} />
       <SeasonReview season={season} />
       <div className="sechead"><h2>Regular season</h2><span className="eyebrow">{h.teams} teams</span></div>
@@ -196,7 +167,7 @@ export function AllTime() {
     .filter((l) => who === 'all' || (who === 'former' ? isFormer(l.person) : !isFormer(l.person)));
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow"><Link to="/explore">Explore</Link> / All-time</div><h1>All-time standings</h1></div><DataStatus states={[all]} /></div>
+      <div className="pagehead"><div><div className="eyebrow">All-time</div><h1>All-time standings</h1></div><DataStatus states={[all]} /></div>
       <div className="chips" role="tablist" aria-label="Which managers">
         {([['current', 'Current owners'], ['former', 'Former owners'], ['all', 'Everyone']] as const).map(([k, label]) => (
           <button key={k} role="tab" aria-selected={who === k} className={`chip ${who === k ? 'on' : ''}`} onClick={() => setSp(k === 'current' ? {} : { who: k }, { replace: true })}>{label}</button>
@@ -223,7 +194,7 @@ export function AllTime() {
 export function Managers() {
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow"><Link to="/explore">Explore</Link> / Managers</div><h1>Managers</h1></div></div>
+      <div className="pagehead"><div><div className="eyebrow">Managers</div><h1>Managers</h1></div></div>
       <div className="list-links">
         {peopleSorted().map((p) => <Link key={p.id} className="card" to={`/explore/manager/${p.id}`}><span className={p.former ? 'former' : ''} style={{ color: p.former ? undefined : 'var(--ink)', fontWeight: p.former ? 400 : 700 }}>{p.name}{p.former && <span className="tag">former member</span>}</span><span>Profile ›</span></Link>)}
       </div>
@@ -304,7 +275,7 @@ export function H2HPage() {
   ] : [];
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow"><Link to="/explore">Explore</Link> / Head-to-head</div><h1>Head-to-head</h1></div><DataStatus states={[all]} /></div>
+      <div className="pagehead"><div><div className="eyebrow">Head-to-head</div><h1>Head-to-head</h1></div><DataStatus states={[all]} /></div>
       <div className="chips" style={{ alignItems: 'center' }}>{sel('a', a)} <span className="mono">vs</span> {sel('b', b)}<button className="chip" onClick={() => { const n = new URLSearchParams(sp); n.set('a', b); n.set('b', a); setSp(n, { replace: true }); }}>Swap</button></div>
       {coverageNote(all.data, realError(all))}
       {a === b ? <div className="notice">Pick two different managers.</div> : <H2HHeadline a={a} b={b} reg={h.reg} post={h.post} loaded={!!all.data} />}
@@ -344,7 +315,7 @@ export function Records() {
   const [open, setOpen] = useState<Set<string>>(new Set());
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow"><Link to="/explore">Explore</Link> / Records</div><h1>Record book</h1></div><DataStatus states={[all]} /></div>
+      <div className="pagehead"><div><div className="eyebrow">Records</div><h1>Record book</h1></div><DataStatus states={[all]} /></div>
       {coverageNote(all.data, realError(all))}
       <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>Single-week records use one-week games from Sleeper (2022 onward). Two-week playoff totals from 2022–2025 are excluded from single-week marks. Tap a record to open that game. For filters by week, season or range, and upsets and bench mistakes, see <Link to="/explore/score-records">Score records</Link>.</p>
       <div className="grid g2e">

@@ -8,7 +8,7 @@ import { closeGames, closeRecord, core, coreAge, deadWeight, draftClass, gradeCl
 import { teamStrength } from './Rosters';
 import { isFixtureMode } from '../lib/fixtures';
 import { DataStatus, matchupLink, h2hLink } from '../components/ui';
-import { Skeleton, TeamBadge } from '../components/kit';
+import { Skeleton, TeamBadge, Fold } from '../components/kit';
 
 const f1 = (x: number) => x.toFixed(1), f2 = (x: number) => x.toFixed(2);
 const pctS = (x: number | null) => (x == null ? '—' : `${Math.round(x * 100)}%`);
@@ -40,7 +40,7 @@ export default function AroundLeague() {
   const set = (k: string, v: string) => setSp((prev) => { const n = new URLSearchParams(prev); n.set(k, v); return n; }, { replace: true });
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow"><Link to="/league">League</Link> / Around the League</div><h1>Around the League</h1></div><DataStatus states={S.states} /></div>
+      <div className="pagehead"><div><div className="eyebrow">Around the League</div><h1>Around the League</h1></div><DataStatus states={S.states} /></div>
       <div className="chips" style={{ alignItems: 'center' }}>
         <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value)}>{all.data?.seasons.map((s) => <option key={s.season}>{s.season}</option>)}</select>
         <select aria-label="Team" value={rid} onChange={(e) => set('team', e.target.value)}>{S.sd?.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>
@@ -111,7 +111,7 @@ function LeagueWide({ S, pick }: { S: S; pick: (rid: number) => void }) {
                   {top && <p><b>Top scorer:</b> {nm(top.pid)} · {f1(top.pts)} GLDL pts</p>}
                   {big && <p><b>Biggest game:</b> {nm(big.pid)} · {f1(big.best)}</p>}
                 </>; })()}
-              <p className="muted">Production counts every GLDL week the player was rostered by anyone, bench included, through Week {S.lastWeek || c.regWeeks}. Expected points come from GLDL picks within three spots in earlier drafts ({draft.seasonsBack} earlier draft{draft.seasonsBack === 1 ? '' : 's'}); with fewer than two, picks are compared by scoring finish against draft order. Teams need three picks for a grade; grades are relative to that year’s spread, so nobody is forced to an F.</p>
+              <Fold>Production counts every GLDL week the player was rostered by anyone, bench included, through Week {S.lastWeek || c.regWeeks}. Expected points come from GLDL picks within three spots in earlier drafts ({draft.seasonsBack} earlier draft{draft.seasonsBack === 1 ? '' : 's'}); with fewer than two, picks are compared by scoring finish against draft order. Teams need three picks for a grade; grades are relative to that year’s spread, so nobody is forced to an F.</Fold>
             </div>
           </div>
         )}

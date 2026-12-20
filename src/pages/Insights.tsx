@@ -1,8 +1,8 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useSearchParams, useParams } from 'react-router-dom';
 import { useValues } from './valueData';
-import { TierBadge } from './ValuesPage';
+import { MarketNote, TierBadge } from './ValuesPage';
 import { useValueHistory } from '../lib/snapshots';
 import { MODEL } from '../lib/valuation';
 import { usePickRows } from './DraftHindsight';
@@ -11,7 +11,7 @@ import { fantasyPoints } from '../lib/scoring';
 import { sleeper } from '../lib/sleeper';
 import { assetValueNow, draftedMap, pickValue, playerValues, type PVal } from '../lib/values';
 import { classSummaries, PICK_LABELS } from '../lib/draftGrades';
-import { sideReturns, returnGap, tradePartners, type SideReturn } from '../lib/tradeStats';
+import { itemLines, sideReturns, returnGap, tradePartners, type SideReturn } from '../lib/tradeStats';
 import { useLeague } from '../lib/context';
 import { peopleSorted } from '../lib/history';
 import { leaders } from '../lib/ties';
@@ -31,14 +31,14 @@ import { fmtDate } from '../lib/time';
 import { rulesForSeason, ruleHref } from '../data/seasonRules';
 import { PlayerBio } from './PlayerBio';
 import { DraftClass } from './DraftHindsight';
-import { DataTable, Skeleton } from '../components/kit';
+import { DataTable, Skeleton, Fold } from '../components/kit';
 
 type Players = Record<string, SPlayer> | undefined;
 const pct = (x: number) => `${(x * 100).toFixed(x > 0 && x < 0.01 ? 1 : 0)}%`;
 const f2 = (x: number) => x.toFixed(2);
 
 function Head({ crumb, title, children }: { crumb: ReactNode; title: string; children?: ReactNode }) {
-  return <div className="pagehead"><div><div className="eyebrow"><Link to="/explore">Explore</Link> / {crumb}</div><h1>{title}</h1></div>{children}</div>;
+  return <div className="pagehead"><div><div className="eyebrow">{crumb}</div><h1>{title}</h1></div>{children}</div>;
 }
 function SeasonSelect({ all, season, set, filter }: { all?: AllData; season: string; set: (k: string, v: string | null) => void; filter?: (s: SeasonData) => boolean }) {
   const list = (all?.seasons ?? []).filter(filter ?? (() => true));
@@ -226,7 +226,7 @@ function TradeCard({ r, all, players, val }: { r: TradeRow; all?: AllData; playe
   const { e, tt, ret } = r;
   return (
     <Link to={`/explore/trade/${e.id}`} className="card match" style={{ display: 'block' }}>
-      <div className="mhead"><span>Trade · {when(e)}</span><span className="tag">{tt.sides.length}-team</span></div>
+      <div className="mhead"><span>Trade · {when(e)}</span><span className="eyebrow">What each side got ›</span></div>
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
         {tt.sides.map((sd) => {
           const rr = ret.find((x) => x.roster === sd.roster)!;
@@ -325,111 +325,57 @@ function TradeLeaders({ rows, all }: { rows: TradeRow[]; all?: AllData }) {
 export function TradePage() {
   const { id = '' } = useParams();
   const all = useAll(); const moves = useMoves(all.data); const players = usePlayers();
-  const [sp, setSp] = useSearchParams();
-  // The chosen view and depth live in the address, so they survive reloads and back/forward and can be shared.
-  const view: 'tree' | 'list' = sp.get('view') === 'list' ? 'list' : sp.get('view') === 'tree' ? 'tree' : (typeof innerWidth !== 'undefined' && innerWidth >= 900 ? 'tree' : 'list');
-  const mode: 'full' | 'direct' = sp.get('mode') === 'direct' ? 'direct' : 'full';
-  const setQ = (k: string, v: string) => setSp((prev) => { const n = new URLSearchParams(prev); n.set(k, v); return n; }, { replace: true });
-  const setView = (v: 'tree' | 'list') => setQ('view', v);
-  const look: 'simple' | 'detailed' = sp.get('look') === 'detailed' ? 'detailed' : 'simple';
-  const [zoom, setZoom] = useState(1);
+  const V = useValues();
+  const [chain, setChain] = useState(false);
   const tt = moves.data ? tradeTree(moves.data.ctx, id) : null;
+  const drafted = useMemo(() => (moves.data ? draftedMap(moves.data.events) : new Map<string, string>()), [moves.data]);
+  const valueNow = (a: string) => (V.vals && V.cur ? assetValueNow(a, { vals: V.vals, curve: V.curve?.curve, drafted, currentSeason: V.cur.season, teams: V.cur.teams.length }) : null);
+  const label = (a: string) => assetLabel(a as AssetId, players.data, all.data, tt?.event.season);
   return (
     <>
-      <Head crumb={<Link to="/explore/trades">Trades</Link>} title="Trade tree">
-        <div className="chips" role="tablist" aria-label="View">
-          <button role="tab" aria-selected={view === 'tree'} className={`chip ${view === 'tree' ? 'on' : ''}`} onClick={() => setView('tree')}>Tree</button>
-          <button role="tab" aria-selected={view === 'list'} className={`chip ${view === 'list' ? 'on' : ''}`} onClick={() => setView('list')}>List</button>
-        </div>
-        <div className="chips" role="tablist" aria-label="Depth">
-          <button role="tab" aria-selected={mode === 'full'} className={`chip ${mode === 'full' ? 'on' : ''}`} onClick={() => setQ('mode', 'full')}>Whole tree</button>
-          <button role="tab" aria-selected={mode === 'direct'} className={`chip ${mode === 'direct' ? 'on' : ''}`} onClick={() => setQ('mode', 'direct')}>This trade only</button>
-        </div>
-      </Head>
-      {!moves.data ? <Loading all={all} moves={moves} need="The trade tree" /> : !tt ? <div className="card empty">Trade not found.</div> : (
-        <>
-          <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{when(tt.event)}. Follow each asset forward: traded on, drafted, dropped or still held. When an asset leaves in a package, everything that came back is shown together; the package’s value is never assigned to each asset. Production counts only the holder’s own time with the player.</p>
-          <Hindsight tt={tt} m={moves.data} all={all.data} />
-          <div className="chips" style={{ alignItems: 'center', marginBottom: 8 }}>
-            <div className="chips" role="tablist" aria-label="Detail">
-              <button role="tab" aria-selected={look === 'simple'} className={`chip ${look === 'simple' ? 'on' : ''}`} onClick={() => setQ('look', 'simple')}>Simple summary</button>
-              <button role="tab" aria-selected={look === 'detailed'} className={`chip ${look === 'detailed' ? 'on' : ''}`} onClick={() => setQ('look', 'detailed')}>Detailed tree</button>
-            </div>
-            {look === 'detailed' && view === 'tree' && <span className="chips" aria-label="Zoom"><button className="chip" onClick={() => setZoom(Math.max(0.5, +(zoom - 0.1).toFixed(1)))} aria-label="Zoom out">−</button><span className="mono small">{Math.round(zoom * 100)}%</span><button className="chip" onClick={() => setZoom(Math.min(1.5, +(zoom + 0.1).toFixed(1)))} aria-label="Zoom in">+</button></span>}
-            <span className="tt-legend">{tt.sides.map((sd) => <span key={sd.roster}><i style={{ background: teamColor(sd.roster) }} /><Owner all={all.data} season={tt.event.season} roster={sd.roster} /></span>)}</span>
-          </div>
-          {look === 'simple' ? <TradeSummary tt={tt} all={all.data} players={players.data} /> : (
-          <div className={view === 'tree' ? 'tree-h' : 'tree-v'} style={view === 'tree' ? { zoom } as React.CSSProperties : undefined}>
-            {tt.sides.map((s) => (
-              <section key={s.roster} className="card pad" style={{ marginBottom: 12, borderTop: `4px solid ${teamColor(s.roster)}` }}>
-                <h3><Owner all={all.data} season={tt.event.season} roster={s.roster} /> received</h3>
-                <div className="muted" style={{ fontSize: 13 }}>Gave up: {s.gave.map((a, i) => <Fragment key={a}>{i > 0 && ', '}<AssetLink a={a} players={players.data} all={all.data} season={tt.event.season} /></Fragment>)}</div>
-                <ul className="tree">{s.received.map((n) => <NodeView key={n.asset} n={n} m={moves.data!} all={all.data} players={players.data} season={tt.event.season} depth={mode === 'direct' ? 0 : 99} />)}</ul>
+      <Head crumb="Trades" title="Trade breakdown" />
+      {!moves.data ? <Loading all={all} moves={moves} need="This trade" /> : !tt ? <div className="card empty">Trade not found.</div> : (() => {
+        const sides = tt.sides.map((sd) => ({ sd, lines: itemLines(sd, moves.data!.wr) }));
+        const tot = sides.map(({ sd, lines }) => ({ roster: sd.roster, started: lines.reduce((a, l) => a + l.started + l.flipStarted, 0), now: lines.flatMap((l) => l.stillHeld).reduce((a, x) => a + (valueNow(x) ?? 0), 0) }));
+        return <>
+          <p className="muted small" style={{ marginTop: 0 }}>{when(tt.event)} · {tt.sides.length} teams</p>
+          <div className={`grid ${sides.length > 2 ? 'g3e' : 'g2e'}`}>
+            {sides.map(({ sd, lines }, k) => (
+              <section key={sd.roster} className="card pad tb-side" style={{ borderTop: `4px solid ${teamColor(sd.roster)}` }}>
+                <h3 style={{ margin: '0 0 2px' }}><Owner all={all.data} season={tt.event.season} roster={sd.roster} /> got</h3>
+                <div className="tb-totals"><span><b className="mono">{f2(tot[k].started)}</b> lineup points</span>{V.vals && <span><b className="mono">{Math.round(tot[k].now).toLocaleString()}</b> value still on the roster</span>}</div>
+                <table className="tbl tb-items"><tbody>
+                  {lines.map((l) => (
+                    <tr key={l.asset}>
+                      <td>
+                        <AssetLink a={l.asset as AssetId} players={players.data} all={all.data} season={tt.event.season} />
+                        {l.became && <div className="small">became <Link to={`/explore/player/${l.became.slice(7)}`}>{playerName(players.data, l.became.slice(7))}</Link></div>}
+                        <div className="muted small">{l.fate === 'held' ? 'Still on the roster' : l.fate === 'pick' ? 'Pick not used yet' : l.fate === 'dropped' ? `Dropped ${when(l.fateEvent!)}` : l.fate === 'traded' ? <>Traded on {when(l.fateEvent!)} for {l.flippedFor.map(label).join(', ')}{l.flipStarted > 0 ? ` (+${f2(l.flipStarted)} pts later)` : ''}</> : 'Outcome unknown'}</div>
+                      </td>
+                      <td className="num"><b className="mono">{l.fate === 'pick' && !l.became ? '—' : f2(l.started)}</b><div className="muted small">{l.weeks ? `${l.weeks} wk${l.weeks > 1 ? 's' : ''} · ${f2(l.points)} total` : ''}</div></td>
+                      <td className="num mono small">{l.stillHeld.length ? Math.round(l.stillHeld.reduce((a, x) => a + (valueNow(x) ?? 0), 0)).toLocaleString() : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody></table>
+                <div className="muted small">Gave up: {sd.gave.map(label).join(', ') || '—'}</div>
               </section>
             ))}
-          </div>)}
-        </>
-      )}
-    </>
-  );
-}
-
-/** What each side has gotten out of a trade so far, in lineup points. Describes; never names a winner. */
-function Hindsight({ tt, m, all }: { tt: NonNullable<ReturnType<typeof tradeTree>>; m: MovesData; all?: AllData }) {
-  const rows = sideReturns(tt, m.wr);
-  const sorted = [...rows].sort((a, b) => b.started - a.started);
-  const gap = sorted.length > 1 ? sorted[0].started - sorted[1].started : 0;
-  const anyPending = rows.some((r) => r.pending > 0);
-  const who = (r: { roster: number }) => <Owner all={all} season={tt.event.season} roster={r.roster} />;
-  return (
-    <section className="card pad hindsight" style={{ marginBottom: 12 }}>
-      <div className="eyebrow">In hindsight</div>
-      <div className="hs-grid">
-        {rows.map((r) => (
-          <div key={r.roster}>
-            <div style={{ fontSize: 13.5 }}>{who(r)}</div>
-            <div className="mono" style={{ fontSize: 26 }}>{f2(r.started)}</div>
-            <div className="muted" style={{ fontSize: 12 }}>lineup points from the return · {r.held} still rostered{r.pending ? ` · ${r.pending} pick${r.pending > 1 ? 's' : ''} not yet used` : ''}</div>
           </div>
-        ))}
-      </div>
-      <p style={{ fontSize: 13.5, margin: '8px 0 0' }}>
-        {sorted.every((r) => r.started === 0) ? 'Nothing from this deal has scored in a GLDL lineup yet.'
-          : gap < 15 ? 'Close to even so far in points that actually counted.'
-          : <>So far, {who(sorted[0])} has gotten {f2(gap)} more lineup points out of it.</>}
-        {' '}{anyPending ? 'Unused picks mean the story isn’t finished.' : ''} Points only; it doesn’t count playoff runs, depth or what the deal let anyone else do.
-      </p>
-    </section>
+          <p className="muted small">Columns: lineup points the item scored for that team while they had it (a pick counts through the player drafted with it) · value of what the team still holds because of it. <button className="linkbtn" onClick={() => setChain(!chain)}>{chain ? 'Hide' : 'Show'} the full chain of later trades</button></p>
+          {chain && <div className="tree-v">{tt.sides.map((sd) => (
+            <section key={sd.roster} className="card pad" style={{ marginBottom: 12, borderTop: `4px solid ${teamColor(sd.roster)}` }}>
+              <h3><Owner all={all.data} season={tt.event.season} roster={sd.roster} /> received</h3>
+              <ul className="tree">{sd.received.map((n) => <NodeView key={n.asset} n={n} m={moves.data!} all={all.data} players={players.data} season={tt.event.season} />)}</ul>
+            </section>))}</div>}
+        </>;
+      })()}
+    </>
   );
 }
 
 // One steady color per roster slot, shared by every trade tree.
 const TEAM_COLORS = ['#007eae', '#f36032', '#1f8a57', '#c93624', '#8a5cc2', '#d49b00', '#0b6e99', '#e0559b', '#5a7d2a', '#6b7a8f', '#2a9d8f', '#b5651d'];
 const teamColor = (rid: number) => TEAM_COLORS[(rid - 1) % TEAM_COLORS.length];
-
-/** Plain-language trace of every asset in the deal to where it ended up. */
-function TradeSummary({ tt, all, players }: { tt: NonNullable<ReturnType<typeof tradeTree>>; all?: AllData; players: Players }) {
-  const fate = (n: TreeNode, hops = 0): string => {
-    const o = n.outcome;
-    const name = assetLabel(n.asset, players, all, n.since.season);
-    if (o.kind === 'held') return `${name}${isPick(n.asset) ? ' (pick still owned)' : ' (still on the roster)'}`;
-    if (o.kind === 'dropped') return `${name} (dropped ${when(o.event)})`;
-    if (o.kind === 'drafted') return hops > 3 ? `${name} → drafted ${assetLabel(o.player.asset, players)}` : `${name} → drafted ${fate(o.player, hops + 1)}`;
-    if (o.kind === 'traded') return hops > 2 ? `${name} → traded ${when(o.event)}` : `${name} → traded ${when(o.event)} for ${o.received.map((r) => fate(r, hops + 1)).join(' + ')}`;
-    return `${name} (${o.kind === 'loop' ? 'shown above' : 'outcome unknown'})`;
-  };
-  return (
-    <div className="grid g2e">
-      {tt.sides.map((sd) => (
-        <section key={sd.roster} className="card pad" style={{ borderTop: `4px solid ${teamColor(sd.roster)}` }}>
-          <h3><Owner all={all} season={tt.event.season} roster={sd.roster} /> received</h3>
-          <ul className="tt-sum">{sd.received.map((n) => <li key={n.asset}>{fate(n)}</li>)}</ul>
-          <div className="muted small">Gave up: {sd.gave.map((a) => assetLabel(a, players, all, tt.event.season)).join(', ') || '—'}</div>
-        </section>
-      ))}
-    </div>
-  );
-}
 
 export function NodeView({ n, m, all, players, season, depth = 99 }: { n: TreeNode; m: MovesData; all?: AllData; players: Players; season: string; depth?: number }) {
   const prod = nodeProduction(m.wr, n);
@@ -551,7 +497,7 @@ function ValueCards({ pid }: { pid: string }) {
       <ul className="drivers">{v.drivers.map((d, i) => <li key={i} className={d.dir}>{d.text}</li>)}
         {team && ownRank > 0 && <li className={ownRank <= 16 ? 'up' : ownRank <= 20 ? 'info' : 'down'}>Keeper outlook on {teamPeopleLabel(team.people)}: {ownRank}th of {ownIds.length} by Dynasty. {ownRank <= 16 ? 'A safe keeper under the 20-player limit.' : ownRank <= 20 ? 'On the keeper bubble.' : 'Outside their top 20, so likely cut or traded before June 30 unless the roster changes.'}</li>}
       </ul>
-      <p className="muted small" style={{ margin: 0 }}>Confidence: {v.confWhy}</p>
+      <p className="muted small" style={{ margin: 0 }}>Confidence: {v.confWhy} <MarketNote market={V.market} loading={V.marketLoading} /></p>
       {pts.length > 1 ? <ValueHistory pts={pts} marks={marks} /> : <p className="muted small" style={{ margin: '6px 0 0' }}>Value history: {pts.length ? 'one day recorded so far.' : 'not recorded yet.'} A snapshot is saved each day a signed-in member opens Player values; only recorded days are shown, never back-filled.</p>}
     </section>
   );
@@ -928,7 +874,7 @@ export function Odds() {
         { key: 'avg', label: 'Avg wins', num: true, value: (r) => r.s.avgWins, render: (r) => r.s.avgWins.toFixed(1), hideMobile: true, info: 'Average final win total across the simulations.' },
       ]} />
       {inp.lastDone > 1 && <OddsHistory key={season} inp={inp} divisional={divisional} cut={cut} byeCut={byeCut} h2h={sr.headToHead} upTo={asOf} />}
-      <p className="muted" style={{ fontSize: 12.5 }}>Simulated odds (4,000 runs) score each remaining game from both teams’ points per game and spread so far, pulled 30% toward the league average. They describe likelihood, not certainty. <b>Proven status</b> comes from checking every possible win/loss outcome{remaining.length > 16 ? ' and needs 16 or fewer games left' : ''}; any tie that would fall to Points For counts against the team, so “clinched” and “eliminated” hold no matter the scores. Top {cut}{divisional ? ' per division qualify; No. 1 seeds get byes' : ' overall qualify'}. Tiebreakers follow <Link to={ruleHref(sr.tiebreakRule, sr.book)}>{sr.tiebreakRule}</Link> of the {sr.label}{sr.headToHead ? '' : ' (no head-to-head step)'}.</p>
+      <Fold>Simulated odds (4,000 runs) score each remaining game from both teams’ points per game and spread so far, pulled 30% toward the league average. They describe likelihood, not certainty. <b>Proven status</b> comes from checking every possible win/loss outcome{remaining.length > 16 ? ' and needs 16 or fewer games left' : ''}; any tie that would fall to Points For counts against the team, so “clinched” and “eliminated” hold no matter the scores. Top {cut}{divisional ? ' per division qualify; No. 1 seeds get byes' : ' overall qualify'}. Tiebreakers follow <Link to={ruleHref(sr.tiebreakRule, sr.book)}>{sr.tiebreakRule}</Link> of the {sr.label}{sr.headToHead ? '' : ' (no head-to-head step)'}.</Fold>
       {remaining.length > 0 && (
         <section>
           <div className="sechead"><h2>Pick the winners</h2><button className="chip" onClick={() => setPicks({})}>Reset</button></div>
@@ -1100,7 +1046,7 @@ export function AwardsPanel({ presentable }: { presentable?: boolean } = {}) {
       <div className="sechead" style={{ margin: 0 }}><h3>Award leaders (B2)</h3><span className="chips">{presentable && <button className="chip on" onClick={() => setShow(0)}>Present</button>}<select aria-label="Award season" value={season} onChange={(e) => setSel(e.target.value)}>{all.data.seasons.map((s) => <option key={s.season}>{s.season}</option>)}</select></span></div>
       {show != null && <AwardShow season={season} rows={rows} i={show} set={setShow} />}
       {rows.map(([k, v, pending]) => <div key={k} className="ev"><div><div className="what">{k}{pending && <span className="tag tent">pending official selection</span>}</div><div style={{ fontSize: 13.5 }}>{v}</div></div><Link className="mono" to="/rules/B2">B2</Link></div>)}
-      <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>Leaders by the B2 wording, regular season unless noted. Most Improved uses wins first, then points. Free Agent Acquisition counts points scored for the acquiring team after the pickup. Rookie of the Year counts only players in their first NFL season who were drafted in that GLDL draft (veterans taken in a GLDL draft don’t qualify). Every tied leader is shown. Officials make the final selections.</p>
+      <Fold>Leaders by the B2 wording, regular season unless noted. Most Improved uses wins first, then points. Free Agent Acquisition counts points scored for the acquiring team after the pickup. Rookie of the Year counts only players in their first NFL season who were drafted in that GLDL draft (veterans taken in a GLDL draft don’t qualify). Every tied leader is shown. Officials make the final selections.</Fold>
     </section>
   );
 }

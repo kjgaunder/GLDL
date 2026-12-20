@@ -1,18 +1,16 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { Fold } from '../components/kit';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLeague } from '../lib/context';
 import { useAuth } from '../lib/auth';
 import { divisionalBracket, standings, DIVISIONAL_FROM, teamPeopleLabel, type Game, type SeasonData, type SeasonGames } from '../lib/model';
-import { nextDeadline, upcoming } from '../lib/calendar';
+import { upcoming } from '../lib/calendar';
 import { useAsync, useNow } from '../lib/hooks';
-import { sleeper, type SPlayer, type STransaction } from '../lib/sleeper';
 import { HISTORY } from '../data/history';
-import { MatchRows, BracketGame, Countdown, DataStatus, EventRow, People, RuleLinks, Trophy, realError } from '../components/ui';
-import { MyTeamPicker, WeekGames, WeeklyAwards } from './HomeParts';
-import { NewsTicker } from './News';
+import { MatchRows, BracketGame, Countdown, DataStatus, People, Trophy, realError } from '../components/ui';
+import { MyTeamPicker, WeekGames } from './HomeParts';
 import { SeasonReview } from './SeasonReview';
 import { StandingsTables } from './League';
-import { fmtDate } from '../lib/time';
 import { api, backendReady } from '../lib/backend';
 import { payouts, rulesForSeason, ruleHref } from '../data/seasonRules';
 
@@ -26,7 +24,6 @@ export default function Home() {
   const cur = current.data, sg = games.data;
   const err = realError(resolution) || realError(current);
   const live = (phase === 'regular' || phase === 'playoffs') && week > 0 && week < 99;
-  const deadline = nextDeadline(now);
   const events = upcoming(now, 5);
   const nextEv = events[0];
   const auth = useAuth();
@@ -38,9 +35,7 @@ export default function Home() {
         <div>
           <div className="eyebrow">{cur ? `${cur.season} season · ${phaseLabel(phase, week, cur)}` : 'Great Lakes Dynasty League'}</div>
           <h1>{greeting(now, auth.member?.display_name)}</h1>
-          <p className="muted" style={{ margin: '2px 0 0', fontSize: 14 }}>{phase === 'playoffs' ? 'The playoffs are on. Here’s where every bracket stands.' : phase === 'regular' ? `Week ${week} of the Great Lakes Dynasty League.` : 'The offseason: lottery, keepers, the meeting and the draft.'}</p>
         </div>
-        <Link to="/calendar" className="btn ghost">Calendar</Link>
       </div>
       {nextEv && (
         <Link to={`/calendar?event=${nextEv.id}`} className="card next-ev">
@@ -49,21 +44,12 @@ export default function Home() {
         </Link>
       )}
       <Announcements />
-      <NewsTicker />
       {cur && (phase === 'regular' || phase === 'playoffs') && <Suspense fallback={null}><HomeAround /></Suspense>}
       {cur && (phase === 'regular' || phase === 'playoffs') && <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, margin: '-4px 0 8px', flexWrap: 'wrap' }}><MyTeamPicker cur={cur} /><Link to="/scores" className="eyebrow">All weeks & scores ›</Link></div>}
       {err && !cur && <ErrorPanel error={err} />}
-      {deadline && deadline.id !== nextEv?.id && (
-        <div className="deadline mini">
-          <div className="eyebrow">Next deadline · <RuleLinks text={deadline.rule ?? ''} book={deadline.book} /></div>
-          <h3>{deadline.title}</h3>
-          <div className="mono" style={{ fontSize: 12.5 }}>{deadline.whenLabel}{deadline.at && deadline.exact && <> · <Countdown to={deadline.at} /></>}</div>
-        </div>
-      )}
       {cur && sg && phase === 'playoffs' && week <= 17 && <WeekGames cur={cur} sg={sg} week={week} sel={week} title={`Week ${week} games`} labels={sg.games} />}
       {cur && sg && phase === 'playoffs' && <><div style={{ display: 'flex', justifyContent: 'flex-end', margin: '0 0 4px' }}><label className="small" style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={showScores} onChange={(e) => { setShowScores(e.target.checked); try { localStorage.setItem('gldl.homeScores', e.target.checked ? '1' : '0'); } catch { /* storage off */ } }} />Show scores in brackets</label></div><PlayoffBrackets cur={cur} sg={sg} week={week} noScores={!showScores} /></>}
-      {cur && sg && phase === 'playoffs' && <Link to={`/brackets?season=${cur.season}`} className="eyebrow">Brackets with scores, past seasons ›</Link>}
-      <div className="grid g2" style={{ marginTop: 14 }}>
+      <div style={{ marginTop: 14 }}>
         <div>
           {cur && sg && phase === 'playoffs' && Number(cur.season) >= DIVISIONAL_FROM && (
             <section>
@@ -75,18 +61,13 @@ export default function Home() {
           {cur && phase === 'offseason' && <OffseasonHome cur={cur} sg={sg} />}
           {cur && !sg && games.loading && <div className="card empty">Loading matchups…</div>}
         </div>
-        <aside className="grid" style={{ alignContent: 'start' }}>
-          {cur && sg && (phase === 'regular' || phase === 'playoffs') && week > 1 && <WeeklyAwards cur={cur} sg={sg} week={Math.min(week - 1, 17)} />}
-          <section className="card pad">
-            <div className="sechead" style={{ margin: '0 0 4px' }}><h3>Key dates</h3><Link to="/calendar" className="eyebrow">Calendar ›</Link></div>
-            {events.map((e) => <EventRow key={e.id} e={e} />)}
-          </section>
-          {cur && <LatestMoves cur={cur} week={week} />}
-        </aside>
       </div>
+      <nav className="home-links" aria-label="More from GLDL">
+        {[['/scores', 'Scores & awards'], ['/league/around', 'Around the League'], ['/news', 'News'], ['/explore/moves', 'Latest moves'], ['/calendar', 'Calendar'], ['/players/values', 'Player values']].map(([to, l]) => <Link key={to} to={to} className="chip">{l} ›</Link>)}
+      </nav>
       <footer className="home-foot">
         <DataStatus states={[current, games, nfl]} live={live} onRefresh={() => { current.refresh(true); games.refresh(true); }} />
-        <span className="muted">Scores and rosters come from Sleeper{live ? ' and refresh every minute while games are on' : ''}. Tap refresh to pull the latest now.</span>
+        <span className="muted">From Sleeper{live ? ', refreshing every minute during games' : ''}.</span>
       </footer>
     </>
   );
@@ -128,12 +109,12 @@ export function PlayoffBrackets({ cur, sg, week, noScores }: { cur: SeasonData; 
           <div className="bcol"><h4>Week {start + 1} · Semifinals and 5th place</h4><BracketGame g={G.sf1} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} /><BracketGame g={G.sf2} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} /></div>
           <div className="bcol"><h4>Week {start + 2} · Championship and 3rd place</h4><BracketGame g={G.ch} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} payout={`Champion ${pay.champion} · Runner-up ${pay.runnerUp}`} /><BracketGame g={G.p3} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} payout={`Third place ${pay.third}`} /><BracketGame g={G.p5} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} /></div>
         </div>
-        <p className="muted" style={{ fontSize: 13, margin: '8px 0 0' }}>
+        <Fold>
           First-round byes: {byes.map((t, i) => t && <span key={i}>{i > 0 && ' and '}<b>{teamPeopleLabel(t.people)}</b></span>)}.{' '}
           {rulesForSeason(cur.season).book === '2026'
             ? <>Shown as Sleeper is pairing the games, by division seed. The 2026–27 edition’s <Link to={ruleHref('D1', '2026')}>D1</Link> describes an overall reseeded bracket instead; officials have been asked to confirm. Postseason ties go to the better seed (<Link to={ruleHref('F7', '2026')}>F7</Link>).</>
             : <>Teams stay in their division until Week {start + 2}. The fifth-place game (Week {start + 1}) does not change draft order. Ties go to the higher seed (<Link to="/rules/F3">F3</Link>).</>}
-        </p>
+        </Fold>
       </section>
       <section>
         <div className="sechead"><h2>Toilet Bowl</h2><span className="eyebrow">Weeks {start}–{start + 1}</span></div>
@@ -202,42 +183,6 @@ function OffseasonHome({ cur, sg }: { cur: SeasonData; sg?: SeasonGames }) {
         <Link to="/proposals" className="tile"><b>Proposals</b><span>Rule and punishment ideas</span></Link>
       </div>
       <SeasonReview season={cur.season} />
-    </section>
-  );
-}
-
-function LatestMoves({ cur, week }: { cur: SeasonData; week: number }) {
-  const w = Math.max(1, Math.min(week, 18));
-  const tx = useAsync(async () => {
-    const weeks = [w, w - 1].filter((x) => x >= 1);
-    const lists = await Promise.all(weeks.map((x) => sleeper.transactions(cur.leagueId, x).then((r) => r.data).catch(() => [] as STransaction[])));
-    return lists.flat().filter((t) => t.status === 'complete').sort((a, b) => (b.status_updated ?? b.created) - (a.status_updated ?? a.created)).slice(0, 8);
-  }, [cur.leagueId, w]);
-  const [players, setPlayers] = useState<Record<string, SPlayer>>();
-  useEffect(() => { const t = setTimeout(() => sleeper.players().then((r) => setPlayers(r.data)).catch(() => {}), 1200); return () => clearTimeout(t); }, []);
-  const pname = (id: string) => { const p = players?.[id]; return p ? `${p.full_name ?? `${p.first_name} ${p.last_name}`}${p.position ? ` (${p.position})` : ''}` : /^[A-Z]{2,3}$/.test(id) ? `${id} D/ST` : `Player ${id}`; };
-  const owner = (rid: number) => { const t = cur.teams.find((x) => x.rosterId === rid); return t ? teamPeopleLabel(t.people) : `Roster ${rid}`; };
-  const list = useMemo(() => tx.data ?? [], [tx.data]);
-  return (
-    <section className="card pad">
-      <div className="sechead" style={{ margin: '0 0 4px' }}><h3>Latest moves</h3><span className="eyebrow">Weeks {Math.max(1, w - 1)}–{w}</span></div>
-      {tx.loading && !tx.data && <div className="empty">Loading…</div>}
-      {realError(tx) && <div className="empty">Transactions unavailable right now.</div>}
-      {tx.data && !list.length && <div className="empty">No completed moves in the last two weeks.</div>}
-      {list.map((t) => (
-        <div className="ev" key={t.transaction_id}>
-          <div>
-            <div className="what" style={{ fontSize: 14 }}>{t.type === 'trade' ? 'Trade' : t.type === 'waiver' ? 'Waiver claim' : t.type === 'free_agent' ? 'Free agent' : 'Commissioner'} · {t.roster_ids.map(owner).join(' ↔ ')}</div>
-            <div className="muted" style={{ fontSize: 13 }}>
-              {Object.entries(t.adds ?? {}).map(([p, r]) => <div key={'a' + p}>+ {pname(p)}{t.type === 'trade' ? ` → ${owner(r)}` : ''}</div>)}
-              {Object.entries(t.drops ?? {}).filter(([p]) => !t.adds || !(p in t.adds)).map(([p]) => <div key={'d' + p}>− {pname(p)}</div>)}
-              {t.draft_picks.map((d, i) => <div key={i}>{d.season} round {d.round} pick ({owner(d.roster_id)}’s) → {owner(d.owner_id)}</div>)}
-            </div>
-          </div>
-          <div className="when">{fmtDate(new Date(t.status_updated ?? t.created), { month: 'short', day: 'numeric' })}</div>
-        </div>
-      ))}
-      <Link to={`/explore/moves?season=${cur.season}`} className="chip" style={{ marginTop: 10, display: 'inline-flex' }}>View all transactions ›</Link>
     </section>
   );
 }

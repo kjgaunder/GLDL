@@ -37,7 +37,7 @@ export default function UsagePage() {
 
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow"><Link to="/explore">Explore</Link> / Lineup usage</div><h1>Started vs. Bench Points</h1></div><DataStatus states={[all, moves]} /></div>
+      <div className="pagehead"><div><div className="eyebrow">Lineup usage</div><h1>Started vs. Bench Points</h1></div><DataStatus states={[all, moves]} /></div>
       <div className="card pad" style={{ fontSize: 13.5, marginBottom: 10 }}>
         <b>What this page shows.</b> A player’s fantasy points only help when he’s in the starting lineup. For every player, per team, per season, this splits his points into <b>Counted</b> (scored while starting, so they went on the scoreboard) and <b>Bench pts</b> (scored while sitting, so they didn’t). It also flags <b>wrong calls</b>: weeks a benched player outscored a starter he could have replaced. Formerly called “Points that counted.”
       </div>

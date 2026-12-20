@@ -1,3 +1,4 @@
+import { MarketNote } from './ValuesPage';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { optimalLineup } from '../lib/analytics';
@@ -5,7 +6,7 @@ import { useValues } from './valueData';
 import { demand, VPOS, type PVal, type VPos } from '../lib/values';
 import { playerName } from '../lib/allData';
 import { teamPeopleLabel, type SeasonData, type Team } from '../lib/model';
-import { DataTable, Skeleton, TeamBadge } from '../components/kit';
+import { DataTable, Skeleton, TeamBadge, Fold } from '../components/kit';
 import { DataStatus, RuleLinks } from '../components/ui';
 import type { SPlayer } from '../lib/sleeper';
 import { auditRoster, crossRosterDuplicates, D1, IR_OK, type PosCount } from '../lib/rosterAudit';
@@ -58,7 +59,7 @@ export default function Rosters() {
   const str = useMemo(() => (cur && vals ? teamStrength(cur, vals) : []), [cur, vals]);
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow"><Link to="/players">Players</Link> / Rosters</div><h1>Rosters & team strength</h1></div><DataStatus states={states} /></div>
+      <div className="pagehead"><div><div className="eyebrow">Rosters</div><h1>Rosters & team strength</h1></div><DataStatus states={states} /></div>
       <div className="chips" role="tablist">
         {[['strength', 'Team strength'], ['compare', 'Compare teams'], ['side', 'Side by side'], ['ir', 'IR, taxi & limits']].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}
       </div>
@@ -136,7 +137,8 @@ function CompareTeams({ str, cur, players, vals }: { str: Strength[]; cur: Seaso
 }
 
 export function ValueNote() {
-  return <p className="muted" style={{ fontSize: 12.5 }}>Values are Trade ratings on the 0–10,000 scale from the GLDL value model: points above the best realistic free agent at each position, with age curves, injuries and keeper economics. Win now uses Win-Now ratings; long term uses Dynasty ratings. Picks are priced on the same scale from what GLDL’s own past picks became. Estimates, not an official ranking. <Link to="/players/values">How it works ›</Link></p>;
+  const { market, marketLoading } = useValues();
+  return <p className="muted" style={{ fontSize: 12.5 }}>Values: 0–10,000 scale from GLDL scoring{market ? ' blended with an outside dynasty market' : ''}. <MarketNote market={market} loading={marketLoading} /> <Link to="/players/values">How it works ›</Link></p>;
 }
 
 function SideBySide({ cur, players, vals }: { cur: SeasonData; players: Record<string, SPlayer>; vals?: Map<string, PVal> }) {
@@ -188,7 +190,7 @@ function IrTaxi({ cur, players }: { cur: SeasonData; players: Record<string, SPl
   return (
     <>
       <div className={`notice ${issues.length ? '' : 'info'}`}>{issues.length ? <><b>Needs a look ({issues.length})</b><ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>{issues.map((x, i) => <li key={i}>{x}</li>)}</ul></> : 'Every roster is within the D1 limits, every IR player qualifies and no player is listed twice.'}</div>
-      <p className="muted" style={{ fontSize: 13 }}>Counts are plain player counts. <RuleLinks text="D1" /> limits: 27 active, 4 IR, and at most 5 QBs, 3 kickers and 3 defenses counting the active roster and IR. Taxi players are shown separately because the rulebook doesn’t count them. Hover or tap a count to see the players. Sleeper also enforces its own limits and locks moves when a team is over.</p>
+      <Fold>Counts are plain player counts. <RuleLinks text="D1" /> limits: 27 active, 4 IR, and at most 5 QBs, 3 kickers and 3 defenses counting the active roster and IR. Taxi players are shown separately because the rulebook doesn’t count them. Hover or tap a count to see the players. Sleeper also enforces its own limits and locks moves when a team is over.</Fold>
       <DataTable rows={rows} rowKey={(r) => r.t.key} cols={[
         { key: 'mgr', label: 'Team', value: (r) => r.t.teamName, render: (r) => <Link to={`/team/${r.t.season}/${r.t.rosterId}`} className="who" style={{ color: 'inherit', textDecoration: 'none' }}><TeamBadge people={r.t.people} size="sm" /><b>{r.t.teamName}</b></Link> },
         { key: 'active', label: 'Active', num: true, value: (r) => r.a.active, render: (r) => <span className={r.a.active > D1.active ? 'bad' : ''}>{r.a.active}</span>, info: 'Players on the active roster, starters included (not IR or taxi). Limit 27.' },

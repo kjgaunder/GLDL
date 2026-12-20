@@ -1,5 +1,4 @@
 import { useMemo } from 'react';
-import { Link } from 'react-router-dom';
 import { useAll, usePlayers, useSeasonParam } from './exploreData';
 import { WhatIf } from './Insights';
 import { DIVISIONAL_FROM, teamPeopleLabel, type Team } from '../lib/model';
@@ -49,7 +48,7 @@ export default function WhatIfPage() {
 
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow"><Link to="/explore">Explore</Link> / What If</div><h1>What If</h1></div><DataStatus states={[all]} /></div>
+      <div className="pagehead"><div><div className="eyebrow">What If</div><h1>What If</h1></div><DataStatus states={[all]} /></div>
       <div className="chips" style={{ alignItems: 'center' }}>
         <select aria-label="Season" value={season} onChange={(e) => setP('season', e.target.value)}>{all.data?.seasons.map((s) => <option key={s.season}>{s.season}</option>)}</select>
         {tab !== 'schedules' && tab !== 'swap' && <select aria-label="Playoff format" value={format} onChange={(e) => setP('format', e.target.value === 'actual' ? null : e.target.value)}>

@@ -1,3 +1,5 @@
+import { loadMarket } from '../lib/market';
+import { isFixtureMode } from '../lib/fixtures';
 import { useMemo } from 'react';
 import { useLeague } from '../lib/context';
 import { useAsync } from '../lib/hooks';
@@ -25,12 +27,14 @@ export function useValues() {
     for (const [pid, x] of byWeek) m.set(pid, [...x.entries()].sort((a, b) => a[0] - b[0]).map((e) => e[1]));
     return m;
   }, [moves.data, season]);
+  // outside dynasty market (only for the current season's values; never applied to past seasons)
+  const market = useAsync(() => (isFixtureMode() ? Promise.resolve(null) : loadMarket()), []);
   const rostered = useMemo(() => new Set((cur?.rosters ?? []).flatMap((r) => [...(r.players ?? []), ...(r.reserve ?? []), ...(r.taxi ?? [])])), [cur]);
   const vals = useMemo(() => (cur && players.data && (sNow.data || sPrev.data)
-    ? playerValues(players.data, sNow.data, sPrev.data, cur.league.scoring_settings ?? {}, cur.league.roster_positions, cur.teams.length, { prev2: sPrev2.data, rostered, weekly, seasons: [season, String(+season - 1), String(+season - 2)] })
-    : undefined), [cur, players.data, sNow.data, sPrev.data, sPrev2.data, rostered, weekly, season]);
+    ? playerValues(players.data, sNow.data, sPrev.data, cur.league.scoring_settings ?? {}, cur.league.roster_positions, cur.teams.length, { prev2: sPrev2.data, rostered, weekly, seasons: [season, String(+season - 1), String(+season - 2)], market: market.data ?? undefined })
+    : undefined), [cur, players.data, sNow.data, sPrev.data, sPrev2.data, rostered, weekly, season, market.data]);
   const rounds = Number((cur?.league.settings as Record<string, number> | undefined)?.draft_rounds) || 7;
   const curve = useMemo(() => (vals && moves.data ? pickCurve(moves.data.events, vals, cur?.teams.length ?? 10, rounds) : undefined), [vals, moves.data, cur, rounds]);
   const statsMissing = !!(sNow.error && sPrev.error) || (!sNow.loading && !sPrev.loading && !sNow.data?.length && !sPrev.data?.length);
-  return { cur, players, all, moves, vals, curve, rounds, states: [current, players, sNow, sPrev], loading: players.loading || sNow.loading || sPrev.loading, statsMissing };
+  return { cur, players, all, moves, vals, curve, rounds, market: market.data ?? null, marketLoading: market.loading, states: [current, players, sNow, sPrev], loading: players.loading || sNow.loading || sPrev.loading, statsMissing };
 }

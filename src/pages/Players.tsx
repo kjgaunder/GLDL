@@ -25,18 +25,8 @@ export default function PlayersHub() {
     const s = q.trim().toLowerCase();
     return Object.entries(players.data).filter(([, p]) => (p.full_name ?? `${p.first_name} ${p.last_name}`).toLowerCase().includes(s) && (p.active !== false || owner.has(p.player_id))).sort((a, b) => Number(owner.has(b[0])) - Number(owner.has(a[0])) || (a[1].search_rank ?? 9999) - (b[1].search_rank ?? 9999)).slice(0, 12);
   }, [q, players.data, owner]);
-  const top = useMemo(() => (vals ? [...owner.keys()].map((id) => vals.get(id)).filter((v): v is NonNullable<typeof v> => !!v && (pos === 'ALL' || v.pos === pos)).sort((a, b) => b.value - a.value).slice(0, 60) : []), [vals, owner, pos]);
+  const top = useMemo(() => (vals ? [...owner.keys()].map((id) => vals.get(id)).filter((v): v is NonNullable<typeof v> => !!v && (pos === 'ALL' || v.pos === pos)).sort((a, b) => b.value - a.value).slice(0, 10) : []), [vals, owner, pos]);
 
-  const tiles: [string, string, string][] = [
-    ['/players/values', 'Player values', 'Trade, Win-Now and Dynasty for every player'],
-    ['/free-agents', 'Free agents', 'Who’s available, with points and projections'],
-    ['/explore/usage', 'Started vs. Bench Points', 'Started vs benched, sat out, should have started'],
-    ['/rosters', 'Team strength', 'Every team compared by position'],
-    ['/rosters?tab=side', 'Rosters side by side', 'All ten rosters, one position at a time'],
-    ['/rosters?tab=ir', 'IR, taxi & limits', 'Who’s stashed and who qualifies'],
-    ['/trade-lab', 'Trade lab', 'Values, fair-trade builder, suggestions'],
-    ['/news', 'News', 'Injuries and headlines for GLDL players'],
-  ];
   return (
     <>
       <div className="pagehead"><div><div className="eyebrow">{cur?.season ?? ''} · Every NFL player</div><h1>Players</h1></div><DataStatus states={states} /></div>
@@ -48,11 +38,8 @@ export default function PlayersHub() {
             <span className="muted" style={{ fontSize: 12.5 }}>{o ? <span className="who"><TeamBadge people={o.people} size="sm" />{o.label}</span> : 'Available'}</span>
           </Link>); })}</div>}
       </div>
-      <div className="tiles">
-        {tiles.map(([to, t, d], i) => <Link key={to} to={to} className="tile rise" style={{ ['--i' as string]: i }}><b>{t}</b><span>{d}</span></Link>)}
-      </div>
       <section>
-        <div className="sechead"><h2>Most valuable on GLDL rosters</h2><Link to="/players/values" className="eyebrow">All players, with paging ›</Link></div>
+        <div className="sechead"><h2>Top 10 on GLDL rosters</h2><Link to="/players/values" className="eyebrow">Full rankings ›</Link></div>
         <div className="chips" role="tablist" aria-label="Position" style={{ marginBottom: 8 }}>{['ALL', ...VPOS].map((p) => <button key={p} role="tab" aria-selected={pos === p} className={`chip ${pos === p ? 'on' : ''}`} onClick={() => setPos(p)}>{p}</button>)}</div>
         {loading && !vals ? <Skeleton rows={8} /> : !vals ? <div className="card empty">Values need Sleeper’s season stats, which didn’t load.</div> : (
           <DataTable rows={top} rowKey={(v) => v.pid} initial={{ key: 'value', dir: 'desc' }} cols={[

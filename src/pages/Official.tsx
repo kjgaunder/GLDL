@@ -1,3 +1,4 @@
+import { Fold } from '../components/kit';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import TestArea from './TestArea';
@@ -353,7 +354,7 @@ function Members() {
         <div className="chips"><input type="text" autoComplete="off" aria-label="New league code" placeholder="New code (6+ characters)" value={code} onChange={(e) => setCode(e.target.value)} /><button className="chip on" disabled={code.trim().length < 6} onClick={() => run(() => api.setJoinCode(code), 'League code changed', () => setCode(''))}>Change code</button></div>
       </Card>
       <Card title="Owner accounts (11)">
-        <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>Send owners the site link and the league code. Each one creates an account and picks their name. If the wrong person claims a name, or an owner forgets their password, free the name here. For a forgotten password, press <b>Password reset code</b>: you get a one-time code to send the owner privately. They enter it with their email under “Forgot your password?” on the sign-in page and choose a new password themselves. Codes work once and expire after 24 hours. Nobody, including officials, can see a password.</p>
+        <Fold>Send owners the site link and the league code. Each one creates an account and picks their name. If the wrong person claims a name, or an owner forgets their password, free the name here. For a forgotten password, press <b>Password reset code</b>: you get a one-time code to send the owner privately. They enter it with their email under “Forgot your password?” on the sign-in page and choose a new password themselves. Codes work once and expire after 24 hours. Nobody, including officials, can see a password.</Fold>
         {resetFor && <div className="notice info" role="status" style={{ margin: '8px 0' }}>Reset code for <b>{resetFor.name}</b>: <span className="mono" style={{ fontSize: 18, letterSpacing: '.1em' }}>{resetFor.code}</span><div style={{ fontSize: 12.5 }}>Send it to them privately. It works once, for 24 hours, and won’t be shown again.</div></div>}
         {(m.data ?? []).sort((a, b) => (a.official_rank ?? 9) - (b.official_rank ?? 9) || a.display_name.localeCompare(b.display_name)).map((x) => (
           <div key={x.id} className="ev"><div><div className="what">{x.display_name}{x.official_rank && <span className="tag conf">{OFFICE[x.official_rank]}</span>}{x.user_id ? <span className="tag">linked</span> : <span className="tag tent">no account yet</span>}</div><div className="when">{x.user_id ? x.email : 'Waiting to join'}{x.team_id === 'curtis-josiah' ? ' · shared team' : ''}</div></div>

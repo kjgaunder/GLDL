@@ -1,3 +1,4 @@
+import { Fold } from '../components/kit';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLeague } from '../lib/context';
@@ -69,7 +70,7 @@ export default function Draft() {
               </table></div>
             ) : <div className="card empty">Odds appear once the four non-playoff teams are set.</div>}
             {dc && dc.flags.length > 0 && <ul className="muted" style={{ fontSize: 12.5, paddingLeft: 18 }}>{dc.flags.map((f, i) => <li key={i}>{f}</li>)}</ul>}
-            <p className="muted" style={{ fontSize: 13 }}>Regular-season entries come from overall rank (14 for 10th down to 11 for 7th), plus Toilet Bowl entries (+2 for 7th overall, +1 for 8th). Entries are drawn one at a time for picks 1–4; once a pick is drawn, its remaining entries leave the pool. A traded lottery pick stays at its base entries: no bonus entries can be added to it, and the new owner can’t earn any for it. One manager can win more than one pick.</p>
+            <Fold>Regular-season entries come from overall rank (14 for 10th down to 11 for 7th), plus Toilet Bowl entries (+2 for 7th overall, +1 for 8th). Entries are drawn one at a time for picks 1–4; once a pick is drawn, its remaining entries leave the pool. A traded lottery pick stays at its base entries: no bonus entries can be added to it, and the new owner can’t earn any for it. One manager can win more than one pick.</Fold>
           </section>
 
           {drawn && dc && (

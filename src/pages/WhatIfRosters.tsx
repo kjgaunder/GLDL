@@ -93,7 +93,7 @@ export default function WhatIfRosters() {
 
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow"><Link to="/explore">Explore</Link> / What If</div><h1>What could have been</h1></div><DataStatus states={V.states} /></div>
+      <div className="pagehead"><div><div className="eyebrow">What If</div><h1>What could have been</h1></div><DataStatus states={V.states} /></div>
       <div className="chips" style={{ alignItems: 'center' }}>
         <select aria-label="Owner" value={me} onChange={(e) => set('owner', e.target.value, 'kyle-gaunder')}>{peopleSorted().map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}</select>
         <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value, 'all')}><option value="all">Every season</option>{seasons.map((s) => <option key={s}>{s}</option>)}</select>

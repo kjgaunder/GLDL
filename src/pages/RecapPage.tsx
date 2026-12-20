@@ -77,7 +77,7 @@ export default function RecapPage() {
 
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow"><Link to="/explore">Explore</Link> / Weekly recap</div><h1>{week > regW ? 'Playoff' : `Week ${week}`} recap</h1></div><DataStatus states={[all, players]} /></div>
+      <div className="pagehead"><div><div className="eyebrow">Weekly recap</div><h1>{week > regW ? 'Playoff' : `Week ${week}`} recap</h1></div><DataStatus states={[all, players]} /></div>
       <div className="chips" style={{ alignItems: 'center' }}>
         <select aria-label="Season" value={season} onChange={(e) => { set('season', e.target.value); set('week', null); }}>{all.data?.seasons.map((s) => <option key={s.season}>{s.season}</option>)}</select>
         <select aria-label="Week" value={week} onChange={(e) => set('week', e.target.value)}>{weeks.map((w) => <option key={w} value={w}>{w > regW ? `Week ${w} (playoffs)` : `Week ${w}`}</option>)}</select>

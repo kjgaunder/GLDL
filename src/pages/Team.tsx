@@ -49,7 +49,7 @@ export default function TeamPage() {
   const divRank = st.divs.find((d) => d.some((r) => r.team.key === t.key))?.findIndex((r) => r.team.key === t.key);
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow"><Link to="/league">League</Link> / {season}</div><h1>{t.teamName}</h1></div><div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><a className="btn ghost" href="#season-report" onClick={(e) => { e.preventDefault(); document.getElementById('season-report')?.scrollIntoView({ behavior: 'smooth' }); }}>Season report</a><DataStatus states={[current, all]} /></div></div>
+      <div className="pagehead"><div><div className="eyebrow">{season}</div><h1>{t.teamName}</h1></div><div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><a className="btn ghost" href="#season-report" onClick={(e) => { e.preventDefault(); document.getElementById('season-report')?.scrollIntoView({ behavior: 'smooth' }); }}>Season report</a><DataStatus states={[current, all]} /></div></div>
       <section className="hero rise">
         <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
           <TeamBadge people={t.people} size="lg" />
