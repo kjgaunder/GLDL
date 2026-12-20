@@ -166,7 +166,7 @@ export const RULEBOOK_2027: Rulebook = {
         p('The higher seed wins a tied postseason matchup. For equal seeds across divisions, compare regular-season standings using C4.'),
       ] },
       { id: 'F4', title: 'Prize money', blocks: [
-        tbl(['Champion', 'Runner-up', 'Third place'], [['$750', '$375', '$125']], [0, 1, 2]),
+        tbl(['Champion', 'Runner-up', 'Third place'], [['$875', '$250', '$125']], [0, 1, 2]),
         p('The Commissioner distributes the $1,250 prize pool within two weeks of the Championship.'),
       ] },
     ] },

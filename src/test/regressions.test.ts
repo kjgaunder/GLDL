@@ -539,3 +539,13 @@ describe('number display (whole-number default)', () => {
     expect(margin(12.6)).toBe('13');
   });
 });
+
+import { byeMap } from '../lib/byes';
+describe('bye weeks', () => {
+  it('a team with no game in a week that has games is on bye', () => {
+    const g = (week: number, home: string, away: string) => ({ week, home, away, status: 'complete', date: '', game_id: `${week}${home}` });
+    const m = byeMap([g(1, 'DET', 'GB'), g(1, 'CHI', 'MIN'), g(2, 'DET', 'CHI'), g(2, 'GB', 'MIN') ].concat([g(3, 'DET', 'MIN')]) as never);
+    expect([...m.get('GB')!]).toEqual([3]);
+    expect(m.get('DET')!.size).toBe(0);
+  });
+});

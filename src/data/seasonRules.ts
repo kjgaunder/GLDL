@@ -18,6 +18,6 @@ export const ruleHref = (id: string, book: BookVersion = '2027') => `/rules/${id
 /** Prize money by season (F4 for 2026 on; the 2024 rulebook for 2022–2025). */
 export function payouts(season: string): { champion: string; runnerUp: string; third: string; source: string } {
   return Number(season) >= 2026
-    ? { champion: '$750', runnerUp: '$375', third: '$125', source: 'F4' }
+    ? { champion: '$875', runnerUp: '$250', third: '$125', source: 'F4' }
     : { champion: '$625', runnerUp: '$250', third: '$125 (fee back)', source: '2024 rulebook III.3' };
 }
