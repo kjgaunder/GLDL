@@ -32,7 +32,7 @@ export function classSummaries<T extends Gradable & { pid: string; counted: numb
       steals: labels.filter((l) => l === 'steal').length, hits: hitsAll, busts: labels.filter((l) => l === 'bust').length, early: labels.filter((l) => l === 'early').length,
       value: list.reduce((s, r) => s + r.value, 0), counted: list.reduce((s, r) => s + r.counted, 0),
       hitRate: judged ? hitsAll / judged : null,
-      best: [...list].sort((a, b) => (b.value - b.expected) - (a.value - a.expected))[0],
+      best: [...list].filter((r) => !(r as { specialist?: boolean }).specialist).sort((a, b) => (b.value - b.expected) - (a.value - a.expected))[0], // players only, never K/DEF
     };
   });
 }

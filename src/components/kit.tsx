@@ -118,7 +118,7 @@ export function DataTable<T>({ rows, cols, rowKey, initial, rowClass, caption, l
   return (
     <>
       <div className="tbl-wrap card">
-        <table className="tbl">
+        <table className="tbl dt">
           {caption && <caption className="sr-only">{caption}</caption>}
           <thead><tr>{cols.map((c) => (
             <th key={c.key} scope="col" className={`${c.num ? 'num' : ''} ${c.hideMobile ? 'hide-m' : ''}`} aria-sort={sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>

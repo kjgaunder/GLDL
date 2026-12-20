@@ -111,3 +111,25 @@ describe('valuation v2.1: outside market and gone/idle players', () => {
     expect(parseDynastyDealer(dd)!.get('0')).toBe(6500); expect(parseDynastyDealer(dd)!.get('1')).toBe(5000);
   });
 });
+
+import { rankTier } from '../lib/valuation';
+describe('rank-based tiers', () => {
+  it('top of the league reads as cornerstones; young risers read as prospects', () => {
+    expect(rankTier(2, 9600, false)).toBe('Generational Asset');
+    expect(rankTier(8, 7000, false)).toBe('Franchise Cornerstone');
+    expect(rankTier(60, 4000, true)).toBe('Top Prospect');
+    expect(rankTier(60, 4000, false)).toBe('Established Starter');
+    expect(rankTier(150, 2000, true)).toBe('Prospect');
+    expect(rankTier(5, 0, false)).toBe('No Current Value');
+  });
+});
+
+describe('kickers and defenses', () => {
+  it('only the top two kickers keep any trade value, capped small', () => {
+    const L = league();
+    const v = run(L);
+    const ks = [...v.values()].filter((x) => x.pos === 'K').sort((a, b) => b.trade - a.trade);
+    expect(ks.filter((k) => k.trade > 0).length).toBeLessThanOrEqual(2);
+    expect(ks[0].trade).toBeLessThanOrEqual(600);
+  });
+});

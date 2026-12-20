@@ -62,3 +62,12 @@ describe('numbers agree across pages (2026 snapshot)', () => {
     for (const t of teams) { expect(ap.get(t.key)!.w).toBe(an.find((x) => x.key === t.key)!.allPlayW); const m = med.get(t.key)!; expect(m.w + m.l).toBe(14); }
   });
 });
+
+import { aroundItems } from '../pages/AroundLeague';
+describe('Home highlights', () => {
+  it('has many stories from team scores alone, each with a link', () => {
+    const items = aroundItems({ seasons: [sd], games } as never, undefined);
+    expect(items.length).toBeGreaterThanOrEqual(6);
+    expect(items.every((x) => x.to && x.text && !/NaN|undefined/.test(x.text))).toBe(true);
+  });
+});

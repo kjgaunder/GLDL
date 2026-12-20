@@ -13,7 +13,7 @@ export const cmpStamp = (a: Stamp, b: Stamp) => a.season.localeCompare(b.season)
 
 export interface Leg { asset: AssetId; from: number | null; to: number | null }
 export interface MoveEvent extends Stamp {
-  id: string; kind: 'trade' | 'waiver' | 'free_agent' | 'commissioner' | 'draft' | 'import' | 'admin_pick';
+  id: string; kind: 'trade' | 'waiver' | 'free_agent' | 'commissioner' | 'draft' | 'import' | 'admin_pick' | 'supplemental';
   /** Sleeper's own transaction type, kept so reclassified events can always be traced back to the source. */
   sourceType?: string;
   legs: Leg[]; // for adds: from null; for drops: to null
@@ -28,6 +28,16 @@ export interface SeasonMoves { season: string; transactions: STransaction[]; dra
  * left out of waiver, free-agent and transaction analytics. The source events are kept.
  */
 export const ROSTER_IMPORT = { season: '2022', from: Date.UTC(2022, 6, 5, 0, 0), to: Date.UTC(2022, 6, 6, 6, 0) };
+export const STARTUP_DRAFT_SEASON = '2022';
+/**
+ * Feb 20, 2026: the supplemental draft for the three new teams (Colin, Curtis & Josiah, Creighton) was held in
+ * person; the commissioner then entered the picks in Sleeper as commissioner moves (verified against Sleeper,
+ * Dec 2026). They are labeled as the supplemental draft, not as commissioner moves. Sleeper's entry order is kept,
+ * but it may not be the order the picks were made in the room.
+ */
+export const SUPPLEMENTAL = { season: '2026', from: Date.UTC(2026, 1, 20, 3, 0), to: Date.UTC(2026, 1, 20, 4, 30), rosters: [5, 9, 10] };
+export const isSupplemental = (season: string, type: string, ts: number, adds: Record<string, number> | undefined) =>
+  season === SUPPLEMENTAL.season && type === 'commissioner' && ts >= SUPPLEMENTAL.from && ts < SUPPLEMENTAL.to && Object.values(adds ?? {}).some((r) => SUPPLEMENTAL.rosters.includes(Number(r)));
 export const isRosterImport = (season: string, type: string, ts: number) => season === ROSTER_IMPORT.season && type === 'commissioner' && ts >= ROSTER_IMPORT.from && ts < ROSTER_IMPORT.to;
 
 /** Activity that counts as a manager's own move (excludes imports, administrative pick edits and the draft). */
@@ -45,7 +55,7 @@ export function normalize(seasons: SeasonMoves[]): MoveEvent[] {
       const ts = t.status_updated ?? t.created;
       // Commissioner edits that only move draft picks are administrative (e.g. making room for supplemental picks), not trades.
       const adminPick = t.type === 'commissioner' && (t.draft_picks ?? []).length > 0 && !Object.keys(t.adds ?? {}).length && !Object.keys(t.drops ?? {}).length;
-      const kind: MoveEvent['kind'] = isRosterImport(s.season, t.type, t.created ?? ts) ? 'import' : adminPick ? 'admin_pick' : t.type;
+      const kind: MoveEvent['kind'] = isRosterImport(s.season, t.type, t.created ?? ts) ? 'import' : isSupplemental(s.season, t.type, t.created ?? ts, t.adds ?? undefined) ? 'supplemental' : adminPick ? 'admin_pick' : t.type;
       ev.push({ id: t.transaction_id, kind, sourceType: t.type, season: s.season, leg: t.leg ?? 0, ts, legs });
     }
     for (const { draft, picks } of s.drafts) {
@@ -53,6 +63,8 @@ export function normalize(seasons: SeasonMoves[]): MoveEvent[] {
       for (const p of picks) {
         const orig = Number(slotMap[String(p.draft_slot)] ?? p.roster_id);
         const pick = pickAsset(draft.season, p.round, orig);
+        // The 2022 "draft" only loaded the existing 2021 rosters into Sleeper: it's part of the startup import, not a draft.
+        if (draft.season === STARTUP_DRAFT_SEASON) { ev.push({ id: `draft-${draft.draft_id}-${p.pick_no}`, kind: 'import', season: draft.season, leg: 0, ts: (draft.start_time ?? 0) + p.pick_no, legs: [{ asset: playerAsset(p.player_id), from: null, to: Number(p.roster_id) }] }); continue; }
         ev.push({ id: `draft-${draft.draft_id}-${p.pick_no}`, kind: 'draft', season: draft.season, leg: 0, ts: (draft.start_time ?? 0) + p.pick_no, legs: [{ asset: playerAsset(p.player_id), from: null, to: Number(p.roster_id) }], draft: { round: p.round, pickNo: p.pick_no, slot: p.draft_slot, pick } });
       }
     }

@@ -492,3 +492,19 @@ describe('trade calculator package math', () => {
     expect(pkgV([], 5000)).toBe(0);
   });
 });
+
+import { normalize as normalize9 } from '../lib/moves';
+describe('2022 startup draft and 2026 supplemental draft', () => {
+  it('labels them correctly', () => {
+    const ev = normalize9([
+      { season: '2022', transactions: [], drafts: [{ draft: { draft_id: 'd22', season: '2022', start_time: 1, slot_to_roster_id: { 1: 1 } } as never, picks: [{ pick_no: 1, round: 1, draft_slot: 1, roster_id: 1, player_id: 'p1' } as never] }] },
+      { season: '2026', transactions: [
+        { transaction_id: 's1', type: 'commissioner', status: 'complete', created: 1771559632802, leg: 1, adds: { p2: 5 }, drops: null } as never,
+        { transaction_id: 'c1', type: 'commissioner', status: 'complete', created: 1788700590054, leg: 1, adds: { p3: 3 }, drops: { p3: 6 } } as never,
+      ], drafts: [] },
+    ]);
+    expect(ev.find((e) => e.id.startsWith('draft-d22'))!.kind).toBe('import');
+    expect(ev.find((e) => e.id === 's1')!.kind).toBe('supplemental');
+    expect(ev.find((e) => e.id === 'c1')!.kind).toBe('commissioner');
+  });
+});

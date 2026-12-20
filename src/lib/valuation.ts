@@ -9,13 +9,15 @@ import type { SPlayer, SStatLine } from './sleeper';
 import { fantasyPoints } from './scoring';
 
 export const MODEL = {
-  version: '2.1.0',
+  version: '2.3.0',
   scale: { max: 10000, surplusAtMax: 15, curve: 0.85 }, // score = 10000 · min(1, surplus/15)^0.85 (fixed, so the scale is stable)
   seasonWeights: [0.55, 0.3, 0.15], // this season (scaled by games, full at 8), last season, two seasons ago
   recentWeight: 0.25,               // last five GLDL weeks, when at least three are known
   shrinkGames: 3,                   // small samples pulled toward the position's roster-replacement level
   futureWeights: [1, 0.9, 0.8, 0.65, 0.5, 0.35],
   trade: { dynasty: 0.45, winNow: 0.3, market: 0.2, gldl: 0.05 },
+  // players with little NFL history lean much harder on the market (rookies especially): share by recent games
+  marketByGames: [[8, 0.85], [17, 0.7]] as [number, number][],
   // with an outside market connected: Dynasty = 45% GLDL model + 55% market; Trade = 25% model Dynasty + 20% Win-Now + 55% market
   withMarket: { dynModel: 0.45, dynMarket: 0.55, tradeDyn: 0.25, tradeWin: 0.2, tradeMarket: 0.55 },
   noTeam: { win: 0.15, dyn: 0.3 },   // no NFL team (free agent or retired): most of the value goes
@@ -33,6 +35,18 @@ export type Pos = typeof POSITIONS[number];
 
 export const TIERS: [number, string][] = [[9500, 'Generational Asset'], [9000, 'Franchise Cornerstone'], [8000, 'Elite Asset'], [7000, 'High-End Starter'], [6000, 'Established Starter'], [5000, 'Quality Starter'], [4000, 'Flex Asset'], [3000, 'Valuable Depth'], [2000, 'Depth / Developmental'], [1000, 'Fringe Keeper'], [500, 'Roster Bubble'], [1, 'Replacement Level'], [0, 'No Current Value']];
 export const tierOf = (v: number) => TIERS.find(([min]) => Math.round(v) >= min)?.[1] ?? 'No Current Value';
+// Tiers come from where a player ranks among all GLDL-relevant players (Trade rating), so a franchise cornerstone
+// reads as one even when values are compressed. Young players high on the list are called prospects.
+export const RANK_TIERS: [number, string][] = [[12, 'Franchise Cornerstone'], [30, 'Elite Asset'], [55, 'High-End Starter'], [85, 'Established Starter'], [120, 'Quality Starter'], [160, 'Flex Asset'], [210, 'Valuable Depth'], [270, 'Depth / Developmental'], [330, 'Fringe Keeper'], [420, 'Roster Bubble']];
+export const TIER_LABELS = ['Generational Asset', 'Franchise Cornerstone', 'Elite Asset', 'Top Prospect', 'High-End Starter', 'Established Starter', 'Quality Starter', 'Prospect', 'Flex Asset', 'Valuable Depth', 'Depth / Developmental', 'Fringe Keeper', 'Roster Bubble', 'Top Specialist', 'Specialist', 'Replacement Level'];
+export function rankTier(rank: number, value: number, young: boolean): string {
+  if (value <= 0) return 'No Current Value';
+  if (rank <= 3 && value >= 9000) return 'Generational Asset';
+  const base = RANK_TIERS.find(([max]) => rank <= max)?.[1] ?? 'Replacement Level';
+  if (young && rank > 30 && rank <= 120) return 'Top Prospect';
+  if (young && rank > 120 && rank <= 230) return 'Prospect';
+  return base;
+}
 export type Confidence = 'Very High' | 'High' | 'Moderate' | 'Low' | 'Very Low';
 
 export interface Diag {
@@ -44,7 +58,7 @@ export interface Diag {
 }
 export interface Valuation {
   pid: string; pos: Pos; win: number; dyn: number; trade: number; tier: string; conf: Confidence; confWhy: string;
-  drivers: { text: string; dir: 'up' | 'down' | 'info' }[]; games: number; ppg: number; age?: number; rookie: boolean; team?: string | null; diag: Diag;
+  drivers: { text: string; dir: 'up' | 'down' | 'info' }[]; games: number; ppg: number; age?: number; rookie: boolean; team?: string | null; diag: Diag; rank?: number;
 }
 
 export const scoreOf = (surplus: number) => (surplus <= 0 ? 0 : Math.round(MODEL.scale.max * Math.pow(Math.min(1, surplus / MODEL.scale.surplusAtMax), MODEL.scale.curve)));
@@ -162,8 +176,10 @@ export function runValuation(inp: EngineInput): Map<string, Valuation> {
     // outside market: K and DEF aren't priced by dynasty markets, so they stay model-only
     const mk = inp.market && r.pos !== 'K' && r.pos !== 'DEF' ? (inp.market.values.get(r.pid) ?? 0) : null;
     const wm = MODEL.withMarket;
-    const dyn = mk == null ? dynModel : Math.round(wm.dynModel * dynModel + wm.dynMarket * mk);
-    const trade = mk == null ? Math.round((t.dynasty * dynModel + t.winNow * wForTrade) / tw) : Math.round(wm.tradeDyn * dynModel + wm.tradeWin * wForTrade + wm.tradeMarket * mk);
+    const ms = MODEL.marketByGames.find(([g]) => r.games < g)?.[1] ?? wm.dynMarket; // market share
+    const dyn = mk == null ? dynModel : Math.round((1 - ms) * dynModel + ms * mk);
+    const tm = Math.max(wm.tradeMarket, ms - 0.05), rest = 1 - tm; // trade: same idea; the rest splits Dynasty 5:4 Win-Now
+    const trade = mk == null ? Math.round((t.dynasty * dynModel + t.winNow * wForTrade) / tw) : Math.round(rest * (5 / 9) * dynModel + rest * (4 / 9) * wForTrade + tm * mk);
     // confidence
     let ci = r.games >= 34 ? 0 : r.games >= 17 ? 1 : r.games >= 8 ? 2 : r.games >= 1 ? 3 : 4;
     let why = r.games >= 34 ? 'Lots of recent NFL games.' : r.games >= 17 ? 'About a season of recent games.' : r.games >= 8 ? 'Under a season of recent games.' : r.games >= 1 ? 'Only a few NFL games; much of the value is a prospect estimate.' : 'No recent NFL games; value is a prospect estimate or nothing.';
@@ -176,7 +192,7 @@ export function runValuation(inp: EngineInput): Map<string, Valuation> {
     if (age != null && r.pos !== 'DEF') { const a = MODEL.aging[r.pos]; drivers.push({ dir: age < a[1] ? 'up' : age <= a[2] ? 'info' : 'down', text: age < a[1] ? `Age ${age}: still developing; ${r.pos}s usually peak from ${a[1]} to ${a[2]}.` : age <= a[2] ? `Age ${age}: in the usual ${r.pos} prime (${a[1]}–${a[2]}).` : `Age ${age}: past the usual ${r.pos} prime (ends ${a[2]}), so future seasons count for less.` }); }
     if (d.status) drivers.push({ dir: 'down', text: `Listed ${d.status}: this season’s availability set to ${Math.round(d.availability * 100)}%. Dynasty only discounts the current season.` });
     if (prospectSurplus != null && share > 0.05) drivers.push({ dir: 'info', text: `${r.games} recent NFL games, so ${Math.round(share * 100)}% of Dynasty comes from a prospect estimate (Sleeper player rank placed against established players at his position).` });
-    if (mk != null) drivers.push({ dir: mk >= dynModel ? 'up' : 'down', text: `Outside dynasty market: ${mk.toLocaleString()} (${inp.market!.label}). It makes up 55% of Dynasty and Trade; GLDL’s own model says ${dynModel.toLocaleString()}.` });
+    if (mk != null) drivers.push({ dir: mk >= dynModel ? 'up' : 'down', text: `Outside dynasty market: ${mk.toLocaleString()} (${inp.market!.label}). It makes up ${Math.round(ms * 100)}% of Dynasty${r.games < 17 ? ' because he has little NFL history' : ''}; GLDL’s own model says ${dynModel.toLocaleString()}.` });
     if (gone === 1) drivers.push({ dir: 'down', text: 'No NFL team right now (free agent or retired), so most of his value is removed.' });
     if (gone === 0) drivers.push({ dir: 'down', text: 'Sleeper lists him as inactive.' });
     if (r.pos === 'K' || r.pos === 'DEF') drivers.push({ dir: 'down', text: `Replaceable position: the free-agent ${r.pos} scores close to most starters, so the edge is small.` });
@@ -186,5 +202,16 @@ export function runValuation(inp: EngineInput): Map<string, Valuation> {
       diag: { ...d, prospectShare: share, prospectSurplus, keeperScore, healthyWin, missing, market: mk, dynModel } as Diag,
     });
   }
+  // rank tiers (skill positions together; kickers and defenses ranked on their own)
+  const skill = [...out.values()].filter((v) => v.pos !== 'K' && v.pos !== 'DEF').sort((a, b) => b.trade - a.trade);
+  skill.forEach((v, i) => { const yrs = P[v.pid]?.years_exp ?? 9; v.tier = rankTier(i + 1, v.trade, yrs <= 2 && (v.age ?? 30) <= 24); v.rank = i + 1; });
+  // Kickers and defenses are nearly interchangeable and nobody trades for them: only the very best few keep a
+  // small value (top 2 kickers, top 4 defenses, capped at 600); everyone else is worth nothing in a trade.
+  // This-season help is scaled down but kept, so lineup strength can still tell a good kicker from a bad one.
+  for (const [pos, keep] of [['K', 2], ['DEF', 4]] as const) [...out.values()].filter((v) => v.pos === pos).sort((a, b) => b.trade - a.trade || b.win - a.win).forEach((v, i) => {
+    const f = i < keep ? (keep - i) / keep : 0;
+    v.win = Math.round(Math.min(1500, v.win * 0.35)); v.dyn = Math.round(Math.min(600, v.dyn * 0.25) * f); v.trade = Math.round(Math.min(600, v.trade * 0.25) * f);
+    v.tier = v.trade > 0 ? 'Top Specialist' : 'Replacement Level';
+  });
   return out;
 }
