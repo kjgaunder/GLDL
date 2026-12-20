@@ -1,3 +1,6 @@
+import { PLink } from '../components/nav';
+import { Related, usePageTab } from '../components/nav';
+import { useByes, isBye } from '../lib/byes';
 import { margin, dp } from '../lib/format';
 import { Badge } from '../components/art';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -418,6 +421,8 @@ const ordinal = (n: number) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 
 export function PlayerPage() {
   const { pid = '' } = useParams();
   const all = useAll(); const moves = useMoves(all.data); const players = usePlayers();
+  const cur = useLeague().current.data;
+  const [tab, tabBar] = usePageTab([{ key: 'overview', label: 'Overview' }, { key: 'stats', label: 'Stats' }, { key: 'history', label: 'GLDL history' }]);
   const name = playerName(players.data, pid);
   const tl = moves.data ? playerTimeline(moves.data.events, pid) : [];
   // the pick's own story before it became this player: every trade of that pick, oldest first
@@ -438,25 +443,19 @@ export function PlayerPage() {
     return [...byRoster.values()].sort((a, b) => b.season.localeCompare(a.season));
   }, [moves.data, pid]);
   const p = players.data?.[pid];
+  const owner = cur?.teams.find((t) => cur.rosters.find((r) => r.roster_id === t.rosterId && [...(r.players ?? []), ...(r.reserve ?? []), ...(r.taxi ?? [])].includes(pid)));
   return (
     <>
       <Head crumb="Player" title={name}>{p && <span className="mono muted">{[p.position, p.team].filter(Boolean).join(' · ')}</span>}</Head>
-      <PlayerBio pid={pid} />
-      <ValueCards pid={pid} />
-      <FiveSeasons pid={pid} />
-      {moves.data && all.data && <WeeklyForm pid={pid} wr={moves.data.wr} season={all.data.seasons[0].season} players={players.data} />}
-      {!moves.data ? <Loading all={all} moves={moves} need="The player timeline" /> : (
-        <div className="grid g2e">
-          <section>
-            <div className="sechead"><h2>GLDL history</h2><span className="eyebrow">Newest first</span></div>
-            <div className="card pad">{tl.length ? [...tl].reverse().map((e) => <EventRowX key={e.id} e={e} all={all.data} players={players.data} />) : <div className="empty">No moves recorded for this player.</div>}
-              {pickId && draftEv && <div className="pick-story">
-                <div className="eyebrow">Before he was drafted: the pick ({draftEv.draft!.round}.{String(draftEv.draft!.slot).padStart(2, '0')}, {draftEv.season})</div>
-                <p className="small" style={{ margin: '2px 0 6px' }}>Originally <Owner all={all.data} season={parsePick(pickId as AssetId).season} roster={parsePick(pickId as AssetId).orig} />’s {ordinal(parsePick(pickId as AssetId).round)}-round pick{pickTl.length ? `, traded ${pickTl.length} time${pickTl.length > 1 ? 's' : ''}:` : ', never traded.'}</p>
-                {[...pickTl].reverse().map((e) => <EventRowX key={e.id} e={e} all={all.data} players={players.data} />)}
-              </div>}
-            </div>
-          </section>
+      {tabBar}
+      {tab === 'overview' && <>
+        <PlayerBio pid={pid} />
+        <ValueCards pid={pid} />
+      </>}
+      {tab === 'stats' && <>
+        <FiveSeasons pid={pid} />
+        {moves.data && all.data && <WeeklyForm pid={pid} wr={moves.data.wr} season={all.data.seasons[0].season} players={players.data} />}
+        {!moves.data ? <Loading all={all} moves={moves} need="Production by team" /> : <>
           <section>
             <div className="sechead"><h2>Production by team</h2></div>
             <DataTable rows={stints} rowKey={(s) => s.season + s.roster} initial={{ key: 'season', dir: 'desc' }} cols={[
@@ -473,8 +472,27 @@ export function PlayerPage() {
             {!stints.length && <div className="empty">No weekly player scoring in the data.</div>}
             <p className="muted" style={{ fontSize: 12.5 }}>Produced: every point the player scored while on that roster. Started: points that counted in that team’s lineup.</p>
           </section>
-        </div>
-      )}
+        </>}
+      </>}
+      {tab === 'history' && (!moves.data ? <Loading all={all} moves={moves} need="The player timeline" /> : <>
+          <section>
+            <div className="sechead"><h2>GLDL history</h2><span className="eyebrow">Newest first</span></div>
+            <div className="card pad">{tl.length ? [...tl].reverse().map((e) => <EventRowX key={e.id} e={e} all={all.data} players={players.data} />) : <div className="empty">No moves recorded for this player.</div>}
+              {pickId && draftEv && <div className="pick-story">
+                <div className="eyebrow">Before he was drafted: the pick ({draftEv.draft!.round}.{String(draftEv.draft!.slot).padStart(2, '0')}, {draftEv.season})</div>
+                <p className="small" style={{ margin: '2px 0 6px' }}>Originally <Owner all={all.data} season={parsePick(pickId as AssetId).season} roster={parsePick(pickId as AssetId).orig} />’s {ordinal(parsePick(pickId as AssetId).round)}-round pick{pickTl.length ? `, traded ${pickTl.length} time${pickTl.length > 1 ? 's' : ''}:` : ', never traded.'}</p>
+                {[...pickTl].reverse().map((e) => <EventRowX key={e.id} e={e} all={all.data} players={players.data} />)}
+              </div>}
+            </div>
+          </section>
+      </>)}
+      <Related items={[
+        owner && { to: `/team/${owner.season}/${owner.rosterId}`, title: owner.teamName, sub: `His GLDL team (${teamPeopleLabel(owner.people)})` },
+        { to: `/explore/trades?q=${encodeURIComponent(name)}`, title: 'Trades with him', sub: 'Every GLDL trade he was part of' },
+        { to: `/explore/usage?q=${encodeURIComponent(name)}`, title: 'How he was used', sub: 'Starts, bench points, missed points' },
+        owner && { to: `/trade-lab?a=${owner.rosterId}&m=player:${pid}~`, title: 'Trade calculator', sub: 'Put him in a test deal' },
+        { to: '/players/values', title: 'All player values', sub: 'Where he ranks' },
+      ]} />
     </>
   );
 }
@@ -585,7 +603,12 @@ function statVal(st: Record<string, number> | null, k: string): string | null {
 
 /** Recent weekly form while on GLDL rosters: last 3/5/8 with the real sample size, highs, lows and consistency. */
 function WeeklyForm({ pid, wr, season, players }: { pid: string; wr: MovesData['wr']; season: string; players?: Players }) {
-  const weeks = [...new Map(wr.filter((w) => w.season === season && w.players.includes(pid)).map((w) => [w.week, w.pp[pid] ?? 0])).entries()].sort((a, b) => a[0] - b[0]);
+  const byes = useByes(season);
+  const all = [...new Map(wr.filter((w) => w.season === season && w.players.includes(pid)).map((w) => [w.week, w.pp[pid] ?? 0])).entries()].sort((a, b) => a[0] - b[0]);
+  // bye weeks are shown as BYE and left out of every average, high/low and comparison
+  const byeWeeks = all.filter(([w, p]) => p === 0 && isBye(byes, players?.[pid]?.team, w)).map(([w]) => w);
+  const weeks = all.filter(([w]) => !byeWeeks.includes(w));
+  if (!all.length) return null;
   if (!weeks.length) return null;
   const pts = weeks.map((w) => w[1]);
   const lastN = (n: number) => { const xs = pts.slice(-n); return { n: xs.length, t: xs.reduce((a, b) => a + b, 0) }; };
@@ -604,7 +627,7 @@ function WeeklyForm({ pid, wr, season, players }: { pid: string; wr: MovesData['
   return (
     <section className="card pad" style={{ margin: '10px 0' }}>
       <div className="sechead" style={{ marginTop: 0 }}><h3>{season} weekly form</h3><span className="eyebrow">GLDL weeks while rostered</span></div>
-      <div className="form-bars2" role="img" aria-label="Points by week compared with the average GLDL starter at his position">{weeks.map(([w, p], i) => { const a = avgs[i]; const up = a == null || p >= a; return (
+      <div className="form-bars2" role="img" aria-label="Points by week compared with the average GLDL starter at his position">{all.map(([w]) => w).map((w) => { if (byeWeeks.includes(w)) return <span key={w} title={`Week ${w}: bye week`}><b className="mono muted">–</b><span className="fb-track" style={{ height: H }}><b className="wk-bye">BYE</b></span><em>{w}</em></span>; const i = weeks.findIndex(([x]) => x === w); const p = weeks[i][1]; const a = avgs[i]; const up = a == null || p >= a; return (
         <span key={w} title={`Week ${w}: ${p.toFixed(dp())}${a != null ? ` (avg ${pos} starter ${a.toFixed(dp())})` : ''}`}>
           <b className="mono">{p.toFixed(dp())}</b>
           <span className="fb-track" style={{ height: H }}>
@@ -1122,14 +1145,14 @@ export function AwardsPanel({ presentable }: { presentable?: boolean } = {}) {
   const tie = (n: number) => (n > 1 ? <span className="tag tent">{n}-way tie</span> : null);
   const join = (nodes: ReactNode[]) => nodes.map((x, i) => <span key={i}>{i > 0 && ', '}{x}</span>);
   const rows: [string, ReactNode, boolean?][] = [
-    ['MVP', mvps.length ? <>{tie(mvps.length)} {join(mvps.map((m) => <>{playerName(players.data, m[0])} <span className="muted">({teamName(mainTeam(m[1].by))})</span></>))} · {f2(mvps[0][1].pts)}{remain > 0 && mvpProj.length > 0 && <div className="proj">Projected finish: {mvpProj.map((x, i) => <span key={x.pid}>{i > 0 && ', '}{playerName(players.data, x.pid)} ~{Math.round(x.proj)}</span>)}</div>}</> : na('needs player-level points')],
+    ['MVP', mvps.length ? <>{tie(mvps.length)} {join(mvps.map((m) => <><PLink pid={m[0]} players={players.data} /> <span className="muted">({teamName(mainTeam(m[1].by))})</span></>))} · {f2(mvps[0][1].pts)}{remain > 0 && mvpProj.length > 0 && <div className="proj">Projected finish: {mvpProj.map((x, i) => <span key={x.pid}>{i > 0 && ', '}<PLink pid={x.pid} players={players.data} /> ~{Math.round(x.proj)}</span>)}</div>}</> : na('needs player-level points')],
     ['Manager of the Year', <>{tie(byPF.length)} {join(byPF.map((t) => <People ids={t.people} />))} · {f2(byPF[0].pf)} PF{remain > 0 && <div className="proj">On pace for ~{Math.round(teamProj(byPF[0].pf))} PF; next: {[...sd.teams].sort((a, b) => b.pf - a.pf).slice(1, 3).map((t) => `${teamPeopleLabel(t.people)} ~${Math.round(teamProj(t.pf))}`).join(', ')}</div>}</>],
     ['Most Improved Team', improved.length ? <>{tie(improved.length)} {join(improved.map((x) => <People ids={x.t.people} />))} · {improved[0].dw >= 0 ? '+' : ''}{improved[0].dw} W, {improved[0].dpf >= 0 ? '+' : ''}{f2(improved[0].dpf)} PF</> : na('no prior season to compare'), true],
     ['Unluckiest Team', <>{tie(byPA.length)} {join(byPA.map((t) => <People ids={t.people} />))} · {f2(byPA[0].pa)} PA{remain > 0 && <div className="proj">On pace for ~{Math.round(teamProj(byPA[0].pa))} PA</div>}</>],
     ['Trade Maker', moves.data ? (tradeTop.length ? <>{tie(tradeTop.length)} {join(tradeTop.map((x) => <>{teamName(x[0])}</>))} · {tradeTop[0][1]} trades</> : na('no trades recorded')) : na('needs transactions')],
-    ['Free Agent Acquisition', fas.length ? <>{tie(fas.length)} {join(fas.map((x) => <>{playerName(players.data, x.pid)} for {teamName(x.r)}</>))} · {f2(fas[0].pts)}</> : na('needs transactions and player points'), true],
-    ['Rookie of the Year', roys.length ? <>{tie(roys.length)} {join(roys.map((x) => <>{playerName(players.data, x.pid)}</>))} · {f2(roys[0].pts)}</> : rookiePicks.length === 0 && hasPP && players.data ? na('no first-year NFL players were drafted this season') : na('needs draft and player points'), true],
-    ['Playoff MVP', pmvps.length ? <>{tie(pmvps.length)} {join(pmvps.map((m) => <>{playerName(players.data, m[0])}</>))} · {f2(pmvps[0][1].pts)}</> : na('needs playoff player points')],
+    ['Free Agent Acquisition', fas.length ? <>{tie(fas.length)} {join(fas.map((x) => <><PLink pid={x.pid} players={players.data} /> for {teamName(x.r)}</>))} · {f2(fas[0].pts)}</> : na('needs transactions and player points'), true],
+    ['Rookie of the Year', roys.length ? <>{tie(roys.length)} {join(roys.map((x) => <><PLink pid={x.pid} players={players.data} /></>))} · {f2(roys[0].pts)}</> : rookiePicks.length === 0 && hasPP && players.data ? na('no first-year NFL players were drafted this season') : na('needs draft and player points'), true],
+    ['Playoff MVP', pmvps.length ? <>{tie(pmvps.length)} {join(pmvps.map((m) => <><PLink pid={m[0]} players={players.data} /></>))} · {f2(pmvps[0][1].pts)}</> : na('needs playoff player points')],
   ];
   return (
     <section className="card pad">

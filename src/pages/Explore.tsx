@@ -1,3 +1,4 @@
+import { Related, usePageTab } from '../components/nav';
 import { dp } from '../lib/format';
 import { Trophy as TrophyArt } from '../components/art';
 import { useState } from 'react';
@@ -101,6 +102,7 @@ export function SeasonPage() {
   const all = useAll();
   const rows = useRows(all.data);
   const h = rows.find((x) => x.season === season);
+  const [tab, tabBar] = usePageTab([{ key: 'overview', label: 'Overview' }, { key: 'standings', label: 'Standings' }, { key: 'playoffs', label: 'Playoffs' }, { key: 'weeks', label: 'Week by week' }]);
   if (!h) return <div className="empty">No season {season}.</div>;
   const games = (all.data?.games ?? []).filter((g) => g.season === season);
   const post = games.filter((g) => g.type !== 'regular');
@@ -109,9 +111,10 @@ export function SeasonPage() {
   return (
     <>
       <div className="pagehead"><div><div className="eyebrow">Season</div><h1>League history</h1></div><span className="yr">{season}</span></div>
-      <SeasonSummary h={h} />
-      <SeasonReview season={season} />
-      <div className="sechead"><h2>Regular season</h2><span className="eyebrow">{h.teams} teams</span></div>
+      {tabBar}
+      {tab === 'overview' && <><SeasonSummary h={h} />
+      <SeasonReview season={season} /></>}
+      {tab === 'standings' && <><div className="sechead"><h2>Regular season</h2><span className="eyebrow">{h.teams} teams</span></div>
       <div className="tbl-wrap card">
         <table className="tbl">
           <thead><tr><th>{h.standings[0]?.division ? 'Seed' : 'Rank'}</th><th>Manager</th><th>Team</th><th className="num">Record</th><th className="num">Points for</th></tr></thead>
@@ -129,13 +132,22 @@ export function SeasonPage() {
           <StandingsTables cur={sd} games={games.filter((g) => g.type === 'regular')} raw={all.data?.raw[season]?.raw} />
         </details>
       )}
-      {post.length > 0 && (<><div className="sechead"><h2>Postseason</h2><Link to={`/brackets?season=${season}`} className="eyebrow">Bracket view ›</Link></div><div className="mlist">{post.map((g) => <GameCard key={g.id} g={g} />)}</div></>)}
-      {weeks.length > 0 ? (
+      </>}
+      {tab === 'playoffs' && (post.length ? null : <div className="card empty">No postseason games in the data for {season}.</div>)}
+      {tab === 'playoffs' && post.length > 0 && (<><div className="sechead"><h2>Postseason</h2><Link to={`/brackets?season=${season}`} className="eyebrow">Bracket view ›</Link></div><div className="mlist">{post.map((g) => <GameCard key={g.id} g={g} />)}</div></>)}
+      {tab === 'weeks' && (weeks.length > 0 ? (
         <>
           {sd && <WeeklyGrid sd={sd} games={games} raw={all.data?.raw[season]?.raw} />}
           <Link to={`/scores?season=${season}`} className="eyebrow">Week-by-week scoreboards, awards and standings ›</Link>
         </>
-      ) : season === '2021' ? <div className="notice" style={{ marginTop: 14 }}>2021 was played outside Sleeper. Weekly results are unknown and are left blank rather than estimated.</div> : !all.data && <div className="empty">Weekly results load from Sleeper.</div>}
+      ) : season === '2021' ? <div className="notice" style={{ marginTop: 14 }}>2021 was played outside Sleeper. Weekly results are unknown and are left blank rather than estimated.</div> : !all.data && <div className="empty">Weekly results load from Sleeper.</div>)}
+      <Related items={[
+        { to: `/brackets?season=${season}`, title: `${season} brackets`, sub: 'Playoffs and Toilet Bowl' },
+        { to: `/scores?season=${season}`, title: `${season} scoreboards`, sub: 'Every week’s matchups' },
+        { to: `/explore/drafts?season=${season}`, title: `${season} draft`, sub: 'Every pick and how it turned out' },
+        { to: `/explore/trades?season=${season}`, title: `${season} trades`, sub: 'Every deal that season' },
+        { to: '/explore', title: 'All seasons', sub: 'Trophy room and history' },
+      ]} />
     </>
   );
 }
@@ -259,6 +271,7 @@ export function ManagerPage() {
           <div><b>{line.bottoms.length}</b><span>Last / Toilet Bowl</span></div>
         </div>
       )}
+      {season === 'all' && <SeasonWinsChart id={id} rows={rows} titles={line?.titles ?? []} />}
       <div className="grid g2e">
         <section>
           <div className="sechead"><h2>Season by season</h2></div>
@@ -266,7 +279,8 @@ export function ManagerPage() {
             <thead><tr><th>Season</th><th>Team</th><th className="num">Record</th><th className="num">PF</th><th className="num">Rank</th></tr></thead>
             <tbody>{rows.filter((h) => season === 'all' || h.season === season).flatMap((h) => h.standings.filter((r) => r.people.includes(id)).map((r) => {
               const tn = r.team ?? teamNames.find((t) => t.season === h.season)?.name;
-              return <tr key={h.season}><td className="mono"><Link to={`/explore/season/${h.season}`}>{h.season}</Link></td><td>{tn ?? '—'}{r.people.length > 1 && <span className="tag joint">joint</span>}{teamNames.find((t) => t.season === h.season)?.user && <span className="sub">@{teamNames.find((t) => t.season === h.season)!.user}</span>}</td><td className="num">{r.wins != null ? fmtRec(r.wins, r.losses ?? 0) : '?'}</td><td className="num">{r.pf?.toFixed(dp()) ?? '?'}</td><td className="num">{r.rank ?? '?'}{r.division ? ` · D${r.division}` : ''}</td></tr>;
+              const tm = all.data?.seasons.find((x) => x.season === h.season)?.teams.find((t) => t.people.includes(id as PersonId));
+              return <tr key={h.season}><td className="mono"><Link to={`/explore/season/${h.season}`}>{h.season}</Link></td><td>{tn ? (tm ? <Link to={`/team/${h.season}/${tm.rosterId}`}>{tn}</Link> : tn) : '—'}{r.people.length > 1 && <span className="tag joint">joint</span>}{teamNames.find((t) => t.season === h.season)?.user && <span className="sub">@{teamNames.find((t) => t.season === h.season)!.user}</span>}</td><td className="num">{r.wins != null ? fmtRec(r.wins, r.losses ?? 0) : '?'}</td><td className="num">{r.pf?.toFixed(dp()) ?? '?'}</td><td className="num">{r.rank ?? '?'}{r.division ? ` · D${r.division}` : ''}</td></tr>;
             }))}</tbody>
           </table></div>
         </section>
@@ -279,7 +293,35 @@ export function ManagerPage() {
           {!all.data && <div className="empty">Loads from Sleeper game logs.</div>}
         </section>
       </div>
+      <Related items={[
+        oneTeam ? { to: `/team/${season}/${oneTeam.rosterId}`, title: `${season} team page`, sub: oneTeam.teamName } : (() => { const ls = all.data?.seasons[0]; const t = ls?.teams.find((x) => x.people.includes(id)); return t && ls ? { to: `/team/${ls.season}/${t.rosterId}`, title: 'Current team', sub: t.teamName } : null; })(),
+        { to: `/explore/h2h?a=${id}`, title: 'Head-to-head', sub: 'Pick any opponent' },
+        { to: `/explore/trades?owner=${id}`, title: 'Trades', sub: 'Every trade they made' },
+        { to: '/explore/managers', title: 'All managers', sub: 'Compare careers' },
+        { to: '/explore', title: 'Trophy room', sub: 'Every champion' },
+      ]} />
     </>
+  );
+}
+
+/** Regular-season wins by season as bars, with title years marked. */
+function SeasonWinsChart({ id, rows, titles }: { id: string; rows: ReturnType<typeof useRows>; titles: string[] }) {
+  const pts = rows.map((h) => ({ season: h.season, r: h.standings.find((x) => x.people.includes(id as PersonId)) })).filter((x) => x.r && x.r.wins != null).sort((a, b) => a.season.localeCompare(b.season));
+  if (pts.length < 2) return null;
+  const max = Math.max(...pts.map((x) => (x.r!.wins ?? 0) + (x.r!.losses ?? 0)), 1);
+  return (
+    <section className="card pad" style={{ marginBottom: 12 }}>
+      <div className="sechead" style={{ marginTop: 0 }}><h3>Wins by season</h3><span className="eyebrow">Regular season</span></div>
+      <div className="wins-bars" role="img" aria-label="Regular-season wins by season">
+        {pts.map((x) => (
+          <Link key={x.season} to={`/explore/season/${x.season}`} className={titles.includes(x.season) ? 'title' : ''}>
+            <b className="mono">{x.r!.wins}–{x.r!.losses}</b>
+            <span className="wb-track"><i style={{ height: `${((x.r!.wins ?? 0) / max) * 100}%` }} /></span>
+            <em>{x.season}</em>
+          </Link>
+        ))}
+      </div>
+    </section>
   );
 }
 

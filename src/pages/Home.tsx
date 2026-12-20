@@ -9,6 +9,7 @@ import { useAsync, useNow } from '../lib/hooks';
 import { HISTORY } from '../data/history';
 import { MatchRows, Countdown, DataStatus, People, Trophy, realError } from '../components/ui';
 import { MyTeamPicker, WeekGames } from './HomeParts';
+import { HomeTiles } from './HomeTiles';
 import { BracketTree, BMini } from '../components/BracketTree';
 import { NewsTicker } from './News';
 import { SeasonReview } from './SeasonReview';
@@ -46,6 +47,7 @@ export default function Home() {
         </Link>
       )}
       <Announcements />
+      <HomeTiles cur={cur} />
       {cur && (phase === 'regular' || phase === 'playoffs') && <Suspense fallback={null}><HomeAround /></Suspense>}
       <NewsTicker />
       {cur && (phase === 'regular' || phase === 'playoffs') && <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, margin: '-4px 0 8px', flexWrap: 'wrap' }}><MyTeamPicker cur={cur} /><Link to="/scores" className="eyebrow">All weeks & scores ›</Link></div>}
@@ -65,9 +67,6 @@ export default function Home() {
           {cur && !sg && games.loading && <div className="card empty">Loading matchups…</div>}
         </div>
       </div>
-      <nav className="home-links" aria-label="More from GLDL">
-        {[['/scores', 'Scores & awards'], ['/league/around', 'Around the League'], ['/news', 'News'], ['/explore/moves', 'Latest moves'], ['/calendar', 'Calendar'], ['/players/values', 'Player values']].map(([to, l]) => <Link key={to} to={to} className="chip">{l} ›</Link>)}
-      </nav>
       <footer className="home-foot">
         <DataStatus states={[current, games, nfl]} live={live} onRefresh={() => { current.refresh(true); games.refresh(true); }} />
         <span className="muted">From Sleeper{live ? ', refreshing every minute during games' : ''}.</span>

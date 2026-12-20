@@ -14,6 +14,9 @@ import { DataStatus, People, realError } from '../components/ui';
 import { ErrorPanel } from './Home';
 import { DIVISIONS } from '../data/league';
 import { rulesForSeason, ruleHref } from '../data/seasonRules';
+import { Related, usePageTab } from '../components/nav';
+import { TeamBadge } from '../components/kit';
+import { teamPeopleLabel } from '../lib/model';
 
 type SRow = Ranked<Team> & { an?: TeamAnalytics; streak: string; last5: string; mx?: TeamMax; div?: { w: number; l: number; t: number } | null; gp: number };
 
@@ -91,6 +94,7 @@ export function StandingsTables({ cur, games, compact, raw }: { cur: SeasonData;
 
 export default function League() {
   const { current, games } = useLeague();
+  const [tab, tabBar] = usePageTab([{ key: 'cards', label: 'Teams' }, { key: 'table', label: 'Full table' }, { key: 'overall', label: 'Overall' }, { key: 'weeks', label: 'Week by week' }]);
   const cur = current.data, sg = games.data;
   const err = realError(current);
   const reg = sg?.games.filter((g) => g.type === 'regular') ?? [];
@@ -103,12 +107,21 @@ export default function League() {
       {err && !cur && <ErrorPanel error={err} />}
       {cur && (
         <>
-          <StandingsTables cur={cur} games={reg} raw={sg?.raw} />
+          {tabBar}
+          {tab === 'cards' && <TeamCards cur={cur} games={reg} />}
+          {tab === 'table' && <StandingsTables cur={cur} games={reg} raw={sg?.raw} />}
           {rulesForSeason(cur.season).book === '2026'
             ? <p className="muted" style={{ fontSize: 13 }}>Dashed line: top three in each division, as Sleeper is pairing the 2026 playoffs (the 2026–27 edition’s <Link to={ruleHref('D1', '2026')}>D1</Link> describes an overall top six; flagged for officials). 2026 ties use <Link to={ruleHref('F7', '2026')}>F7</Link>: Win %, then Points For, Points Against, coin flip. No head-to-head step.</p>
             : <p className="muted" style={{ fontSize: 13 }}>Dashed line: top three in each division make the championship bracket (<Link to="/rules/F1">F1</Link>). Ties use <Link to="/rules/C4">C4</Link>: head-to-head among tied teams with restart, then Points For, Points Against, coin flip.{!sg && ' Head-to-head tiebreaks apply once weekly results load.'}</p>}
-          <OverallTable cur={cur} games={reg} />
-          <WeeklyGrid sd={cur} games={reg} raw={sg?.raw} />
+          {tab === 'overall' && <OverallTable cur={cur} games={reg} />}
+          {tab === 'weeks' && <WeeklyGrid sd={cur} games={reg} raw={sg?.raw} />}
+          <Related items={[
+            { to: '/scores', title: 'Scores', sub: 'This week and every past week' },
+            { to: '/explore/odds', title: 'Playoff odds', sub: 'Chances for every team' },
+            { to: '/explore/power', title: 'Power rankings', sub: 'Who’s actually best' },
+            { to: '/brackets', title: 'Brackets', sub: 'Playoffs and Toilet Bowl' },
+            { to: '/calendar', title: 'Calendar', sub: 'Deadlines and game days' },
+          ]} />
         </>
       )}
     </>
@@ -123,5 +136,32 @@ function OverallTable({ cur, games }: { cur: SeasonData; games: Game[] }) {
       <DataTable rows={enrich(cur, st.overall, games)} rowKey={(r) => r.team.key} cols={standingCols(false, 'Rank', true)} />
       <p className="muted" style={{ fontSize: 13 }}>Overall rank sets regular-season lottery entries for the four non-playoff teams ({rulesForSeason(cur.season).book === '2026' ? <Link to={ruleHref('F8', '2026')}>F8</Link> : <Link to="/rules/G1">G1</Link>}).</p>
     </section>
+  );
+}
+
+
+/** Standings as cards: one per team, grouped by division, playoff spots marked. */
+function TeamCards({ cur, games }: { cur: SeasonData; games: Game[] }) {
+  const st = standings(cur.teams, games);
+  const groups: [string, Ranked<Team>[], number | undefined][] = cur.teams.some((t) => t.division) ? st.divs.map((d, i) => [DIVISIONS[i]?.name ?? `Division ${i + 1}`, d, 3]) : [['Standings', st.overall, undefined]];
+  return (
+    <>
+      {groups.map(([title, rows, cut]) => (
+        <section key={title}>
+          <div className="sechead"><h2>{title}</h2></div>
+          <div className="tcards">
+            {enrich(cur, rows, games).map((r) => (
+              <Link key={r.team.key} to={`/team/${cur.season}/${r.team.rosterId}`} className={`card tcard ${cut && r.rank <= cut ? 'playoff' : ''}`}>
+                <span className="tc-rank">{r.rank}</span>
+                <TeamBadge people={r.team.people} size="sm" />
+                <span className="tc-main"><span className="tc-name">{r.team.teamName}</span><span className="tc-sub">{teamPeopleLabel(r.team.people)} · {r.team.pf.toFixed(dp())} PF · {r.streak}</span></span>
+                <span className="tc-rec">{r.team.wins}–{r.team.losses}{r.team.ties ? `–${r.team.ties}` : ''}<span>{r.last5 || '—'}</span></span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ))}
+      <p className="muted small">Green edge: in a playoff spot right now. Last five results under each record. Tap a team for its page.</p>
+    </>
   );
 }

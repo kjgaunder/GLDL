@@ -1,3 +1,4 @@
+import { useByes } from '../lib/byes';
 import { dp } from '../lib/format';
 import { useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
@@ -16,7 +17,7 @@ import { isFixtureMode } from '../lib/fixtures';
 import { Num, Skeleton, TeamBadge } from '../components/kit';
 import { DataStatus, People, h2hLink, matchupLink } from '../components/ui';
 
-const SLOT_LABEL: Record<string, string> = { SUPER_FLEX: 'SF', FLEX: 'FLX', REC_FLEX: 'RFX', WRRB_FLEX: 'WRB' };
+const SLOT_LABEL: Record<string, string> = { SUPER_FLEX: 'WRTQ', FLEX: 'WRT', REC_FLEX: 'WT', WRRB_FLEX: 'WR' };
 
 export function useSeasonWeek(season: string, week: number) {
   const { current, games, week: nowWeek } = useLeague();
@@ -33,6 +34,8 @@ export default function Matchup() {
   const { season = '', week: w = '1', mid = '' } = useParams();
   const week = Number(w);
   const { sd, raw, live, upcoming, all, states } = useSeasonWeek(season, week);
+  const byeAll = useByes(season);
+  const byeTeams = new Set([...byeAll.entries()].filter(([, ws]) => ws.has(week)).map(([t]) => t));
   const players = usePlayers();
   const moves = useMoves(all.data);
   const wantProj = live || upcoming;
@@ -73,7 +76,7 @@ export default function Matchup() {
           {!(ma.starters?.length || mb.starters?.length) ? <div className="card empty">Sleeper didn’t send lineups for this week{isFixtureMode() ? ' (the offline preview only has team totals)' : ''}.</div> : <div className="card" style={{ overflow: 'hidden' }}>
             <div className="lineups">
               {slots.map((slot, i) => (
-                <LineRow key={i} slot={slot} a={ma.starters?.[i]} b={mb.starters?.[i]} pa={ma.starters_points?.[i]} pb={mb.starters_points?.[i]} players={players.data} idx={idx} showProj={!done} />
+                <LineRow key={i} slot={slot} a={ma.starters?.[i]} b={mb.starters?.[i]} pa={ma.starters_points?.[i]} pb={mb.starters_points?.[i]} players={players.data} idx={idx} showProj={!done} byeTeams={byeTeams} />
               ))}
               <div className="lu-row" style={{ background: 'var(--tint)' }}><span className="pn">Total</span><span className="pp"><Num value={pa.actual} /></span></div>
               <div className="lu-slot" style={{ background: 'var(--tint)' }} />
@@ -112,25 +115,26 @@ function TeamHead({ t, pts, live, upcoming, right }: { t: Team; pts: { actual: n
   );
 }
 
-function PlayerCell({ pid, pts, players, idx, showProj, right }: { pid?: string; pts?: number; players?: Record<string, SPlayer>; idx?: LineIndex; showProj: boolean; right?: boolean }) {
+function PlayerCell({ pid, pts, players, idx, showProj, right, byeTeams }: { pid?: string; pts?: number; players?: Record<string, SPlayer>; idx?: LineIndex; showProj: boolean; right?: boolean; byeTeams?: Set<string> }) {
   if (!pid || pid === '0') return <div className={`lu-row empty ${right ? 'right' : ''}`}>{right && <span className="pp">—</span>}<span className="pn">Empty</span>{!right && <span className="pp">—</span>}</div>;
   const p = players?.[pid];
   const l = idx?.get(pid);
   const pos = playerPositions(players, pid)[0] ?? '';
   const meta = [pos, p?.team ?? l?.line.team, l?.line.opponent ? `vs ${l.line.opponent}` : null, (p as { injury_status?: string } | undefined)?.injury_status].filter(Boolean).join(' · ');
   const name = <Link to={`/explore/player/${pid}`} style={{ color: 'inherit' }}>{playerName(players, pid)}</Link>;
-  const val = <span className="pp">{(pts ?? 0).toFixed(dp())}{showProj && l && <small>{l.pts.toFixed(dp())} proj</small>}</span>;
+  const onBye = !!p?.team && !!byeTeams?.has(p.team) && !pts;
+  const val = onBye ? <span className="pp"><span className="tag">BYE</span></span> : <span className="pp">{(pts ?? 0).toFixed(dp())}{showProj && l && <small>{l.pts.toFixed(dp())} proj</small>}</span>;
   return right
     ? <div className="lu-row right">{val}<span style={{ minWidth: 0 }}><span className="pn" style={{ display: 'block' }}>{name}</span><span className="pm" style={{ display: 'block' }}>{meta}</span></span></div>
     : <div className="lu-row"><span style={{ minWidth: 0 }}><span className="pn" style={{ display: 'block' }}>{name}</span><span className="pm" style={{ display: 'block' }}>{meta}</span></span>{val}</div>;
 }
 
-function LineRow({ slot, a, b, pa, pb, players, idx, showProj }: { slot: string; a?: string; b?: string; pa?: number; pb?: number; players?: Record<string, SPlayer>; idx?: LineIndex; showProj: boolean }) {
+function LineRow({ slot, a, b, pa, pb, players, idx, showProj, byeTeams }: { slot: string; a?: string; b?: string; pa?: number; pb?: number; players?: Record<string, SPlayer>; idx?: LineIndex; showProj: boolean; byeTeams?: Set<string> }) {
   return (
     <>
-      <PlayerCell pid={a} pts={pa} players={players} idx={idx} showProj={showProj} />
+      <PlayerCell pid={a} pts={pa} players={players} idx={idx} showProj={showProj} byeTeams={byeTeams} />
       <div className="lu-slot"><span className={`pos ${slot}`}>{SLOT_LABEL[slot] ?? slot}</span></div>
-      <PlayerCell pid={b} pts={pb} players={players} idx={idx} showProj={showProj} right />
+      <PlayerCell pid={b} pts={pb} players={players} idx={idx} showProj={showProj} right byeTeams={byeTeams} />
     </>
   );
 }

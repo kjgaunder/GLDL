@@ -11,6 +11,7 @@ import { sideReturns } from '../lib/tradeStats';
 import { tradeTree, type MoveEvent } from '../lib/moves';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
+import { PlayerRow, usePageTab } from '../components/nav';
 import type { PersonId } from '../data/league';
 
 const n1 = (x: number) => (Math.round(x * 10) / 10).toFixed(dp());
@@ -24,6 +25,7 @@ export default function WhatIfRosters() {
   const season = sp.get('season') ?? 'all';
   const set = (k: string, v: string, def: string) => setSp((prev) => { const n = new URLSearchParams(prev); if (v === def) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   const all = V.all.data, moves = V.moves.data, players = V.players.data;
+  const [tab, tabBar] = usePageTab([{ key: 'best', label: 'Best possible roster' }, { key: 'draft', label: 'Draft' }, { key: 'waivers', label: 'Waiver wire' }, { key: 'trades', label: 'Trades' }]);
 
   const data = useMemo(() => {
     if (!all || !moves || !V.vals || !V.cur) return null;
@@ -76,7 +78,39 @@ export default function WhatIfRosters() {
     const undoAll = new Map<string, number>();
     for (const t of trades) for (const [k, v] of tradeDelta(t.e, t.rid, moves.wr)) undoAll.set(k, (undoAll.get(k) ?? 0) + v);
     const undoFlips = flips(games, undoAll);
-    return { draft, fa, trades, undoFlips, teamOf };
+    // Best possible roster today: the current roster with every hindsight move applied, oldest first.
+    // Draft and waiver misses swap in the better player; trades that lost value are undone (players only).
+    const curTeam = V.cur.teams.find((t) => t.people.includes(me));
+    const curRoster = curTeam ? V.cur.rosters.find((r) => r.roster_id === curTeam.rosterId) : undefined;
+    let best: { actual: string[]; ideal: string[]; changes: { kind: string; out: string[]; in: string[]; when: string; ts: number }[] } | null = null;
+    if (curRoster) {
+      const actual = [...new Set([...(curRoster.players ?? []), ...(curRoster.reserve ?? []), ...(curRoster.taxi ?? [])])];
+      const S = new Set(actual);
+      const allDraft = draftAlternatives(moves.events, moves.wr, (e) => mineRoster(e.season, e.legs[0].to), pval);
+      const allFa = faAlternatives(moves.events, moves.wr, (e) => e.legs.some((l) => l.from == null && mineRoster(e.season, l.to)), undefined, (pid) => playerPositions(players, pid)[0] ?? '')
+        .filter((x) => mineRoster(x.event.season, x.event.legs.find((l) => l.asset === `player:${x.pid}`)?.to));
+      const changes: { kind: string; out: string[]; in: string[]; when: string; ts: number }[] = [];
+      for (const d of allDraft) if (d.alt && (d.alt.value ?? 0) > (pval(d.pid) ?? 0)) changes.push({ kind: 'Draft', out: [d.pid], in: [d.alt.pid], when: `${d.event.season} draft`, ts: d.event.ts });
+      for (const f of allFa) if (f.alt && (pval(f.alt.pid) ?? 0) > (pval(f.pid) ?? 0)) changes.push({ kind: 'Waiver', out: [f.pid], in: [f.alt.pid], when: `${f.event.season} Wk ${f.event.leg}`, ts: f.event.ts });
+      for (const e of moves.events.filter((x) => x.kind === 'trade' && x.legs.some((l) => mineRoster(x.season, l.from) || mineRoster(x.season, l.to)))) {
+        const rid = e.legs.map((l) => l.from).concat(e.legs.map((l) => l.to)).find((r) => mineRoster(e.season, r))!;
+        const gave = e.legs.filter((l) => l.from === rid).map((l) => l.asset), got = e.legs.filter((l) => l.to === rid && l.from != null).map((l) => l.asset);
+        const sum = (xs: string[]) => xs.reduce((t, a) => t + (aval(a) ?? 0), 0);
+        if (sum(gave) > sum(got)) changes.push({ kind: 'Trade undone', out: got.filter((a) => a.startsWith('player:')).map((a) => a.slice(7)), in: gave.filter((a) => a.startsWith('player:')).map((a) => a.slice(7)), when: `${e.season} Wk ${e.leg}`, ts: e.ts });
+      }
+      changes.sort((a, b) => a.ts - b.ts);
+      const used: typeof changes = [];
+      for (const c of changes) {
+        // only counts if it touches the roster as it would stand by then (the player you'd lose is still there, or the swap brings someone new)
+        const outs = c.out.filter((p) => S.has(p)); const ins = c.in.filter((p) => !S.has(p));
+        if (!outs.length && !ins.length) continue;
+        if (c.kind !== 'Trade undone' && !outs.length) continue;
+        outs.forEach((p) => S.delete(p)); ins.forEach((p) => S.add(p));
+        used.push({ ...c, out: outs, in: ins });
+      }
+      best = { actual, ideal: [...S], changes: used };
+    }
+    return { draft, fa, trades, undoFlips, teamOf, best, curTeam };
   }, [all, moves, V.vals, V.curve, V.cur, me, season, players]);
 
   const name = (pid: string) => playerName(players, pid);
@@ -111,7 +145,10 @@ export default function WhatIfRosters() {
             <div className="card pad"><div className="eyebrow">Undo every trade</div><b className="mono">{winsBack ? `+${winsBack}` : '0'} / {winsLost ? `−${winsLost}` : '0'}</b><span>games won back / lost{titleFlip ? ` · would have flipped the ${titleFlip.season} championship` : ''}</span></div>
           </div>
 
-          <section>
+          {tabBar}
+          {tab === 'best' && data.best && <BestRoster best={data.best} players={players} value={(pid) => V.vals?.get(pid)?.trade ?? 0} team={data.curTeam?.teamName} />}
+          {tab === 'best' && !data.best && <div className="card empty">This owner doesn’t have a current team.</div>}
+          {tab === 'draft' && <section>
             <div className="sechead"><h2>Draft picks</h2><span className="eyebrow">Best player taken later in the same draft</span></div>
             {!data.draft.length ? <div className="card empty">No GLDL draft picks found for this owner{season !== 'all' ? ` in ${season}` : ''}.</div> : (
               <div className="wir-list">{[...data.draft].sort((a, b) => ((b.alt?.value ?? 0) - (b.mineValue ?? 0)) - ((a.alt?.value ?? 0) - (a.mineValue ?? 0))).slice(0, 12).map((d) => {
@@ -128,9 +165,9 @@ export default function WhatIfRosters() {
                 );
               })}</div>
             )}
-          </section>
+          </section>}
 
-          <section>
+          {tab === 'waivers' && <section>
             <div className="sechead"><h2>Waiver wire</h2><span className="eyebrow">Same position, free at the same time</span></div>
             <p className="muted small" style={{ marginTop: 0 }}>Each card is an add you made next to a player at the same position who was also a free agent then, and who another GLDL team picked up within two weeks. Points are GLDL fantasy points for the rest of that season.</p>
             {!faMiss.length ? <div className="card empty">{data.fa.length ? 'Every add held up: nobody else found a better free agent in the next two weeks.' : 'No free-agent or waiver adds found.'}</div> : (
@@ -149,9 +186,9 @@ export default function WhatIfRosters() {
                 );
               })}</div>
             )}
-          </section>
+          </section>}
 
-          <section>
+          {tab === 'trades' && <section>
             <div className="sechead"><h2>Trades</h2><span className="eyebrow">Did it pay off?</span></div>
             <p className="muted small" style={{ marginTop: 0 }}>Points = GLDL fantasy points each side scored in a starting lineup after the trade. Worth today = trade value out of 10,000. “Without this trade” lists games that would have flipped that season.</p>
             {!data.trades.length ? <div className="card empty">No trades found.</div> : (
@@ -173,7 +210,7 @@ export default function WhatIfRosters() {
               })}</div>
             )}
             {data.undoFlips.length > 0 && <div className="card pad small" style={{ marginTop: 8 }}><b>Undo every trade at once:</b> {data.undoFlips.map(flipLabel).join(' · ')}</div>}
-          </section>
+          </section>}
 
           <details className="card pad" style={{ marginTop: 12, fontSize: 13 }}>
             <summary style={{ cursor: 'pointer', fontWeight: 700 }}>How this works</summary>
@@ -182,6 +219,7 @@ export default function WhatIfRosters() {
               <li><b>Waiver wire:</b> a player another GLDL team added within 14 days after your add was free when you made your move. Points are what he scored on GLDL rosters for the rest of that season. Weeks he wasn’t rostered anywhere aren’t known and aren’t counted.</li>
               <li><b>Undo a trade:</b> the players you gave away are assumed to have started for you in the weeks they started for their new team; the players you got stop counting. Only that season’s games are re-scored, because later seasons depend on too many other moves. A flip means the result would have changed.</li>
               <li><b>Better ask:</b> one player the partner had that week, not in the deal, worth more today than what you got but no more than 15% over what you gave. It’s hindsight with today’s values, not a claim they’d have said yes.</li>
+              <li><b>Best possible roster:</b> starts from the roster today and applies every hindsight move in order: a draft or waiver miss swaps in the better player (only if the player you took is still on the roster by then), and any trade that lost value by today’s numbers is undone (players only; picks aren’t replayed). The top 27 by value make the active roster.</li>
               <li>Values are estimates from the <Link to="/players/values">dynasty value model</Link>. Nothing here changes any record.</li>
             </ul>
           </details>
@@ -191,3 +229,47 @@ export default function WhatIfRosters() {
   );
 }
 
+
+
+/** The roster this team could have today, as Sleeper-style rows, with every change listed. */
+function BestRoster({ best, players, value, team }: { best: { actual: string[]; ideal: string[]; changes: { kind: string; out: string[]; in: string[]; when: string }[] }; players?: Record<string, import('../lib/sleeper').SPlayer>; value: (pid: string) => number; team?: string }) {
+  const ACTIVE = 27;
+  const byVal = (xs: string[]) => [...xs].sort((a, b) => value(b) - value(a));
+  const ideal = byVal(best.ideal), actual = byVal(best.actual);
+  const top = (xs: string[]) => xs.slice(0, ACTIVE).reduce((t, p) => t + value(p), 0);
+  const gain = top(ideal) - top(actual);
+  const added = new Set(best.ideal.filter((p) => !best.actual.includes(p)));
+  const gone = best.actual.filter((p) => !best.ideal.includes(p));
+  const row = (pid: string, i: number) => { const p = players?.[pid]; const pos = playerPositions(players, pid)[0] ?? ''; return (
+    <PlayerRow key={pid} pid={pid} name={playerName(players, pid)} pos={pos} sub={[pos, p?.team ?? 'FA', i >= ACTIVE ? 'outside the top 27' : null].filter(Boolean).join(' · ')}
+      tag={added.has(pid) ? <span className="tag ok-tag">would have</span> : undefined} value={Math.round(value(pid))} valueLabel="value" />); };
+  return (
+    <>
+      <div className="wir-sum">
+        <div className="card pad"><div className="eyebrow">Moves replayed</div><b className="mono">{best.changes.length}</b><span>draft picks, waiver adds and trades changed</span></div>
+        <div className="card pad"><div className="eyebrow">New players</div><b className="mono">{added.size}</b><span>on the roster who aren’t there now</span></div>
+        <div className="card pad"><div className="eyebrow">Top-27 value</div><b className="mono">{gain >= 0 ? '+' : ''}{Math.round(gain)}</b><span>compared with {team ?? 'the roster'} today</span></div>
+      </div>
+      {best.changes.length === 0 ? <div className="card empty">Nothing to change: no missed pickups or losing trades that touch today’s roster.</div> : <>
+        <section>
+          <div className="sechead"><h2>The roster that could have been</h2><span className="eyebrow">Sorted by value · top 27 active</span></div>
+          <div className="card">{ideal.map(row)}</div>
+        </section>
+        {gone.length > 0 && <section>
+          <div className="sechead"><h2>Who wouldn’t be there</h2></div>
+          <div className="card">{byVal(gone).map((pid) => { const p = players?.[pid]; const pos = playerPositions(players, pid)[0] ?? ''; return <PlayerRow key={pid} pid={pid} name={playerName(players, pid)} pos={pos} sub={[pos, p?.team ?? 'FA'].join(' · ')} value={Math.round(value(pid))} valueLabel="value" />; })}</div>
+        </section>}
+        <section>
+          <div className="sechead"><h2>What changed</h2><span className="eyebrow">Oldest first</span></div>
+          <div className="card pad">{best.changes.map((c, i) => (
+            <div key={i} className="ev"><div><div className="what">{c.kind} · {c.when}</div><div className="small">
+              {c.out.length > 0 && <>Without {c.out.map((p, k) => <span key={p}>{k > 0 && ', '}<Link to={`/explore/player/${p}`}>{playerName(players, p)}</Link></span>)}</>}
+              {c.out.length > 0 && c.in.length > 0 && ' · '}
+              {c.in.length > 0 && <>with {c.in.map((p, k) => <span key={p}>{k > 0 && ', '}<Link to={`/explore/player/${p}`}>{playerName(players, p)}</Link></span>)}</>}
+            </div></div></div>
+          ))}</div>
+        </section>
+      </>}
+    </>
+  );
+}

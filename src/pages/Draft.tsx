@@ -5,8 +5,6 @@ import { useLeague } from '../lib/context';
 import { useAsync } from '../lib/hooks';
 import { sleeper } from '../lib/sleeper';
 import { teamPeopleLabel, type SeasonData } from '../lib/model';
-import { useValues } from './valueData';
-import { playerName } from '../lib/allData';
 import { allEvents } from '../lib/calendar';
 import { Countdown, DataStatus, EventRow, People, realError } from '../components/ui';
 import { Reveal } from '../components/Reveal';
@@ -117,7 +115,6 @@ export default function Draft() {
             )) : <div className="card empty">The full order appears once the postseason has final placements.</div>}
           </section>
 
-          {cur && <IncomingProspects cur={cur} />}
           {picks.data && cur && <PicksOwned cur={cur} traded={picks.data} seasons={seasons} order={order} />}
 
           <section>
@@ -160,37 +157,6 @@ export default function Draft() {
   );
 }
 
-/** Rookies not on any GLDL roster yet, ranked by projected value: the pool for the next GLDL draft. */
-function IncomingProspects({ cur }: { cur: SeasonData }) {
-  const V = useValues();
-  const [pos, setPos] = useState('All');
-  const [more, setMore] = useState(false);
-  const P = V.players.data;
-  if (!P) return null;
-  const rostered = new Set(cur.rosters.flatMap((r) => [...(r.players ?? []), ...(r.reserve ?? []), ...(r.taxi ?? [])]));
-  const list = Object.entries(P).filter(([id, p]) => (p.years_exp ?? 9) === 0 && !rostered.has(id) && ['QB', 'RB', 'WR', 'TE'].includes(p.position ?? '') && (pos === 'All' || p.position === pos))
-    .map(([id, p]) => ({ id, p, v: V.vals?.get(id) }))
-    .filter((x) => (x.v?.trade ?? 0) > 0 || (x.p.search_rank ?? 9999) < 1500)
-    .sort((a, b) => (b.v?.trade ?? 0) - (a.v?.trade ?? 0) || (a.p.search_rank ?? 9999) - (b.p.search_rank ?? 9999));
-  return (
-    <section>
-      <div className="sechead"><h2>Incoming prospects</h2><span className="eyebrow">Rookies not on a GLDL roster</span></div>
-      <div className="chips" style={{ marginBottom: 6 }}>{['All', 'QB', 'RB', 'WR', 'TE'].map((x) => <button key={x} className={`chip ${pos === x ? 'on' : ''}`} onClick={() => setPos(x)}>{x}</button>)}</div>
-      {!list.length ? <div className="card empty">No unrostered rookies in Sleeper yet. The next class shows up here once Sleeper adds them, usually around the NFL Combine and Draft (late February to April).</div> : (
-        <div className="tbl-wrap card"><table className="tbl">
-          <thead><tr><th className="num">#</th><th>Player</th><th>NFL team</th><th className="num">Age</th><th className="num">Projected value</th><th className="hide-m">Tier</th></tr></thead>
-          <tbody>{list.slice(0, more ? 60 : 20).map((x, i) => (
-            <tr key={x.id}><td className="num rk">{i + 1}</td><td><span className={`pos ${x.p.position}`}>{x.p.position}</span> <Link to={`/explore/player/${x.id}`}>{playerName(P, x.id)}</Link></td><td>{x.p.team ?? <span className="muted">not drafted yet</span>}</td><td className="num">{x.p.age ?? '—'}</td><td className="num mono">{x.v ? Math.round(x.v.trade).toLocaleString() : '—'}</td><td className="hide-m small">{x.v?.tier ?? '—'}</td></tr>
-          ))}</tbody>
-        </table></div>
-      )}
-      {list.length > 20 && <button className="linkbtn small" onClick={() => setMore(!more)}>{more ? 'Show top 20' : `Show more (${Math.min(60, list.length)})`}</button>}
-      <p className="muted small">Projected value is the same 0–10,000 scale as player values; for rookies it leans mostly on the outside dynasty market. Values firm up after the NFL Draft, when every rookie has a team.</p>
-    </section>
-  );
-}
-
-/** Every pick each team owns: by team (with counts per round, sortable), or one round at a time. */
 function PicksOwned({ cur, traded, seasons, order }: { cur: SeasonData; traded: TradedPick[]; seasons: string[]; order?: { pick: string; original: string; current: string }[][] | null }) {
   const [round, setRound] = useState<number | 'all'>('all');
   const ord = (r: number) => ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th'][r - 1];

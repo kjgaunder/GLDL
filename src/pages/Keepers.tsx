@@ -1,3 +1,4 @@
+import { PLink } from '../components/nav';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, backendReady, teamIdFor, type KeeperRow } from '../lib/backend';
@@ -80,7 +81,7 @@ export default function Keepers() {
                 <td className="small">{V.vals ? ranked.slice(17, 22).map((id) => playerName(players.data, id)).join(', ') : <span className="muted">needs player values</span>}{w.length > 0 && <div className="down">{w.join(' ')}</div>}</td>
                 <td><button className="chip" onClick={() => setOpen(open === t.rosterId ? null : t.rosterId)}>{open === t.rosterId ? 'Hide' : 'Roster'}</button></td>
               </tr>
-              {open === t.rosterId && <tr><td colSpan={5}><ol className="small keep-list">{ranked.map((id, k) => <li key={id} className={k >= MAX_KEEPERS ? 'muted' : ''}>{playerName(players.data, id)} <span className="muted">{playerPositions(players.data, id)[0]}{V.vals?.get(id) ? ` · ${Math.round(V.vals.get(id)!.dyn).toLocaleString()}` : ''}</span>{k === MAX_KEEPERS - 1 && <hr />}</li>)}</ol></td></tr>}
+              {open === t.rosterId && <tr><td colSpan={5}><ol className="small keep-list">{ranked.map((id, k) => <li key={id} className={k >= MAX_KEEPERS ? 'muted' : ''}><PLink pid={id} players={players.data} /> <span className="muted">{playerPositions(players.data, id)[0]}{V.vals?.get(id) ? ` · ${Math.round(V.vals.get(id)!.dyn).toLocaleString()}` : ''}</span>{k === MAX_KEEPERS - 1 && <hr />}</li>)}</ol></td></tr>}
             </Fragment>);
           })}</tbody>
         </table></div>

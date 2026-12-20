@@ -8,6 +8,7 @@ import { usePlayers } from './exploreData';
 import { playerPositions } from '../lib/allData';
 import { teamPeopleLabel } from '../lib/model';
 import { Skeleton, TeamBadge } from '../components/kit';
+import { useByes, isBye } from '../lib/byes';
 
 /** Bio, injury, current GLDL owner and this season's weekly points. No photos. */
 export function PlayerBio({ pid }: { pid: string }) {
@@ -15,6 +16,7 @@ export function PlayerBio({ pid }: { pid: string }) {
   const players = usePlayers();
   const cur = current.data;
   const season = cur?.season ?? '';
+  const byes = useByes(season || undefined);
   const weekly = useAsync(() => (season && !/^[A-Z]{2,3}$/.test(pid) ? sleeper.playerWeekly(pid, season).then((r) => r.data) : Promise.resolve(null)), [pid, season]);
   const p = players.data?.[pid];
   if (!players.data) return <Skeleton rows={2} h={60} />;
@@ -26,7 +28,8 @@ export function PlayerBio({ pid }: { pid: string }) {
     // GLDL rosters' own record of what counted, when this player was on a team that week
     const m = games.data?.raw[w]?.find((x) => x.players?.includes(pid));
     const pts = m?.players_points?.[pid] ?? (line ? fantasyPoints(line.stats, sc) : null);
-    return { w, pts, started: !!m?.starters?.includes(pid), team: m?.roster_id, opp: line?.opponent, played: !!line };
+    const bye = !line && isBye(byes, p?.team, w);
+    return { w, pts: bye ? null : pts, started: !!m?.starters?.includes(pid), team: m?.roster_id, opp: line?.opponent, played: !!line, bye };
   });
   const scored = weeks.filter((x) => x.pts != null && x.played);
   const max = Math.max(10, ...weeks.map((x) => x.pts ?? 0));
@@ -51,13 +54,13 @@ export function PlayerBio({ pid }: { pid: string }) {
           <>
             <div className="wkbars" role="img" aria-label={`Weekly fantasy points in ${season}`}>
               {weeks.map((x) => (
-                <div key={x.w} className={`wkbar ${x.started ? 'st' : ''} ${x.w > reg ? 'po' : ''}`} title={`Week ${x.w}${x.opp ? ` vs ${x.opp}` : ''}: ${x.pts == null ? 'no game' : x.pts.toFixed(dp())}${x.team ? (x.started ? ' · started' : ' · bench') : ''}`}>
-                  <i style={{ height: `${x.pts == null ? 0 : Math.max(2, (Math.max(0, x.pts) / max) * 100)}%` }} />
+                <div key={x.w} className={`wkbar ${x.started ? 'st' : ''} ${x.w > reg ? 'po' : ''} ${x.bye ? 'bye' : ''}`} title={`Week ${x.w}${x.opp ? ` vs ${x.opp}` : ''}: ${x.bye ? 'bye week' : x.pts == null ? 'no game' : x.pts.toFixed(dp())}${x.team ? (x.started ? ' · started' : ' · bench') : ''}`}>
+                  {x.bye ? <b className="wk-bye">BYE</b> : <i style={{ height: `${x.pts == null ? 0 : Math.max(2, (Math.max(0, x.pts) / max) * 100)}%` }} />}
                   <span>{x.w}</span>
                 </div>
               ))}
             </div>
-            <div className="muted" style={{ fontSize: 12 }}>Dark bars counted in a GLDL lineup. GLDL scoring; weeks with no game are empty.</div>
+            <div className="muted" style={{ fontSize: 12 }}>Dark bars counted in a GLDL lineup. GLDL scoring. BYE marks his team’s bye week; other empty weeks mean he didn’t play.</div>
             {weekly.error && <div className="muted" style={{ fontSize: 12 }}>Sleeper’s weekly stats didn’t load; showing GLDL roster weeks only.</div>}
           </>
         )}
