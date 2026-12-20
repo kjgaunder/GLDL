@@ -110,7 +110,7 @@ Status: [x] done and verified · [~] partly done (see note) · [ ] not started �
 - [x] Projected awards: projected finish for MVP (points per rostered week over the full season) and team totals at current pace while games remain.
 - [x] Calendar month view redone (color chips by type, legend, Today button, tap a day for details). Player value meters are now ten colored squares with the number beside them.
 - [x] Dec 20 late morning: trade sort as chips (scrolls to the list) with leaderboards folded; Picks owned by team (counts per round, sortable) or one round at a time in projected order; Season Wrapped compare (every team ranked on the current card, or one team side by side); What could have been waivers limited to same-position players who were truly free, plain-language cards for waivers and trades; Team strength shows QB/RB/WR/TE/K/DEF plus Starters and Backups ranks (K/DEF rated on this-season value); IR slot vs Sleeper injury designation labeled separately.
-- [x] Head-to-head: every stat links to an all-teams view (/explore/h2h/all: record grid plus ranked lists). Used % bars sit under the number. Player weekly form shows each week's points and the average GLDL starter at his position. Incoming prospects table on the Draft center. Manager pages filter to one season.
+- [x] Head-to-head: every stat links to an all-teams view (/explore/h2h/all: record grid plus ranked lists). Used % bars sit under the number. Player weekly form shows each week's points and the average GLDL starter at his position. (Incoming prospects table later removed: Sleeper only lists players already in the NFL, not college players.) Manager pages filter to one season.
 
 ## Dec 20 extras batch
 - [x] Search everything (magnifier in the header, or press / ): pages, managers, teams, players, trades
@@ -124,3 +124,16 @@ Status: [x] done and verified · [~] partly done (see note) · [ ] not started �
 - [x] Number display: Whole numbers (default) / One decimal / Two decimals. Header button cycles 0 → .0 → .00; also More → Display. Extra decimals only where two different scores would look tied or a margin would show as 0. Saved per device.
 - [x] Hand-drawn art replaced with Phosphor Icons (free, MIT license): section icons, trophies, award badges. New dependency @phosphor-icons/react (package.json + package-lock.json).
 - [x] Position limits (5 QB / 3 K / 3 DEF) count the active roster only; IR and taxi slots don't count (Rosters page and roster checks). Rulebook D1 text still says 'including IR' — pending Kyle's call.
+- [x] Bye weeks: from Sleeper's NFL schedule. Player weekly charts (player page + weekly form) and matchup lineups show BYE instead of 0; bye weeks are left out of averages, highs/lows and comparisons.
+- [x] Position pills use Sleeper's colors (QB pink, RB mint, WR blue, TE orange, K lavender, DEF brown, BN gray, IR black; flex slots split like Sleeper's WRT / WRTQ).
+
+## Navigation & layout pass (Dec 20)
+- [x] Tabs inside long pages (kept in the address so Back works): Team (Overview / Roster / Schedule / Compare), Player (Overview / Stats / GLDL history), Season (Overview / Standings / Playoffs / Week by week), League (Teams / Full table / Overall / Week by week), What could have been (Best possible roster / Draft / Waiver wire / Trades)
+- [x] Related cards at the bottom of Team, Player, Manager, Season and League pages
+- [x] Quick-jump tiles on Home (My team when set, Standings, Scores, Values, Trades, Calculator, Draft, History, Rulebook); old link row removed
+- [x] Sleeper-style player rows (Team roster tab, best possible roster)
+- [x] Trend charts: team week-by-week vs league median; manager wins by season (title years in gold)
+- [x] Standings as team cards (playoff spots marked, last five results)
+- [x] More names link: award winners, keeper lists, recap players, manager season-by-season team names
+- [x] What could have been → Best possible roster: today's roster with missed draft/waiver pickups swapped in and value-losing trades undone, top 27 by value, list of every change
+- [x] Payouts corrected to the real numbers: $1,250 pool, 1st $875, 2nd $250, 3rd $125 (current rulebook F4, home and brackets). The archived 2026–27 Pre-Draft Edition is left as it was written.
