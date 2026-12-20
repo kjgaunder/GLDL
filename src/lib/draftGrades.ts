@@ -3,7 +3,7 @@ export type PickLabel = 'steal' | 'hit' | 'miss' | 'bust' | 'early';
 export interface Gradable { season: string; round: number; value: number; expected: number }
 
 export const PICK_LABELS: Record<PickLabel, string> = {
-  steal: 'Steal: worth at least 1.5× what picks at that slot usually become, and at least 20 value points more.',
+  steal: 'Steal: worth at least 1.5× what picks at that slot usually become, and at least 500 points more on the 0–10,000 Trade scale.',
   hit: 'Hit: worth at least what that slot usually becomes.',
   miss: 'Below slot: worth less than the slot usually becomes, but not a bust.',
   bust: 'Bust: a round 1–2 pick now worth under a quarter of the slot’s usual value, judged after at least one full season.',
@@ -13,7 +13,7 @@ export const PICK_LABELS: Record<PickLabel, string> = {
 export function pickLabel(r: Gradable, currentSeason: string): PickLabel {
   if (Number(r.season) >= Number(currentSeason)) return 'early';
   if (r.expected <= 0) return r.value > 0 ? 'hit' : 'miss';
-  if (r.value >= r.expected * 1.5 && r.value - r.expected >= 20) return 'steal';
+  if (r.value >= r.expected * 1.5 && r.value - r.expected >= 500) return 'steal';
   if (r.value >= r.expected) return 'hit';
   if (r.round <= 2 && r.value < r.expected * 0.25) return 'bust';
   return 'miss';

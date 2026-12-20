@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 const api = readFileSync(new URL('../lib/backend.ts', import.meta.url), 'utf8');
-const sql = ['20261219000001_gldl.sql', '20261219000002_join_code.sql', '20261220000003_officials.sql'].map((f) => readFileSync(new URL('../../supabase/migrations/' + f, import.meta.url), 'utf8')).join('\n');
+const sql = ['20261219000001_gldl.sql', '20261219000002_join_code.sql', '20261220000003_officials.sql', '20261220000004_value_snapshots.sql'].map((f) => readFileSync(new URL('../../supabase/migrations/' + f, import.meta.url), 'utf8')).join('\n');
 
 describe('browser ↔ database contract', () => {
   const calls = [...api.matchAll(/rpc<[^>]*>\('(\w+)', \{([^}]*)\}/g)].map((m) => ({ fn: m[1], params: [...m[2].matchAll(/(p_\w+):/g)].map((x) => x[1]) }));

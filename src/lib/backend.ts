@@ -12,6 +12,7 @@ export type { Session };
 
 export interface KeeperRow { team_id: string; player_ids: string[]; status: 'draft' | 'submitted' | 'final'; updated_at: string; submitted_at: string | null; official_note: string | null; mine: boolean }
 export interface RetireRow { id: string; member_name: string; team_id: string; reason: string | null; message: string | null; effective: string | null; status: 'pending' | 'withdrawn' | 'acknowledged' | 'completed' | 'declined'; created_at: string; reviewed_at: string | null; review_note: string | null; mine: boolean }
+export interface SnapRow { pid: string; win: number; dyn: number; trade: number; rank: number | null; pos_rank: number | null; conf: string }
 export interface Member { id: string; user_id: string; email: string; person_id: string; display_name: string; team_id: string; official_rank: 1 | 2 | 3 | null; active: boolean }
 
 async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -98,6 +99,10 @@ export const api = {
   requestRetire: (reason: string, message: string, effective: string) => rpc<string>('request_retire', { p_reason: reason, p_message: message, p_effective: effective }),
   withdrawRetire: (id: string) => rpc<void>('withdraw_retire', { p_id: id }),
   retireRequests: () => rpc<RetireRow[]>('visible_retire_requests', {}),
+  saveValueSnapshot: (model: string, rows: SnapRow[]) => rpc<number>('save_value_snapshot', { p_model: model, p_rows: rows }),
+  snapshotExists: (model: string) => rpc<boolean>('snapshot_exists', { p_model: model }),
+  valueHistory: (pid: string) => rpc<(SnapRow & { day: string; model: string })[]>('value_history', { p_pid: pid }),
+  valueChanges: (days: number, model: string) => rpc<{ pid: string; trade_now: number; trade_then: number; day_then: string }[]>('value_changes', { p_days: days, p_model: model }),
   reviewRetire: (id: string, status: string, note: string) => rpc<void>('review_retire', { p_id: id, p_status: status, p_note: note }),
   lotteryDraw: (season: string) => rpc<LotteryRow['results']>('lottery_draw', { p_season: season }),
   validateSchedule: (weeks: unknown, minGap: number) => rpc<string[]>('validate_schedule', { p_weeks: weeks, p_min_gap: minGap }),

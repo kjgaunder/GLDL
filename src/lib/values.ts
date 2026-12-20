@@ -5,9 +5,9 @@
 //  Players with little NFL production are placed by Sleeper's search rank against established players.
 //  Pick value = what GLDL's own past picks at that spot have turned into (today's value), discounted by year.
 import type { SPlayer, SStatLine } from './sleeper';
-import { fantasyPoints } from './scoring';
 import type { MoveEvent } from './moves';
 import { parsePick } from './moves';
+import { runValuation, type Confidence, type Valuation } from './valuation';
 
 export const VPOS = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'] as const;
 export type VPos = typeof VPOS[number];
@@ -39,68 +39,24 @@ export function ageFactor(pos: string, age?: number) {
   return row.find(([a]) => age <= a)![1];
 }
 
-export interface PVal { pid: string; pos: VPos; value: number; ppg: number; games: number; par: number; age?: number; ageF: number; basis: 'production' | 'rank' | 'none'; team?: string | null; now: number; rookie: boolean }
-
-/**
- * Dynasty horizon: this season and the next two, each weighted 1, 0.8, 0.64 and adjusted for the age the player
- * will be, then scaled back to one season. A 23-year-old keeps (or gains) value; a 30-year-old running back fades.
- */
-export const HORIZON = [1, 0.8, 0.64];
-export function horizonFactor(pos: string, age?: number) {
-  if (age == null) return ageFactor(pos, age);
-  const tot = HORIZON.reduce((a, b) => a + b, 0);
-  return HORIZON.reduce((s, w, y) => s + w * ageFactor(pos, age + y), 0) / tot;
+export interface PVal {
+  pid: string; pos: VPos; value: number; ppg: number; games: number; par: number; age?: number; ageF: number; basis: 'production' | 'rank' | 'none'; team?: string | null; now: number; rookie: boolean;
+  win: number; dyn: number; trade: number; tier: string; conf: Confidence; confWhy: string; drivers: Valuation['drivers']; diag: Valuation['diag'];
 }
 
-export function playerValues(players: Record<string, SPlayer>, cur: SStatLine[] | undefined, prev: SStatLine[] | undefined, scoring: Record<string, number>, slots: string[], teams: number, opts: { ageOffset?: number } = {}): Map<string, PVal> {
-  const ageOf = (p: SPlayer) => (p.age == null ? undefined : p.age - (opts.ageOffset ?? 0));
-  const pg = (lines?: SStatLine[]) => {
-    const m = new Map<string, { pts: number; gp: number }>();
-    for (const l of lines ?? []) { const gp = l.stats?.gp ?? 0; if (gp > 0) m.set(l.player_id, { pts: fantasyPoints(l.stats, scoring), gp }); }
-    return m;
-  };
-  const C = pg(cur), P = pg(prev);
-  const dem = demand(slots, teams);
-  const rows: { pid: string; pos: VPos; ppg: number; games: number }[] = [];
-  for (const [pid, p] of Object.entries(players)) {
-    const pos = (p.fantasy_positions?.find((x) => (VPOS as readonly string[]).includes(x)) ?? p.position) as VPos;
-    if (!(VPOS as readonly string[]).includes(pos)) continue;
-    const c = C.get(pid), q = P.get(pid);
-    const games = (c?.gp ?? 0) + (q?.gp ?? 0);
-    if (!games) { rows.push({ pid, pos, ppg: 0, games: 0 }); continue; }
-    // weight this season by games played (full weight from 8 games); last season fills in the rest
-    const wc = c ? Math.min(1, c.gp / 8) * 0.65 + (q ? 0 : 0.35) : 0, wp = q ? 1 - wc : 0;
-    const ppg = ((c ? (c.pts / c.gp) * wc : 0) + (q ? (q.pts / q.gp) * wp : 0)) / (wc + wp);
-    rows.push({ pid, pos, ppg, games });
-  }
-  const repl: Record<string, number> = {};
-  for (const pos of VPOS) {
-    const list = rows.filter((r) => r.pos === pos && r.games >= 4).map((r) => r.ppg).sort((a, b) => b - a);
-    repl[pos] = list[dem[pos]] ?? list[list.length - 1] ?? 0;
-  }
+/**
+ * Every player's ratings from the shared engine (src/lib/valuation.ts, model v2). `value` is the Trade rating and
+ * `now` the Win-Now rating, both on the 0–10,000 scale, so every screen that reads values uses the same numbers.
+ */
+export function playerValues(players: Record<string, SPlayer>, cur: SStatLine[] | undefined, prev: SStatLine[] | undefined, scoring: Record<string, number>, _slots: string[], teams: number,
+  opts: { ageOffset?: number; prev2?: SStatLine[]; rostered?: Set<string>; weekly?: Map<string, number[]>; seasons?: string[] } = {}): Map<string, PVal> {
+  const res = runValuation({ players, stats: [cur, prev, opts.prev2], seasons: opts.seasons ?? ['cur', 'prev', 'prev2'], scoring, rostered: opts.rostered ?? new Set(), weekly: opts.weekly, ageOffset: opts.ageOffset, teams });
   const out = new Map<string, PVal>();
-  for (const r of rows) {
-    const p = players[r.pid];
-    const ageF = horizonFactor(r.pos, ageOf(p));
-    const rookie = p.years_exp === 0;
-    if (r.games >= 4) {
-      const par = r.ppg - repl[r.pos];
-      const now = Math.max(0, par * 17);
-      const value = Math.max(0, par * 17 * ageF);
-      out.set(r.pid, { pid: r.pid, pos: r.pos, value, ppg: r.ppg, games: r.games, par, age: ageOf(p), ageF, basis: 'production', team: p.team, now, rookie });
-    }
-  }
-  // rank-based placement for rookies and players without enough games: the established value at the same rank order
-  const estByRank = rows.filter((r) => out.has(r.pid) && (players[r.pid].search_rank ?? 9999) < 9999).map((r) => ({ rank: players[r.pid].search_rank!, v: out.get(r.pid)!.value })).sort((a, b) => a.rank - b.rank);
-  const sortedVals = estByRank.map((x) => x.v).sort((a, b) => b - a);
-  for (const r of rows) {
-    if (out.has(r.pid)) continue;
-    const p = players[r.pid];
-    const rank = p.search_rank ?? 9999;
-    if (rank >= 9999 || !p.team) { out.set(r.pid, { pid: r.pid, pos: r.pos, value: 0, ppg: r.ppg, games: r.games, par: 0, age: ageOf(p), ageF: 1, basis: 'none', team: p.team, now: 0, rookie: p.years_exp === 0 }); continue; }
-    const ahead = estByRank.filter((x) => x.rank < rank).length;
-    const v = (sortedVals[ahead] ?? 0) * 0.85; // unproven discount
-    out.set(r.pid, { pid: r.pid, pos: r.pos, value: v, ppg: r.ppg, games: r.games, par: 0, age: ageOf(p), ageF: horizonFactor(r.pos, ageOf(p)), basis: 'rank', team: p.team, now: 0, rookie: p.years_exp === 0 });
+  for (const [pid, v] of res) {
+    const established = v.games >= 4 && v.diag.blend != null;
+    out.set(pid, { pid, pos: v.pos as VPos, value: v.trade, now: v.win, ppg: v.ppg, games: v.games, par: v.diag.surplus, age: v.age, ageF: v.diag.ageMults[0] ?? 1,
+      basis: established && v.diag.prospectShare < 0.5 ? 'production' : v.diag.prospectSurplus != null ? 'rank' : 'none', team: v.team, rookie: v.rookie,
+      win: v.win, dyn: v.dyn, trade: v.trade, tier: v.tier, conf: v.conf, confWhy: v.confWhy, drivers: v.drivers, diag: v.diag });
   }
   return out;
 }
@@ -122,10 +78,13 @@ export function pickCurve(events: MoveEvent[], vals: Map<string, PVal>, picksPer
   return { curve, samples: drafts.length };
 }
 
-export function pickValue(curve: number[], season: string, round: number, slot: number | null, currentSeason: string, picksPerRound = 10) {
-  const mid = Math.ceil(picksPerRound / 2);
-  const n = (round - 1) * picksPerRound + (slot ?? mid);
-  const base = curve[n - 1] ?? 0;
+/** A pick's value: a known slot uses that spot on the curve; an unknown slot (or a list of slot probabilities)
+ *  is the probability-weighted average over the round, which is worth more than the middle slot because early
+ *  picks are worth disproportionately more. */
+export function pickValue(curve: number[], season: string, round: number, slot: number | number[] | null, currentSeason: string, picksPerRound = 10) {
+  const at = (k: number) => curve[(round - 1) * picksPerRound + k - 1] ?? 0;
+  const probs = Array.isArray(slot) ? slot : slot == null ? Array(picksPerRound).fill(1 / picksPerRound) : null;
+  const base = probs ? probs.reduce((a, p, i) => a + p * at(i + 1), 0) / (probs.reduce((a, b) => a + b, 0) || 1) : at(slot as number);
   const years = Math.max(0, Number(season) - Number(currentSeason) - 1);
   return base * Math.pow(0.9, years);
 }

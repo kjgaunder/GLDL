@@ -20,7 +20,7 @@ const O = (n: string) => lazy(() => import('./pages/Owners').then((m) => ({ defa
 const [Proposals, Vote] = ['Proposals', 'Vote'].map(O);
 import { Skeleton } from './components/kit';
 const I = (n: string) => lazy(() => import('./pages/Insights').then((m) => ({ default: (m as unknown as Record<string, React.ComponentType>)[n] })));
-const [Drafts, Moves, Odds, PlayerPage, Power, Recap, TradePage, Trades, WhatIf] = ['Drafts', 'Moves', 'Odds', 'PlayerPage', 'Power', 'Recap', 'TradePage', 'Trades', 'WhatIf'].map(I);
+const [Drafts, Moves, Odds, PlayerPage, Power, TradePage, Trades] = ['Drafts', 'Moves', 'Odds', 'PlayerPage', 'Power', 'TradePage', 'Trades'].map(I);
 const Matchup = lazy(() => import('./pages/Matchup'));
 const TeamPage = lazy(() => import('./pages/Team'));
 const FreeAgents = lazy(() => import('./pages/FreeAgents'));
@@ -29,6 +29,11 @@ const Scores = lazy(() => import('./pages/Scores'));
 const Keepers = lazy(() => import('./pages/Keepers'));
 const ScoreRecords = lazy(() => import('./pages/ScoreRecords'));
 const ValuesPage = lazy(() => import('./pages/ValuesPage'));
+const WhatIfRosters = lazy(() => import('./pages/WhatIfRosters'));
+const RecapPage = lazy(() => import('./pages/RecapPage'));
+const WhatIfPage = lazy(() => import('./pages/WhatIfPage'));
+const AroundLeague = lazy(() => import('./pages/AroundLeague'));
+const Wrapped = lazy(() => import('./pages/AroundLeague').then((m) => ({ default: m.Wrapped })));
 const Brackets = lazy(() => import('./pages/Brackets'));
 const Account = lazy(() => import('./pages/Account'));
 const NewsPage = lazy(() => import('./pages/News'));
@@ -86,6 +91,8 @@ function Shell() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/league" element={<League />} />
+          <Route path="/league/around" element={<AroundLeague />} />
+          <Route path="/wrapped/:season/:rid" element={<Wrapped />} />
           <Route path="/calendar" element={<Calendar />} />
           <Route path="/explore" element={<ExploreHub />} />
           <Route path="/explore/season/:season" element={<SeasonPage />} />
@@ -101,8 +108,9 @@ function Shell() {
           <Route path="/explore/drafts" element={<Drafts />} />
           <Route path="/explore/power" element={<Power />} />
           <Route path="/explore/odds" element={<Odds />} />
-          <Route path="/explore/whatif" element={<WhatIf />} />
-          <Route path="/explore/recap" element={<Recap />} />
+          <Route path="/explore/whatif" element={<WhatIfPage />} />
+          <Route path="/explore/whatif-rosters" element={<WhatIfRosters />} />
+          <Route path="/explore/recap" element={<RecapPage />} />
           <Route path="/matchup/:season/:week/:mid" element={<Matchup />} />
           <Route path="/team/:season/:rid" element={<TeamPage />} />
           <Route path="/free-agents" element={<FreeAgents />} />

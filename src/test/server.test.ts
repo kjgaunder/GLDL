@@ -29,6 +29,8 @@ beforeAll(async () => {
   await db.exec(read('seed.sql'));
   await db.exec(read('migrations/20261220000003_officials.sql'));
   await db.exec(read('UPDATE-3.sql')); // the live-project paste file must be safe to run again
+  await db.exec(read('migrations/20261220000004_value_snapshots.sql'));
+  await db.exec(read('migrations/20261220000004_value_snapshots.sql')); // safe to run twice
   await db.exec(`select public.admin_set_join_code('lake-effect-27')`);
   const people = ['ryan-gaunder', 'alex-warman', 'kyle-gaunder', 'lucas-meyer', 'colin-brushwyler', 'john-baird', 'jake-taylor', 'kyle-krager', 'creighton-lee', 'curtis-elliot', 'josiah-goff'];
   for (const [i, p] of people.entries()) {
@@ -349,5 +351,20 @@ describe('update 3: retirement requests', () => {
     await as('alex-warman', `select public.review_retire($1, 'acknowledged', 'We will find a replacement by the meeting')`, [id]);
     await as('creighton-lee', `select public.withdraw_retire($1)`, [id]);
     await fails(as('alex-warman', `select public.review_retire($1, 'completed', '')`, [id]), /withdrawn/);
+  });
+
+  it('value snapshots: members save today once, history is never overwritten, anonymous visitors cannot write', async () => {
+    const rows = JSON.stringify([{ pid: '4984', win: 9100, dyn: 8800, trade: 8920, rank: 3, pos_rank: 1, conf: 'High' }, { pid: '9509', win: 9400, dyn: 9600, trade: 9520, rank: 1, pos_rank: 1, conf: 'Very High' }]);
+    await fails(as(null, `select public.save_value_snapshot('2.0.0', $1::jsonb)`, [rows]), /permission denied/);
+    const n = await as('colin-brushwyler', `select public.save_value_snapshot('2.0.0', $1::jsonb) n`, [rows]);
+    expect((n.rows[0] as { n: number }).n).toBe(2);
+    const again = JSON.stringify([{ pid: '4984', win: 1, dyn: 1, trade: 1, rank: 99, pos_rank: 9, conf: 'Low' }]);
+    const n2 = await as('jake-taylor', `select public.save_value_snapshot('2.0.0', $1::jsonb) n`, [again]);
+    expect((n2.rows[0] as { n: number }).n).toBe(0);
+    const h = await as('jake-taylor', `select trade from public.value_history('4984')`);
+    expect((h.rows[0] as { trade: number }).trade).toBe(8920);
+    await fails(as('jake-taylor', `select public.save_value_snapshot('2.0.0', $1::jsonb)`, [JSON.stringify([{ pid: 'x', win: 20000, dyn: 0, trade: 0 }])]), /check constraint|violates/);
+    const ex = await as('jake-taylor', `select public.snapshot_exists('2.0.0') e`);
+    expect((ex.rows[0] as { e: boolean }).e).toBe(true);
   });
 });

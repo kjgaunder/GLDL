@@ -210,7 +210,8 @@ describe('trade returns never double count', () => {
 import { pickLabel } from '../lib/draftGrades';
 describe('draft labels', () => {
   it('steal, hit, bust and too early follow the published definitions', () => {
-    expect(pickLabel({ season: '2024', round: 3, value: 90, expected: 40 }, '2026')).toBe('steal');
+    expect(pickLabel({ season: '2024', round: 3, value: 3000, expected: 1500 }, '2026')).toBe('steal');
+    expect(pickLabel({ season: '2024', round: 3, value: 90, expected: 40 }, '2026')).toBe('hit');
     expect(pickLabel({ season: '2024', round: 3, value: 45, expected: 40 }, '2026')).toBe('hit');
     expect(pickLabel({ season: '2024', round: 1, value: 20, expected: 100 }, '2026')).toBe('bust');
     expect(pickLabel({ season: '2024', round: 4, value: 5, expected: 30 }, '2026')).toBe('miss');
@@ -245,5 +246,222 @@ describe('readable dates in Eastern time (dates editor)', () => {
     expect(toEtInput(iso)).toBe('2027-02-14T18:00');
     expect(toEtInput(fromEtInput('2027-07-04T20:30'))).toBe('2027-07-04T20:30'); // daylight time
     expect(fmtLongET('2027-08-01', null)).toBe('Sunday, August 1, 2027 (no time)');
+  });
+});
+
+import { draftAlternatives, faAlternatives, flips, tradeDelta, pointsSince } from '../lib/whatIfRosters';
+describe('what could have been', () => {
+  const wr = [
+    { season: '2025', week: 1, roster: 1, players: ['a', 'x'], starters: ['a'], pp: { a: 10, x: 30 } },
+    { season: '2025', week: 1, roster: 2, players: ['b'], starters: ['b'], pp: { b: 25 } },
+    { season: '2025', week: 2, roster: 1, players: ['a'], starters: ['a'], pp: { a: 12 } },
+    { season: '2025', week: 2, roster: 2, players: ['b', 'x'], starters: ['b', 'x'], pp: { b: 20, x: 18 } },
+  ];
+  const draft = (id: string, pickNo: number, pid: string, to: number) => ({ id, kind: 'draft', season: '2025', leg: 0, ts: 1, legs: [{ asset: `player:${pid}`, from: null, to }], draft: { round: 1, pickNo, slot: pickNo, pick: `pick:2025:1:${to}` } });
+  it('only counts players drafted later as available, and skips picks that were already the best left', () => {
+    const ev = [draft('d1', 1, 'a', 1), draft('d2', 2, 'b', 2), draft('d3', 3, 'x', 2)] as never[];
+    const val: Record<string, number> = { a: 50, b: 80, x: 40 };
+    const r = draftAlternatives(ev, wr, (e: { legs: { to: number }[] }) => e.legs[0].to === 1, (p) => val[p] ?? null);
+    expect(r[0].alt?.pid).toBe('b');
+    const r2 = draftAlternatives(ev, wr, (e: { id: string }) => e.id === 'd2', (p) => val[p] ?? null);
+    expect(r2[0].alt).toBeNull();
+  });
+  it('points only come from weeks the player was on some GLDL roster', () => {
+    expect(pointsSince(wr, 'x', '2025', 1)).toEqual({ total: 48, weeks: 2 });
+    expect(pointsSince(wr, 'x', '2025', 2)).toEqual({ total: 18, weeks: 1 });
+  });
+  it('free-agent alternatives must be added by another team within the window', () => {
+    const add = (id: string, ts: number, pid: string, to: number) => ({ id, kind: 'free_agent', season: '2025', leg: 1, ts, legs: [{ asset: `player:${pid}`, from: null, to }] });
+    const day = 86400000, t0 = 1.7e12;
+    const ev = [add('m', t0, 'a', 1), add('o1', t0 + 3 * day, 'b', 2), add('o2', t0 + 30 * day, 'x', 2)] as never[];
+    const r = faAlternatives(ev, wr, (e: { id: string }) => e.id === 'm');
+    expect(r[0].alt?.pid).toBe('b');
+  });
+  it('undoing a trade credits the given player only in weeks he started elsewhere, and flips results', () => {
+    const e = { id: 't', kind: 'trade', season: '2025', leg: 2, ts: 1, legs: [{ asset: 'player:x', from: 1, to: 2 }] } as never;
+    const d = tradeDelta(e, 1, wr);
+    expect(d.get('2025:2')).toBe(18);
+    const f = flips([{ season: '2025', weeks: [2], me: 12, opp: 20, playoff: false }], d);
+    expect(f[0]).toMatchObject({ before: 'L', after: 'W' });
+  });
+});
+
+import { buildRecap } from '../lib/recapStory';
+describe('weekly recap', () => {
+  const side = (rosterId: number, points: number) => ({ rosterId, key: `k${rosterId}`, people: [`p${rosterId}`] as never, teamName: `T${rosterId}`, points });
+  const g = (id: string, a: number, ap: number, b: number, bp: number) => ({ id, season: '2026', weeks: [5], type: 'regular' as const, a: side(a, ap), b: side(b, bp), winner: ap > bp ? 'a' as const : 'b' as const, final: true });
+  const games = [g('2026-1', 1, 150.4, 2, 150.1), g('2026-2', 3, 90, 4, 160)];
+  const raw = [
+    { roster_id: 1, matchup_id: 1, points: 150.4, starters: ['q1'], starters_points: [150.4], players: ['q1', 'b1'], players_points: { q1: 150.4, b1: 1 } },
+    { roster_id: 2, matchup_id: 1, points: 150.1, starters: ['q2'], starters_points: [150.1], players: ['q2', 'b2'], players_points: { q2: 150.1, b2: 155 } },
+    { roster_id: 3, matchup_id: 2, points: 90, starters: ['q3'], starters_points: [90], players: ['q3'], players_points: { q3: 90 } },
+    { roster_id: 4, matchup_id: 2, points: 160, starters: ['q4'], starters_points: [160], players: ['q4'], players_points: { q4: 160 } },
+  ];
+  const players = { q1: { player_id: 'q1', position: 'QB' }, q2: { player_id: 'q2', position: 'QB' }, b1: { player_id: 'b1', position: 'QB' }, b2: { player_id: 'b2', position: 'QB' }, q3: { player_id: 'q3', position: 'QB' }, q4: { player_id: 'q4', position: 'QB' } } as never;
+  const r = buildRecap({ season: '2026', week: 5, games, raw, prior: {}, slots: ['QB', 'BN'], players, teams: [], rank: () => null, record: () => '1–0', label: (rid) => `Team ${rid}`, allTimeHigh: 200 })!;
+  it('leads with the decimal finish and flags the bench decision that cost a win', () => {
+    expect(r.headline).toMatch(/Team 1/);
+    expect(r.dek).toBe('150.40–150.10.');
+    expect(r.costly).toHaveLength(1);
+    expect(r.costly[0]).toMatchObject({ rid: 2 });
+    expect(r.stories.find((s) => s.game.id === '2026-1')!.tags).toContain('Costly bench');
+    expect(r.perfect).toEqual(expect.arrayContaining([1, 3, 4]));
+  });
+  it('the game of the week is the close one, not the blowout', () => {
+    expect(r.gotw?.game.id).toBe('2026-1');
+  });
+});
+
+import { factLine, impactFor, severity } from '../lib/newsImpact';
+describe('news: facts vs impact', () => {
+  const P = {
+    a: { player_id: 'a', full_name: 'Alpha Back', position: 'RB', team: 'DET', injury_status: 'Out', injury_body_part: 'Ankle', depth_chart_order: 1 },
+    b: { player_id: 'b', full_name: 'Bravo Back', position: 'RB', team: 'DET', depth_chart_order: 2 },
+    c: { player_id: 'c', full_name: 'Charlie Back', position: 'RB', team: 'DET', depth_chart_order: 3 },
+    d: { player_id: 'd', full_name: 'Delta Depth', position: 'RB', team: 'GB' },
+    e: { player_id: 'e', full_name: 'Echo Quiet', position: 'WR', team: 'GB' },
+  } as never;
+  const owned = new Map([['a', { label: 'Kyle', rid: 7 }], ['d', { label: 'Kyle', rid: 7 }], ['b', { label: 'Alex', rid: 1 }]]);
+  const val: Record<string, number> = { a: 90, b: 40, c: 20, d: 10 };
+  it('suppresses empty updates and writes real ones', () => {
+    expect(factLine((P as Record<string, never>).e, 'Echo Quiet')).toBeNull();
+    expect(factLine((P as Record<string, never>).a, 'Alpha Back')).toBe('Alpha Back listed Out (Ankle)');
+    expect(severity((P as Record<string, never>).a)).toBe('out');
+  });
+  it('names the owner, the bench fallback, and the unowned teammate as a waiver angle', () => {
+    const imp = impactFor('a', P, owned, (p) => val[p] ?? 0, new Set(['a']));
+    expect(imp.owner?.label).toBe('Kyle');
+    expect(imp.ownerStarter).toBe(true);
+    expect(imp.replacements.map((r) => r.pid)).toEqual(['d']);
+    expect(imp.teammates.map((t) => t.pid)).toEqual(['b', 'c']);
+    expect(imp.teammates.find((t) => t.pid === 'c')?.owner).toBeUndefined();
+    expect(imp.summary).toMatch(/likely starter/);
+  });
+});
+
+import { scheduleSwap, medianResults, allPlay, standFrom, flipGame, withOptimal } from '../lib/whatifPlus';
+describe('What If scenarios', () => {
+  // week 1: a 100 b 90, c 80 d 70 · week 2: a 60 c 95, b 85 d 50
+  const games = [
+    { week: 1, a: 'a', b: 'b', aPts: 100, bPts: 90 }, { week: 1, a: 'c', b: 'd', aPts: 80, bPts: 70 },
+    { week: 2, a: 'a', b: 'c', aPts: 60, bPts: 95 }, { week: 2, a: 'b', b: 'd', aPts: 85, bPts: 50 },
+  ];
+  const keys = ['a', 'b', 'c', 'd'];
+  it('schedule swap: diagonal is reality, and facing yourself becomes facing the schedule owner', () => {
+    const g = scheduleSwap(games, keys);
+    expect(g.get('a')!.get('a')).toEqual({ w: 1, l: 1, t: 0 });
+    // a with d's schedule: wk1 vs c (100>80) W, wk2 vs b (60<85) L
+    expect(g.get('a')!.get('d')).toEqual({ w: 1, l: 1, t: 0 });
+    // d with a's schedule: wk1 vs b (70<90) L, wk2 vs c (50<95) L
+    expect(g.get('d')!.get('a')).toEqual({ w: 0, l: 2, t: 0 });
+  });
+  it('median adds one result a week; all-play counts every opponent', () => {
+    expect(medianResults(games).get('a')).toEqual({ w: 1, l: 1 });
+    expect(allPlay(games).get('d')).toEqual({ w: 0, l: 6, t: 0 });
+    expect(allPlay(games).get('b')).toEqual({ w: 4, l: 2, t: 0 });
+  });
+  it('flipping a game swaps only the result, never the points', () => {
+    const f = flipGame(games, 1, 'a');
+    const s = standFrom(keys, f, new Map(), 'top4', false);
+    expect(s.st.get('b')!.wins).toBe(2);
+    expect(s.st.get('a')!.pf).toBe(160);
+  });
+  it('optimal lineups replace only the chosen team and keep missing weeks real', () => {
+    const o = withOptimal(games, new Map([['1|b', 120]]), 'b');
+    expect(o[0].bPts).toBe(120); expect(o[3].aPts).toBe(85);
+  });
+});
+
+import { packageValue } from '../pages/TradeLab';
+describe('trade builder packages', () => {
+  it('a pile of smaller assets is worth less than its raw sum', () => {
+    expect(packageValue([100])).toBe(100);
+    expect(packageValue([50, 50])).toBeLessThan(100);
+    expect(packageValue([])).toBe(0);
+  });
+});
+
+import { closeGames, closeRecord, core, deadWeight, weeklyMvps, gradeClasses, windowLabel } from '../lib/seasonStories';
+describe('Around the League stories', () => {
+  const side = (rosterId: number, points: number) => ({ rosterId, key: `k${rosterId}`, people: [`p${rosterId}`] as never, teamName: `T${rosterId}`, points });
+  const g = (id: string, w: number, a: number, ap: number, b: number, bp: number) => ({ id, season: '2026', weeks: [w], type: 'regular' as const, a: side(a, ap), b: side(b, bp), winner: (ap > bp ? 'a' : 'b') as 'a' | 'b', final: true });
+  const games = [g('1', 6, 3, 143.0, 7, 142.55), g('2', 7, 3, 110, 7, 100), g('3', 8, 7, 120, 3, 115.5), g('4', 9, 1, 100, 2, 99.99)];
+  const wr = [
+    { season: '2026', week: 6, roster: 7, players: ['a', 'b', 'c'], starters: ['a', 'b'], pp: { a: 30, b: 2, c: 40 } },
+    { season: '2026', week: 7, roster: 7, players: ['a', 'b'], starters: ['a', 'b'], pp: { a: 20, b: 3 } },
+    { season: '2026', week: 8, roster: 7, players: ['a', 'b'], starters: ['a', 'b'], pp: { a: 10, b: 25 } },
+    { season: '2026', week: 9, roster: 7, players: ['a', 'b'], starters: ['a', 'b'], pp: { a: 22, b: 1 } },
+    { season: '2026', week: 6, roster: 3, players: ['x'], starters: ['x'], pp: { x: 15 } },
+  ];
+  const c = { season: '2026', games, wr, regWeeks: 14, pos: (p: string) => (p === 'b' ? 'WR' : 'RB') };
+  it('143.00 vs 142.55 is a 0.45 margin; exactly 10.00 is not close; league close wins equal close losses', () => {
+    const cl = closeGames(c);
+    expect(cl.find((x) => x.g.id === '1')!.margin).toBe(0.45);
+    expect(cl[0].margin).toBe(0.01);
+    expect(cl.some((x) => x.g.id === '2')).toBe(false);
+    const k = closeRecord(cl, 7); expect(k).toMatchObject({ w: 1, l: 1 });
+    expect(k.toughestLoss!.margin).toBe(0.45);
+    const all = [1, 2, 3, 7].map((r) => closeRecord(cl, r));
+    expect(all.reduce((s, x) => s + x.w, 0)).toBe(all.reduce((s, x) => s + x.l, 0));
+  });
+  it('core shares come from starts only (bench 40 ignored)', () => {
+    const r = core([{ pid: 'a', week: 6, pts: 30, pos: 'RB' }, { pid: 'b', week: 6, pts: 2, pos: 'WR' }]);
+    expect(r.total).toBe(32); expect(r.top1).toBeCloseTo(30 / 32);
+  });
+  it('dead weight needs four starts; weekly MVPs credit the top starter and the result', () => {
+    const d = deadWeight(c, 7);
+    expect(d.raw[0].pid).toBe('b'); expect(d.raw[0].starts).toBe(4);
+    const m = weeklyMvps(c, 7);
+    expect(m.rows.find((r) => r.week === 8)!.leaders).toEqual(['b']);
+    expect(m.most!.pid).toBe('a'); expect(m.most!.weeks).toBe(3);
+  });
+  it('class grades need three picks and never force an F', () => {
+    const pk = (to: number, s: number) => ({ to, surplus: s } as never);
+    const gr = gradeClasses([pk(1, 10), pk(1, 12), pk(1, 8), pk(2, -5), pk(2, -3), pk(2, -4), pk(3, 50)]);
+    expect(gr.find((x) => x.rid === 3)!.grade).toBeNull();
+    expect(gr.find((x) => x.rid === 1)!.grade).not.toBe('F');
+  });
+  it('window labels', () => {
+    expect(windowLabel(1, 2, 25)).toBe('Built to Last'); expect(windowLabel(2, 8, 29)).toBe('Win Now');
+    expect(windowLabel(8, 2, 24)).toBe('On the Rise'); expect(windowLabel(9, 9, 27)).toBe('Rebuild'); expect(windowLabel(5, 5, 27)).toBe('Retool');
+  });
+});
+
+import { draftClass, startsFor as startsFor9, leagueMvps as leagueMvps9 } from '../lib/seasonStories';
+describe('Around the League on a full synthetic season', () => {
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const seasons = ['2024', '2025', '2026'];
+  const wr: never[] = [] as never[]; const games: never[] = [] as never[]; const events: never[] = [] as never[];
+  for (const s of seasons) for (let r = 1; r <= 10; r++) {
+    const roster = Array.from({ length: 18 }, (_, k) => `${s}-${r}-${k}`);
+    for (let w = 1; w <= 14; w++) {
+      const pp: Record<string, number> = {}; roster.forEach((p) => { pp[p] = Math.round(rnd() * 3000) / 100; });
+      (wr as unknown[]).push({ season: s, week: w, roster: r, players: roster, starters: roster.slice(0, 10), pp });
+    }
+    roster.slice(0, 4).forEach((p, k) => (events as unknown[]).push({ id: `d${s}${r}${k}`, kind: 'draft', season: s, leg: 0, ts: 0, legs: [{ asset: `player:${p}`, from: null, to: r }], draft: { round: k + 1, pickNo: k * 10 + r, slot: r, pick: 'x' } }));
+  }
+  for (let w = 1; w <= 14; w++) for (let m = 0; m < 5; m++) {
+    const a = m * 2 + 1, b = m * 2 + 2; const sum = (r: number) => (wr as { season: string; week: number; roster: number; starters: string[]; pp: Record<string, number> }[]).filter((x) => x.season === '2026' && x.week === w && x.roster === r)[0];
+    const pa = Object.entries(sum(a).pp).filter(([p]) => sum(a).starters.includes(p)).reduce((t, [, v]) => t + v, 0), pb = Object.entries(sum(b).pp).filter(([p]) => sum(b).starters.includes(p)).reduce((t, [, v]) => t + v, 0);
+    (games as unknown[]).push({ id: `2026-w${w}-${m}`, season: '2026', weeks: [w], type: 'regular', a: { rosterId: a, people: [], points: Math.round(pa * 100) / 100 }, b: { rosterId: b, people: [], points: Math.round(pb * 100) / 100 }, winner: 'a', final: true });
+  }
+  const c = { season: '2026', games, wr, regWeeks: 14, pos: (p: string) => ['QB', 'RB', 'WR', 'TE', 'K'][Number(p.split('-')[2]) % 5] };
+  it('invariants hold across ten teams', () => {
+    const cl = closeGames(c);
+    const recs = Array.from({ length: 10 }, (_, i) => closeRecord(cl, i + 1));
+    expect(recs.reduce((s, x) => s + x.w, 0)).toBe(recs.reduce((s, x) => s + x.l, 0));
+    expect(cl.every((x) => x.margin < 10)).toBe(true);
+    for (let r = 1; r <= 10; r++) {
+      const co = core(startsFor9(c, r)); expect(co.top1!).toBeLessThanOrEqual(co.top3!); expect(co.top5!).toBeLessThanOrEqual(1);
+      expect(weeklyMvps(c, r).rows).toHaveLength(14);
+      expect(deadWeight(c, r).raw.every((x) => x.starts >= 4 && x.pos !== 'K')).toBe(true);
+    }
+    expect(leagueMvps9(c)).toHaveLength(14);
+  });
+  it('draft classes use earlier GLDL drafts for expected points and grade every 4-pick class', () => {
+    const d = draftClass(c, events, 14);
+    expect(d.basis).toBe('expected'); expect(d.seasonsBack).toBe(2); expect(d.rows).toHaveLength(40);
+    const g = gradeClasses(d.rows); expect(g.every((x) => x.grade)).toBe(true);
+    expect(new Set(d.rows.map((r) => r.finish)).size).toBe(40);
   });
 });
