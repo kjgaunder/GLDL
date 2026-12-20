@@ -1,3 +1,4 @@
+import { dp } from '../lib/format';
 import { Suspense, lazy, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useLeague } from '../lib/context';
@@ -85,7 +86,7 @@ export default function TeamPage() {
                 <TeamBadge people={opp.people} size="sm" />
                 <span style={{ flex: 1, minWidth: 0 }}><b>{opp.teamName}</b><span className="muted" style={{ fontSize: 12.5, display: 'block' }}>{g.type === 'regular' ? teamPeopleLabel(opp.people) : g.label}</span></span>
                 <span className={`res ${res}`}>{res}</span>
-                <span className="mono">{g.final || me.points ? `${me.points.toFixed(0)}–${opp.points.toFixed(0)}` : 'upcoming'}</span>
+                <span className="mono">{g.final || me.points ? `${me.points.toFixed(dp())}–${opp.points.toFixed(dp())}` : 'upcoming'}</span>
               </>
             );
             return mid ? <Link key={g.id} to={matchupLink(g.season, g.weeks[0], mid)} className="sched-row">{row}</Link> : <div key={g.id} className="sched-row">{row}</div>;
@@ -119,8 +120,8 @@ function RosterTable({ t, sd, players, events, wr, seasons, ir, taxi }: { t: Tea
         { key: 'name', label: 'Player', value: (r) => r.name, render: (r) => <span><span className={`pos ${r.pos}`}>{r.pos || '?'}</span> <Link to={`/explore/player/${r.pid}`}>{r.name}</Link>{players?.[r.pid]?.injury_status && <span className="muted small" style={{ marginLeft: 6 }} title="Sleeper injury designation (not a roster slot)">· {players[r.pid].injury_status}</span>}</span> },
         { key: 'nfl', label: 'NFL', value: (r) => r.nfl, hideMobile: true, info: 'Current NFL team according to Sleeper.' },
         { key: 'status', label: 'Spot', value: (r) => r.status, info: 'Starter or bench in the current Sleeper lineup, plus IR and taxi slots.' },
-        { key: 'pts', label: 'Pts', num: true, value: (r) => r.pts, render: (r) => r.pts.toFixed(0), info: `Points scored while on this roster in ${sd.season}, starting or not.` },
-        { key: 'started', label: 'Counted', num: true, value: (r) => r.started, render: (r) => r.started.toFixed(0), info: 'Points that actually counted: scored in weeks he was in the starting lineup.' },
+        { key: 'pts', label: 'Pts', num: true, value: (r) => r.pts, render: (r) => r.pts.toFixed(dp()), info: `Points scored while on this roster in ${sd.season}, starting or not.` },
+        { key: 'started', label: 'Counted', num: true, value: (r) => r.started, render: (r) => r.started.toFixed(dp()), info: 'Points that actually counted: scored in weeks he was in the starting lineup.' },
         { key: 'starts', label: 'Starts', num: true, value: (r) => r.starts, hideMobile: true, render: (r) => `${r.starts}/${r.weeks}`, info: 'Weeks started out of weeks on the roster this season.' },
         { key: 'age', label: 'Age', num: true, value: (r) => r.age ?? null, hideMobile: true, render: (r) => r.age ?? '—' },
         { key: 'acq', label: 'Acquired', value: (r) => r.acq.order, render: (r) => <span>{r.acq.id ? <Link to={`/explore/trade/${r.acq.id}`}>{r.acq.label}</Link> : r.acq.label}<span className="muted" style={{ display: 'block', fontSize: 11.5 }}>{r.acq.sub}</span></span>, info: 'The move that brought him to this manager. Players on 2022 Week 1 rosters with no earlier move are listed as the 2021 startup roster, since the 2021 draft happened outside Sleeper.' },
@@ -155,8 +156,8 @@ function TeamVs({ t, sd, games }: { t: Team; sd: SeasonData; games: Game[] }) {
   const h2hW = h2h.filter((g) => (g.a.rosterId === t.rosterId ? g.a : g.b).points > (g.a.rosterId === t.rosterId ? g.b : g.a).points).length;
   type Row = [string, (x: ReturnType<typeof stat>) => string | number, 'hi' | 'lo' | null];
   const rows: Row[] = [
-    ['Record', (x) => x.rec, null], ['Overall rank', (x) => x.rank, 'lo'], ['Points for', (x) => x.pf.toFixed(0), 'hi'], ['Points against', (x) => x.pa.toFixed(0), null],
-    ['Average score', (x) => x.avg.toFixed(0), 'hi'], ['Best week', (x) => x.best.toFixed(0), 'hi'], ['Worst week', (x) => x.worst.toFixed(0), 'hi'], ['Weeks above median', (x) => x.above, 'hi'], ['Close games (under 10)', (x) => x.close, null],
+    ['Record', (x) => x.rec, null], ['Overall rank', (x) => x.rank, 'lo'], ['Points for', (x) => x.pf.toFixed(dp()), 'hi'], ['Points against', (x) => x.pa.toFixed(dp()), null],
+    ['Average score', (x) => x.avg.toFixed(dp()), 'hi'], ['Best week', (x) => x.best.toFixed(dp()), 'hi'], ['Worst week', (x) => x.worst.toFixed(dp()), 'hi'], ['Weeks above median', (x) => x.above, 'hi'], ['Close games (under 10)', (x) => x.close, null],
     ...(str ? ([['Lineup strength rank (this season)', (x) => x.s2?.winNowRank ?? '—', 'lo'], ['Long-term rank', (x) => x.s2?.longTermRank ?? '—', 'lo'], ...(['QB', 'RB', 'WR', 'TE'] as const).map((p) => [`${p} rank`, (x: ReturnType<typeof stat>) => x.s2?.rank[p] ?? '—', 'lo'] as Row)] as Row[]) : []),
   ];
   const better = (a: string | number, b: string | number, dir: 'hi' | 'lo' | null) => { if (!dir) return 0; const x = Number(a), y = Number(b); if (!Number.isFinite(x) || !Number.isFinite(y) || x === y) return 0; return (dir === 'hi' ? x > y : x < y) ? 1 : -1; };
@@ -201,8 +202,8 @@ function VsScores({ t, o, games }: { t: Team; o: Team; games: Game[] }) {
         {weeks.map((w, i) => <text key={w} x={x(i)} y={H - 4} fontSize="10" textAnchor="middle" opacity=".6">{w}</text>)}
         <polyline points={path(A)} fill="none" stroke="var(--blue-2)" strokeWidth="2.5" />
         <polyline points={path(B)} fill="none" stroke="var(--orange, #f36032)" strokeWidth="2.5" />
-        {A.map((v, i) => v != null && <circle key={`a${i}`} cx={x(i)} cy={y(v)} r="3" fill="var(--blue-2)"><title>{`Wk ${weeks[i]}: ${v.toFixed(0)}`}</title></circle>)}
-        {B.map((v, i) => v != null && <circle key={`b${i}`} cx={x(i)} cy={y(v)} r="3" fill="var(--orange, #f36032)"><title>{`Wk ${weeks[i]}: ${v.toFixed(0)}`}</title></circle>)}
+        {A.map((v, i) => v != null && <circle key={`a${i}`} cx={x(i)} cy={y(v)} r="3" fill="var(--blue-2)"><title>{`Wk ${weeks[i]}: ${v.toFixed(dp())}`}</title></circle>)}
+        {B.map((v, i) => v != null && <circle key={`b${i}`} cx={x(i)} cy={y(v)} r="3" fill="var(--orange, #f36032)"><title>{`Wk ${weeks[i]}: ${v.toFixed(dp())}`}</title></circle>)}
       </svg>
     </>
   );
@@ -263,7 +264,7 @@ function TeamCompare({ t, sd, games }: { t: Team; sd: SeasonData; games: Game[] 
       <section className="card pad">
         <div className="sechead" style={{ margin: '0 0 6px' }}><h3>Each week vs the league median</h3></div>
         {rows.length ? <div className="vsmed">{rows.map((r) => (
-          <div key={r.w} className="vm" title={`Week ${r.w}: ${r.mine?.toFixed(0) ?? '—'} (median ${r.med.toFixed(0)})`}>
+          <div key={r.w} className="vm" title={`Week ${r.w}: ${r.mine?.toFixed(dp()) ?? '—'} (median ${r.med.toFixed(dp())})`}>
             <i className={r.mine != null && r.mine >= r.med ? 'ok' : 'no'} style={{ height: `${((r.mine ?? 0) / max) * 100}%` }} />
             <b style={{ bottom: `calc(14px + ${r.med / max} * (100% - 14px))` }} />
             <span>{r.w}</span>

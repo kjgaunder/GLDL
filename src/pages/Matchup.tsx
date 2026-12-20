@@ -1,3 +1,4 @@
+import { dp } from '../lib/format';
 import { useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useLeague } from '../lib/context';
@@ -106,7 +107,7 @@ function TeamHead({ t, pts, live, upcoming, right }: { t: Team; pts: { actual: n
       <div style={{ fontFamily: 'var(--head)', fontStyle: 'italic', fontWeight: 700, fontSize: 22, marginTop: 8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.teamName}</div>
       <div style={{ fontSize: 13, opacity: .8 }}>{teamPeopleLabel(t.people)} · {t.wins}–{t.losses}{t.ties ? `–${t.ties}` : ''}</div>
       <div className="mono" style={{ fontSize: 'clamp(30px, 7vw, 48px)', lineHeight: 1.1, marginTop: 4 }}><Num value={upcoming ? pts.projected : pts.actual} /></div>
-      {(live || upcoming) && <div className="mono" style={{ fontSize: 12, opacity: .75 }}>{upcoming ? 'projected' : `proj. final ${pts.projected.toFixed(0)}`}</div>}
+      {(live || upcoming) && <div className="mono" style={{ fontSize: 12, opacity: .75 }}>{upcoming ? 'projected' : `proj. final ${pts.projected.toFixed(dp())}`}</div>}
     </Link>
   );
 }
@@ -118,7 +119,7 @@ function PlayerCell({ pid, pts, players, idx, showProj, right }: { pid?: string;
   const pos = playerPositions(players, pid)[0] ?? '';
   const meta = [pos, p?.team ?? l?.line.team, l?.line.opponent ? `vs ${l.line.opponent}` : null, (p as { injury_status?: string } | undefined)?.injury_status].filter(Boolean).join(' · ');
   const name = <Link to={`/explore/player/${pid}`} style={{ color: 'inherit' }}>{playerName(players, pid)}</Link>;
-  const val = <span className="pp">{(pts ?? 0).toFixed(0)}{showProj && l && <small>{l.pts.toFixed(0)} proj</small>}</span>;
+  const val = <span className="pp">{(pts ?? 0).toFixed(dp())}{showProj && l && <small>{l.pts.toFixed(dp())} proj</small>}</span>;
   return right
     ? <div className="lu-row right">{val}<span style={{ minWidth: 0 }}><span className="pn" style={{ display: 'block' }}>{name}</span><span className="pm" style={{ display: 'block' }}>{meta}</span></span></div>
     : <div className="lu-row"><span style={{ minWidth: 0 }}><span className="pn" style={{ display: 'block' }}>{name}</span><span className="pm" style={{ display: 'block' }}>{meta}</span></span>{val}</div>;
@@ -140,11 +141,11 @@ function Bench({ m, t, players, idx, slots, done }: { m: SMatchup; t: Team; play
   return (
     <div className="card pad">
       <div className="who" style={{ marginBottom: 6 }}><TeamBadge people={t.people} size="sm" /><b>{t.teamName}</b></div>
-      {opt != null && <div className="status" style={{ marginBottom: 6 }}>{opt - (m.points ?? 0) < 0.01 ? 'Perfect lineup' : `Left ${(opt - (m.points ?? 0)).toFixed(0)} points on the bench`}</div>}
+      {opt != null && <div className="status" style={{ marginBottom: 6 }}>{opt - (m.points ?? 0) < 0.01 ? 'Perfect lineup' : `Left ${(opt - (m.points ?? 0)).toFixed(dp())} points on the bench`}</div>}
       {bench.length ? bench.sort((x, y) => (m.players_points?.[y] ?? idx?.get(y)?.pts ?? 0) - (m.players_points?.[x] ?? idx?.get(x)?.pts ?? 0)).map((pid) => (
         <div key={pid} className="ev" style={{ padding: '6px 0' }}>
           <div style={{ minWidth: 0 }}><span className={`pos ${playerPositions(players, pid)[0] ?? ''}`}>{playerPositions(players, pid)[0] ?? '?'}</span> <Link to={`/explore/player/${pid}`}>{playerName(players, pid)}</Link></div>
-          <div className="mono">{(m.players_points?.[pid] ?? 0).toFixed(0)}{!done && idx?.get(pid) ? <span className="muted"> / {idx.get(pid)!.pts.toFixed(0)}</span> : null}</div>
+          <div className="mono">{(m.players_points?.[pid] ?? 0).toFixed(dp())}{!done && idx?.get(pid) ? <span className="muted"> / {idx.get(pid)!.pts.toFixed(dp())}</span> : null}</div>
         </div>
       )) : <div className="empty">No bench data.</div>}
     </div>
@@ -185,7 +186,7 @@ function History({ ta, tb }: { ta: Team; tb: Team }) {
             <div><b>{fmt(h.reg)}</b><span>{teamPeopleLabel(ta.people)} reg. season</span></div>
             <div><b>{h.post[0] + h.post[1] + h.post[2] ? fmt(h.post) : '—'}</b><span>Postseason</span></div>
           </div>
-          {last && <div className="ev" style={{ fontSize: 14 }}><div><div className="what">Last meeting</div><div className="when">{last.season} Week {last.weeks.join('–')}: {last.a.points.toFixed(0)}–{last.b.points.toFixed(0)} {last.a.points > last.b.points ? teamPeopleLabel(last.a.people) : teamPeopleLabel(last.b.people)} won</div></div>{last.type === 'regular' && <Link className="mono" to={matchupLink(last.season, last.weeks[0], last.id.split('-').pop()!)} style={{ fontSize: 12 }}>›</Link>}</div>}
+          {last && <div className="ev" style={{ fontSize: 14 }}><div><div className="what">Last meeting</div><div className="when">{last.season} Week {last.weeks.join('–')}: {last.a.points.toFixed(dp())}–{last.b.points.toFixed(dp())} {last.a.points > last.b.points ? teamPeopleLabel(last.a.people) : teamPeopleLabel(last.b.people)} won</div></div>{last.type === 'regular' && <Link className="mono" to={matchupLink(last.season, last.weeks[0], last.id.split('-').pop()!)} style={{ fontSize: 12 }}>›</Link>}</div>}
           <Link to={h2hLink(ta.people, tb.people)} className="eyebrow">Full history ›</Link>
         </>
       ) : <Skeleton rows={2} h={30} />}

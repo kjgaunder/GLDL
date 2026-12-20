@@ -1,3 +1,4 @@
+import { dp } from '../lib/format';
 import { Fold } from '../components/kit';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -78,8 +79,8 @@ function Row({ r, i }: { r: RecRow; i: number }) {
     <>
       <span className="rk" style={{ width: 22 }}>{i + 1}</span>
       <span style={{ flex: 1, minWidth: 0 }}>
-        <span className="rec-side"><TeamBadge people={r.first.people} size="sm" /><b>{teamPeopleLabel(r.first.people)}</b> <span className="muted">{r.firstRole}</span> <span className="mono">{r.first.points.toFixed(0)}</span></span>
-        <span className="rec-side"><TeamBadge people={r.second.people} size="sm" />{teamPeopleLabel(r.second.people)} <span className="muted">{r.secondRole}</span> <span className="mono">{r.second.points.toFixed(0)}</span></span>
+        <span className="rec-side"><TeamBadge people={r.first.people} size="sm" /><b>{teamPeopleLabel(r.first.people)}</b> <span className="muted">{r.firstRole}</span> <span className="mono">{r.first.points.toFixed(dp())}</span></span>
+        <span className="rec-side"><TeamBadge people={r.second.people} size="sm" />{teamPeopleLabel(r.second.people)} <span className="muted">{r.secondRole}</span> <span className="mono">{r.second.points.toFixed(dp())}</span></span>
         <span className="muted" style={{ fontSize: 12 }}>{g.season} · Week {g.weeks[0]}{g.type !== 'regular' ? ` · ${g.label ?? 'Playoffs'}` : ''}{r.note ? ` · ${r.note}` : ''}</span>
       </span>
       <span className="mono" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{r.value}</span>

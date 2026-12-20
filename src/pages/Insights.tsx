@@ -1,4 +1,4 @@
-import { margin } from '../lib/format';
+import { margin, dp } from '../lib/format';
 import { Badge } from '../components/art';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -322,7 +322,7 @@ function TradeLeaders({ rows, all }: { rows: TradeRow[]; all?: AllData }) {
   return (
     <div className="grid g3" style={{ margin: '10px 0' }}>
       <section className="card pad"><h3>Most trades</h3>{busiest.map((x) => <div className="ev" key={x.person}><div className="what">{label(x.person)}</div><div className="mono">{x.trades}</div></div>)}</section>
-      <section className="card pad"><h3>Most lineup points from trades</h3>{best.map((x) => <div className="ev" key={x.person}><div className="what">{label(x.person)}</div><div className="mono">{x.pts.toFixed(0)}</div></div>)}<p className="muted" style={{ fontSize: 11.5, margin: '4px 0 0' }}>Total across every trade; co-owned teams count once.</p></section>
+      <section className="card pad"><h3>Most lineup points from trades</h3>{best.map((x) => <div className="ev" key={x.person}><div className="what">{label(x.person)}</div><div className="mono">{x.pts.toFixed(dp())}</div></div>)}<p className="muted" style={{ fontSize: 11.5, margin: '4px 0 0' }}>Total across every trade; co-owned teams count once.</p></section>
       <section className="card pad"><h3>Favorite trade partners</h3>{topPairs.map((x) => <div className="ev" key={x.k}><div className="what" style={{ fontSize: 13 }}>{x.k}</div><div className="mono">{x.n}</div></div>)}</section>
     </div>
   );
@@ -579,8 +579,8 @@ function statVal(st: Record<string, number> | null, k: string): string | null {
   const n = (x: string) => (st[x] == null ? null : st[x]);
   if (k === 'cmp_att') return n('pass_cmp') == null || n('pass_att') == null ? null : `${n('pass_cmp')}/${n('pass_att')}`;
   if (k === 'fg_ma') return n('fgm') == null ? null : `${n('fgm')}/${n('fga') ?? '?'}`;
-  if (k === 'ypr') return n('rec') && n('rec_yd') != null ? (st.rec_yd / st.rec).toFixed(0) : null;
-  const v = n(k); return v == null ? null : Number.isInteger(v) ? String(v) : v.toFixed(0);
+  if (k === 'ypr') return n('rec') && n('rec_yd') != null ? (st.rec_yd / st.rec).toFixed(dp()) : null;
+  const v = n(k); return v == null ? null : Number.isInteger(v) ? String(v) : v.toFixed(dp());
 }
 
 /** Recent weekly form while on GLDL rosters: last 3/5/8 with the real sample size, highs, lows and consistency. */
@@ -605,8 +605,8 @@ function WeeklyForm({ pid, wr, season, players }: { pid: string; wr: MovesData['
     <section className="card pad" style={{ margin: '10px 0' }}>
       <div className="sechead" style={{ marginTop: 0 }}><h3>{season} weekly form</h3><span className="eyebrow">GLDL weeks while rostered</span></div>
       <div className="form-bars2" role="img" aria-label="Points by week compared with the average GLDL starter at his position">{weeks.map(([w, p], i) => { const a = avgs[i]; const up = a == null || p >= a; return (
-        <span key={w} title={`Week ${w}: ${p.toFixed(0)}${a != null ? ` (avg ${pos} starter ${a.toFixed(0)})` : ''}`}>
-          <b className="mono">{p.toFixed(0)}</b>
+        <span key={w} title={`Week ${w}: ${p.toFixed(dp())}${a != null ? ` (avg ${pos} starter ${a.toFixed(dp())})` : ''}`}>
+          <b className="mono">{p.toFixed(dp())}</b>
           <span className="fb-track" style={{ height: H }}>
             <i className={up ? 'up' : 'dn'} style={{ height: `${Math.max(2, (p / max) * H)}px` }} />
             {a != null && <u style={{ bottom: `${(a / max) * H}px` }} />}
@@ -615,10 +615,10 @@ function WeeklyForm({ pid, wr, season, players }: { pid: string; wr: MovesData['
         </span>); })}</div>
       {pos && <p className="small" style={{ margin: '4px 0 0' }}><span className="fb-key up" /> beat <span className="fb-key dn" /> fell short of <span className="fb-line" /> the average GLDL {pos} starter that week · beat it {beat} of {weeks.filter((_, i) => avgs[i] != null).length} weeks</p>}
       <div className="stat" style={{ marginTop: 8 }}>
-        {[3, 5, 8].map((n) => { const x = lastN(n); return <div key={n}><b>{x.t.toFixed(0)}</b><span>last {n} · {(x.t / x.n).toFixed(0)}/wk{x.n < n ? ` (${x.n} wk)` : ''}</span></div>; })}
-        <div><b>{hi[1].toFixed(0)}</b><span>high · wk {hi[0]}</span></div>
-        <div><b>{lo[1].toFixed(0)}</b><span>low · wk {lo[0]}</span></div>
-        <div><b>{median.toFixed(0)}</b><span>median · ±{sd.toFixed(0)} swing</span></div>
+        {[3, 5, 8].map((n) => { const x = lastN(n); return <div key={n}><b>{x.t.toFixed(dp())}</b><span>last {n} · {(x.t / x.n).toFixed(dp())}/wk{x.n < n ? ` (${x.n} wk)` : ''}</span></div>; })}
+        <div><b>{hi[1].toFixed(dp())}</b><span>high · wk {hi[0]}</span></div>
+        <div><b>{lo[1].toFixed(dp())}</b><span>low · wk {lo[0]}</span></div>
+        <div><b>{median.toFixed(dp())}</b><span>median · ±{sd.toFixed(dp())} swing</span></div>
       </div>
       <p className="muted small" style={{ margin: '6px 0 0' }}>Only weeks he was on a GLDL roster are counted, so the sample can be smaller than his NFL games. “Swing” is the typical distance from his average; smaller means steadier.</p>
     </section>
@@ -656,7 +656,7 @@ function FiveSeasons({ pid }: { pid: string }) {
               return (
                 <g key={r.season}>
                   {r.ppg != null ? <rect x={x} y={84 - h} width={36} height={h} rx={4} fill="var(--blue-2)" /> : <rect x={x} y={80} width={36} height={4} rx={2} fill="var(--line)" />}
-                  <text x={x + 18} y={r.ppg != null ? 80 - h : 76} textAnchor="middle" fontSize="11" fill="currentColor">{r.ppg != null ? r.ppg.toFixed(0) : '—'}</text>
+                  <text x={x + 18} y={r.ppg != null ? 80 - h : 76} textAnchor="middle" fontSize="11" fill="currentColor">{r.ppg != null ? r.ppg.toFixed(dp()) : '—'}</text>
                   <text x={x + 18} y={100} textAnchor="middle" fontSize="11" fill="currentColor" opacity="0.7">{r.season}</text>
                 </g>
               );
@@ -664,7 +664,7 @@ function FiveSeasons({ pid }: { pid: string }) {
           </svg>
           <div className="tbl-wrap"><table className="tbl">
             <thead><tr><th>Season</th><th className="num">Games</th><th className="num">Points</th><th className="num">PPG</th></tr></thead>
-            <tbody>{rows.map((r) => <tr key={r.season}><td className="mono">{r.season}</td><td className="num">{r.gp || '—'}</td><td className="num">{r.pts != null ? r.pts.toFixed(0) : '—'}</td><td className="num">{r.ppg != null ? r.ppg.toFixed(0) : '—'}</td></tr>)}</tbody>
+            <tbody>{rows.map((r) => <tr key={r.season}><td className="mono">{r.season}</td><td className="num">{r.gp || '—'}</td><td className="num">{r.pts != null ? r.pts.toFixed(dp()) : '—'}</td><td className="num">{r.ppg != null ? r.ppg.toFixed(dp()) : '—'}</td></tr>)}</tbody>
           </table></div>
           {rows.some((r) => r.st) && <div className="tbl-wrap" style={{ marginTop: 8 }}><table className="tbl">
             <thead><tr><th>Season</th>{cols.map((c) => <th key={c[0]} className="num" title={c[2]}>{c[1]}</th>)}</tr></thead>
@@ -719,7 +719,7 @@ function SupplementalDraft() {
         { key: 'player', label: 'Player', value: (r) => playerName(players.data, r.pid), render: (r) => <span><span className={`pos ${playerPositions(players.data, r.pid)[0] ?? ''}`}>{playerPositions(players.data, r.pid)[0] ?? '?'}</span> <Link to={`/explore/player/${r.pid}`}>{playerName(players.data, r.pid)}</Link></span> },
         { key: 'to', label: 'Team', value: (r) => r.to, render: (r) => <Owner all={all.data} season="2026" roster={r.to} /> },
         { key: 'from', label: 'Taken from', value: (r) => r.from ?? 0, render: (r) => (r.from != null ? <Owner all={all.data} season="2026" roster={r.from} /> : <span className="muted">free agent</span>), hideMobile: true },
-        { key: 'pts', label: 'Lineup pts', num: true, value: (r) => tot(r.pid, r.to, r.e).started, render: (r) => tot(r.pid, r.to, r.e).started.toFixed(0), info: 'Points he scored in that team’s starting lineup.' },
+        { key: 'pts', label: 'Lineup pts', num: true, value: (r) => tot(r.pid, r.to, r.e).started, render: (r) => tot(r.pid, r.to, r.e).started.toFixed(dp()), info: 'Points he scored in that team’s starting lineup.' },
         { key: 'val', label: 'Value now', num: true, value: (r) => V.vals?.get(r.pid)?.value ?? null, render: (r) => (V.vals?.get(r.pid) ? Math.round(V.vals.get(r.pid)!.value).toLocaleString() : '—') },
       ]} />
     </section>
@@ -742,7 +742,7 @@ function ClassCompare() {
         { key: 'busts', label: 'Busts', num: true, value: (x) => x.busts, info: PICK_LABELS.bust },
         { key: 'rate', label: 'Hit rate', num: true, value: (x) => x.hitRate, render: (x) => (x.hitRate == null ? <span className="muted">too early</span> : `${Math.round(x.hitRate * 100)}%`), info: 'Hits divided by picks old enough to judge.' },
         { key: 'value', label: 'Value now', num: true, value: (x) => x.value, render: (x) => Math.round(x.value), info: 'Combined estimated value of the whole class today.' },
-        { key: 'counted', label: 'Lineup pts', num: true, value: (x) => x.counted, render: (x) => x.counted.toFixed(0), hideMobile: true, info: 'Points the class scored in its drafters’ starting lineups.' },
+        { key: 'counted', label: 'Lineup pts', num: true, value: (x) => x.counted, render: (x) => x.counted.toFixed(dp()), hideMobile: true, info: 'Points the class scored in its drafters’ starting lineups.' },
         { key: 'best', label: 'Best vs slot', value: (x) => (x.best ? x.best.value - x.best.expected : null), render: (x) => (x.best ? <Link to={`/explore/player/${x.best.pid}`}>{playerName(players.data, x.best.pid)}</Link> : '—'), hideMobile: true },
       ]} />
       <ul className="muted" style={{ fontSize: 12.5, paddingLeft: 18, lineHeight: 1.5 }}>{(['steal', 'hit', 'bust', 'early'] as const).map((k) => <li key={k}>{PICK_LABELS[k]}</li>)}<li>“What the slot usually becomes” is learned from GLDL’s own drafts: the average value today of players taken within three picks of that spot.</li></ul>
@@ -860,7 +860,7 @@ export function Power() {
     const now = a.find((x) => x.key === key)?.powerRank ?? 0, was = prev.ranks.get(key) ?? now, d = was - now;
     const move = d > 0 ? `Up ${d}` : d < 0 ? `Down ${-d}` : 'Held';
     const tone = r <= 2 ? 'a top-two score' : r >= wkScores.length - 1 ? 'a bottom-two score' : `the ${ordN(r)}-best score`;
-    return `${move}: ${res.toLowerCase() === 'won' ? 'won' : res.toLowerCase()} Week ${lastDone} with ${me.points.toFixed(0)}, ${tone} of ${wkScores.length}${d !== 0 && ((d > 0) !== (res === 'Won')) ? ' (all-play and recent form outweighed the result)' : ''}.`;
+    return `${move}: ${res.toLowerCase() === 'won' ? 'won' : res.toLowerCase()} Week ${lastDone} with ${me.points.toFixed(dp())}, ${tone} of ${wkScores.length}${d !== 0 && ((d > 0) !== (res === 'Won')) ? ' (all-play and recent form outweighed the result)' : ''}.`;
   };
   const missed = new Map<string, { opt: number; act: number; weeks: number }>();
   if (players.data && sg) {
@@ -883,7 +883,7 @@ export function Power() {
       <DataTable rows={a} rowKey={(t) => t.key} cols={[
         { key: 'rk', label: '#', value: (t) => t.powerRank, desc: false, render: (t) => { const p = prev?.ranks.get(t.key); const d = p ? p - t.powerRank : 0; return <span className="rk">{t.powerRank}{d !== 0 && <small className={d > 0 ? 'up' : 'down'} style={{ marginLeft: 4 }}>{d > 0 ? `▲${d}` : `▼${-d}`}</small>}</span>; }, info: 'Arrow: change from the week before.' },
         { key: 'mgr', label: 'Manager', render: (t) => { const team = sd.teams.find((x) => x.key === t.key)!; return <span className="mgr"><People ids={team.people} badge /><span className="sub">{team.teamName}</span>{why(t.key) && <span className="sub why">{why(t.key)}</span>}</span>; } },
-        { key: 'power', label: 'Power', num: true, value: (t) => t.power, render: (t) => <span className="pbar"><i style={{ width: `${t.power}%` }} /><b>{t.power.toFixed(0)}</b></span>, info: '0–100. 60% season all-play, 25% all-play over the last four weeks, 15% actual win %.' },
+        { key: 'power', label: 'Power', num: true, value: (t) => t.power, render: (t) => <span className="pbar"><i style={{ width: `${t.power}%` }} /><b>{t.power.toFixed(dp())}</b></span>, info: '0–100. 60% season all-play, 25% all-play over the last four weeks, 15% actual win %.' },
         { key: 'rec', label: 'Record', num: true, value: (t) => t.wins + t.ties / 2, render: (t) => `${t.wins}–${t.losses}${t.ties ? `–${t.ties}` : ''}` },
         { key: 'ap', label: 'All-play', num: true, value: (t) => t.allPlayPct, render: (t) => `${t.allPlayW}–${t.allPlayL}`, hideMobile: true, info: 'Record if you played everyone every week.' },
         { key: 'xw', label: 'xW', num: true, value: (t) => t.expectedWins, render: (t) => t.expectedWins.toFixed(1), hideMobile: true, info: 'Expected wins: the weekly share of teams you outscored, added up.' },
@@ -1032,7 +1032,7 @@ export function WhatIf({ embedded }: { embedded?: boolean } = {}) {
             return <tr key={t.key}><td className="mgr"><People ids={tn(t.key).people} />{divisional && <span className="sub">Division {t.div}</span>}</td>
               <td className="num">{r.wins}–{r.losses}</td><td className="num"><b>{s.wins}–{s.losses}</b> <span className="muted">({s.wins - r.wins >= 0 ? '+' : ''}{s.wins - r.wins})</span></td>
               <td className="num">{as}{as !== rs && <span className="muted"> (was {rs})</span>}</td><td>{as <= cut ? <span className="tag conf">in</span> : rs <= cut ? <span className="tag live">out</span> : <span className="muted">—</span>}</td>
-              {d && <td className="num">{d.mean.toFixed(0)} <span className="muted">({d.min}–{d.max})</span></td>}{d && <td className="num">{pct(d.playoffPct)}</td>}</tr>;
+              {d && <td className="num">{d.mean.toFixed(dp())} <span className="muted">({d.min}–{d.max})</span></td>}{d && <td className="num">{pct(d.playoffPct)}</td>}</tr>;
           })}</tbody>
         </table></div>
       )}
@@ -1069,7 +1069,7 @@ export function Recap() {
           </div>
           <aside className="card pad">
             <h3>Power after Week {week}</h3>
-            {a.slice(0, 10).map((t) => { const tm = inp.sd.teams.find((x) => x.key === t.key)!; return <div key={t.key} className="ev"><div className="what">{t.powerRank}. {teamPeopleLabel(tm.people)}</div><div className="mono">{t.power.toFixed(0)}</div></div>; })}
+            {a.slice(0, 10).map((t) => { const tm = inp.sd.teams.find((x) => x.key === t.key)!; return <div key={t.key} className="ev"><div className="what">{t.powerRank}. {teamPeopleLabel(tm.people)}</div><div className="mono">{t.power.toFixed(dp())}</div></div>; })}
             <Link to={`/explore/power?season=${season}`} className="eyebrow">Full rankings ›</Link>
           </aside>
         </div>

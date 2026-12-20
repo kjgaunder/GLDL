@@ -1,3 +1,4 @@
+import { dp } from '../lib/format';
 import { Trophy as TrophyArt } from '../components/art';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -37,7 +38,7 @@ export function ExploreHub() {
               <TrophyArt size={30} />
               <span className="eyebrow">{t.season} · {t.label ?? 'Champion'}</span>
               <b><People ids={t.people} /></b>
-              {t.points != null && <span className="mono small">{t.points.toFixed(0)}</span>}
+              {t.points != null && <span className="mono small">{t.points.toFixed(dp())}</span>}
             </Link>
           ))}
         </div>
@@ -117,7 +118,7 @@ export function SeasonPage() {
           <tbody>{h.standings.map((r, i) => {
             const st = sd?.teams.find((t) => t.people.join() === r.people.join());
             const team = r.team ?? st?.teamName;
-            return <tr key={i}><td className="rk">{r.rank ?? '?'}{r.division ? <span className="sub">Div {r.division}</span> : null}</td><td className="mgr"><People ids={r.people} badge /></td><td>{team ? (st ? <Link to={`/team/${season}/${st.rosterId}`}>{team}</Link> : team) : <span className="muted">—</span>}</td><td className="num">{r.wins != null ? fmtRec(r.wins, r.losses ?? 0) : 'Unknown'}</td><td className="num">{r.pf != null ? r.pf.toFixed(0) : 'Unknown'}</td></tr>;
+            return <tr key={i}><td className="rk">{r.rank ?? '?'}{r.division ? <span className="sub">Div {r.division}</span> : null}</td><td className="mgr"><People ids={r.people} badge /></td><td>{team ? (st ? <Link to={`/team/${season}/${st.rosterId}`}>{team}</Link> : team) : <span className="muted">—</span>}</td><td className="num">{r.wins != null ? fmtRec(r.wins, r.losses ?? 0) : 'Unknown'}</td><td className="num">{r.pf != null ? r.pf.toFixed(dp()) : 'Unknown'}</td></tr>;
           })}</tbody>
         </table>
       </div>
@@ -146,8 +147,8 @@ function SeasonSummary({ h }: { h: HistSeason }) {
         <div className="champ-hero" style={{ alignItems: 'start' }}>
           <Trophy />
           <div>
-            {h.champions.map((c, i) => <div key={i} style={{ marginBottom: 6 }}><div className="eyebrow">{c.label ?? 'Champion'} · Weeks {h.championshipWeeks}</div><h2><People ids={c.people} plain /></h2><div className="mono">{c.points != null ? c.points.toFixed(0) : 'Score unknown'}</div></div>)}
-            {h.runnerUp && <div style={{ opacity: 0.8 }}><div className="eyebrow" style={{ color: 'var(--s2)' }}>Runner-up</div><b><People ids={h.runnerUp.people} plain /></b> <span className="mono">{h.runnerUp.points != null ? h.runnerUp.points.toFixed(0) : 'Unknown'}</span></div>}
+            {h.champions.map((c, i) => <div key={i} style={{ marginBottom: 6 }}><div className="eyebrow">{c.label ?? 'Champion'} · Weeks {h.championshipWeeks}</div><h2><People ids={c.people} plain /></h2><div className="mono">{c.points != null ? c.points.toFixed(dp()) : 'Score unknown'}</div></div>)}
+            {h.runnerUp && <div style={{ opacity: 0.8 }}><div className="eyebrow" style={{ color: 'var(--s2)' }}>Runner-up</div><b><People ids={h.runnerUp.people} plain /></b> <span className="mono">{h.runnerUp.points != null ? h.runnerUp.points.toFixed(dp()) : 'Unknown'}</span></div>}
             {h.season === '2022' && <CoChampions2022 />}
           </div>
         </div>
@@ -188,8 +189,8 @@ export function AllTime() {
         { key: 'seasons', label: 'Seasons', num: true, value: (l) => l.seasons.length, info: 'Seasons in the league, 2021 included.' },
         { key: 'rec', label: 'Reg. season', num: true, value: (l) => l.wins, render: (l) => fmtRec(l.wins, l.losses, l.ties), info: 'Regular-season record, 2022 onward (2021 records are unknown).' },
         { key: 'pct', label: 'Win %', num: true, value: (l) => pct(l), render: (l) => pct(l).toFixed(3).replace(/^0/, ''), info: 'Regular-season wins divided by games, ties counting half.' },
-        { key: 'pf', label: 'Points for', num: true, value: (l) => l.pf, render: (l) => l.pf.toFixed(0), hideMobile: true, info: 'Total regular-season points in seasons with known scores.' },
-        { key: 'ppg', label: 'PPG', num: true, value: (l) => { const g = l.wins + l.losses + l.ties; return g ? l.pf / g : null; }, render: (l) => { const g = l.wins + l.losses + l.ties; return g ? (l.pf / g).toFixed(0) : '—'; }, info: 'Points per regular-season game. Fairer than total points across different numbers of seasons.' },
+        { key: 'pf', label: 'Points for', num: true, value: (l) => l.pf, render: (l) => l.pf.toFixed(dp()), hideMobile: true, info: 'Total regular-season points in seasons with known scores.' },
+        { key: 'ppg', label: 'PPG', num: true, value: (l) => { const g = l.wins + l.losses + l.ties; return g ? l.pf / g : null; }, render: (l) => { const g = l.wins + l.losses + l.ties; return g ? (l.pf / g).toFixed(dp()) : '—'; }, info: 'Points per regular-season game. Fairer than total points across different numbers of seasons.' },
         { key: 'po', label: 'Playoffs', num: true, value: (l) => l.playoffW, render: (l) => (l.playoffW + l.playoffL ? fmtRec(l.playoffW, l.playoffL) : '—'), hideMobile: true, info: 'Championship-bracket record in Sleeper, 2022 onward.' },
         { key: 'titles', label: 'Titles', num: true, value: (l) => l.titles.length, render: (l) => l.titles.length || '—', info: 'Championships, including both 2022 champions.' },
         { key: 'ru', label: '2nd', num: true, value: (l) => l.runnerUps.length, render: (l) => l.runnerUps.length || '—', hideMobile: true, info: 'Runner-up finishes.' },
@@ -241,9 +242,9 @@ export function ManagerPage() {
         <div className="stat">
           <div><b>{oneRow?.wins != null ? fmtRec(oneRow.wins, oneRow.losses ?? 0) : '?'}</b><span>{season} record</span></div>
           <div><b>{oneRow?.rank ?? '?'}</b><span>Finish{oneRow?.division ? ` · Division ${oneRow.division}` : ''}</span></div>
-          <div><b>{oneRow?.pf?.toFixed(0) ?? '?'}</b><span>Points for</span></div>
-          <div><b>{seasonGames.length ? pa.toFixed(0) : '—'}</b><span>Points against</span></div>
-          <div><b>{best ? best.toFixed(0) : '—'}</b><span>Best week</span></div>
+          <div><b>{oneRow?.pf?.toFixed(dp()) ?? '?'}</b><span>Points for</span></div>
+          <div><b>{seasonGames.length ? pa.toFixed(dp()) : '—'}</b><span>Points against</span></div>
+          <div><b>{best ? best.toFixed(dp()) : '—'}</b><span>Best week</span></div>
           <div><b>{post.length ? `${postW}–${post.length - postW}` : '—'}</b><span>Postseason{line?.titles.includes(season) ? ' · champion' : ''}</span></div>
           {oneTeam && <Link to={`/team/${season}/${oneTeam.rosterId}`} style={{ color: 'inherit' }}><b>›</b><span>Full {season} team page</span></Link>}
         </div>
@@ -265,7 +266,7 @@ export function ManagerPage() {
             <thead><tr><th>Season</th><th>Team</th><th className="num">Record</th><th className="num">PF</th><th className="num">Rank</th></tr></thead>
             <tbody>{rows.filter((h) => season === 'all' || h.season === season).flatMap((h) => h.standings.filter((r) => r.people.includes(id)).map((r) => {
               const tn = r.team ?? teamNames.find((t) => t.season === h.season)?.name;
-              return <tr key={h.season}><td className="mono"><Link to={`/explore/season/${h.season}`}>{h.season}</Link></td><td>{tn ?? '—'}{r.people.length > 1 && <span className="tag joint">joint</span>}{teamNames.find((t) => t.season === h.season)?.user && <span className="sub">@{teamNames.find((t) => t.season === h.season)!.user}</span>}</td><td className="num">{r.wins != null ? fmtRec(r.wins, r.losses ?? 0) : '?'}</td><td className="num">{r.pf?.toFixed(0) ?? '?'}</td><td className="num">{r.rank ?? '?'}{r.division ? ` · D${r.division}` : ''}</td></tr>;
+              return <tr key={h.season}><td className="mono"><Link to={`/explore/season/${h.season}`}>{h.season}</Link></td><td>{tn ?? '—'}{r.people.length > 1 && <span className="tag joint">joint</span>}{teamNames.find((t) => t.season === h.season)?.user && <span className="sub">@{teamNames.find((t) => t.season === h.season)!.user}</span>}</td><td className="num">{r.wins != null ? fmtRec(r.wins, r.losses ?? 0) : '?'}</td><td className="num">{r.pf?.toFixed(dp()) ?? '?'}</td><td className="num">{r.rank ?? '?'}{r.division ? ` · D${r.division}` : ''}</td></tr>;
             }))}</tbody>
           </table></div>
         </section>
@@ -315,7 +316,7 @@ export function H2HPage() {
       <div className="stat" style={{ marginTop: 12 }}>
         <Link to="/explore/h2h/all" style={{ color: 'inherit', textDecoration: 'none' }}><b>{fmtRec(...h.reg)}</b><span>{personName(a)} regular season · all teams ›</span></Link>
         <div><b>{h.post[0] + h.post[1] + h.post[2] ? fmtRec(...h.post) : '—'}</b><span>Postseason</span></div>
-        <div><b>{h.pfA.toFixed(0)}–{h.pfB.toFixed(0)}</b><span>Combined points</span></div>
+        <div><b>{h.pfA.toFixed(dp())}–{h.pfB.toFixed(dp())}</b><span>Combined points</span></div>
         <div><b>{h.games.length}</b><span>Meetings (2022–)</span></div>
       </div>
       <H2HDepth a={a} b={b} games={h.games} />
@@ -435,12 +436,12 @@ function H2HDepth({ a, b, games }: { a: PersonId; b: PersonId; games: Game[] }) 
   return (
     <section style={{ marginTop: 12 }}>
       <div className="h2h-grid">
-        <Cell stat="avg" label={`${personName(a)} avg`} text={avgA.toFixed(0)} />
-        <Cell stat="avg" label={`${personName(b)} avg`} text={avgB.toFixed(0)} />
-        {bigA.d > 0 && <Cell stat="big" label={`${personName(a)}’s biggest win`} r={bigA} text={`+${bigA.d.toFixed(0)}`} />}
-        {bigB.d < 0 && <Cell stat="big" label={`${personName(b)}’s biggest win`} r={bigB} text={`+${(-bigB.d).toFixed(0)}`} />}
-        <Cell stat="close" label="Closest game" r={closest} text={`${closest.pa.toFixed(0)}–${closest.pb.toFixed(0)}`} />
-        <Cell stat="high" label="Highest combined" r={high} text={(high.pa + high.pb).toFixed(0)} />
+        <Cell stat="avg" label={`${personName(a)} avg`} text={avgA.toFixed(dp())} />
+        <Cell stat="avg" label={`${personName(b)} avg`} text={avgB.toFixed(dp())} />
+        {bigA.d > 0 && <Cell stat="big" label={`${personName(a)}’s biggest win`} r={bigA} text={`+${bigA.d.toFixed(dp())}`} />}
+        {bigB.d < 0 && <Cell stat="big" label={`${personName(b)}’s biggest win`} r={bigB} text={`+${(-bigB.d).toFixed(dp())}`} />}
+        <Cell stat="close" label="Closest game" r={closest} text={`${closest.pa.toFixed(dp())}–${closest.pb.toFixed(dp())}`} />
+        <Cell stat="high" label="Highest combined" r={high} text={(high.pa + high.pb).toFixed(dp())} />
         {best.n > 1 && <Cell stat="streak" label="Longest streak" text={`${personName(best.who)} ${best.n}`} />}
         <div className="h2h-cell"><span className="eyebrow">Last 5</span><span className="form">{rows.slice(-5).map((r, i) => <i key={i} className={r.d > 0 ? 'W' : r.d < 0 ? 'L' : 'T'}>{r.d > 0 ? 'W' : r.d < 0 ? 'L' : 'T'}</i>)}</span><span className="muted" style={{ fontSize: 12 }}>from {personName(a)}’s side</span><Link to="/explore/h2h/all?stat=form" className="h2h-all">All teams ›</Link></div>
       </div>

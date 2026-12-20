@@ -1,3 +1,4 @@
+import { dp } from '../lib/format';
 import { useMemo } from 'react';
 import { useAll, usePlayers, useSeasonParam } from './exploreData';
 import { WhatIf } from './Insights';
@@ -96,7 +97,7 @@ function Compare({ base, scenario, extra, format, divisional, h2h, nm, team, lab
         { key: 'dw', label: 'Change', num: true, value: (r) => r.dw, render: (r) => (r.dw > 0 ? `+${r.dw}` : r.dw || '—') },
         { key: 'seedS', label: 'Seed', num: true, value: (r) => r.seedS, desc: false, render: (r) => <span>{r.seedS}{r.seedS !== r.seedA && <span className="muted"> (was {r.seedA})</span>}</span>, info: format === 'actual' && divisional ? 'Division seed.' : 'Overall rank.' },
         { key: 'po', label: 'Playoffs', value: (r) => Number(r.inS), render: (r) => (r.inS ? <span className="tag conf">in{!r.inA ? ' · new' : ''}</span> : r.inA ? <span className="tag live">out</span> : <span className="muted">—</span>), info: 'Under the playoff format chosen above. “New” means the team didn’t make it in real life.' },
-        { key: 'pf', label: 'PF', num: true, value: (r) => r.S.pf, render: (r) => r.S.pf.toFixed(0), hideMobile: true },
+        { key: 'pf', label: 'PF', num: true, value: (r) => r.S.pf, render: (r) => r.S.pf.toFixed(dp()), hideMobile: true },
         ...(extraCols ?? []).map((c) => ({ key: c.key, label: c.label, value: (r: typeof rows[number]) => c.value(r.k), info: c.info, hideMobile: true })),
       ]} />
     </>
@@ -165,7 +166,7 @@ function FlipView(p: VProps & { sp: URLSearchParams; setP: (k: string, v: string
     <>
       <div className="chips" style={{ alignItems: 'center' }}>
         <select aria-label="Week" value={week} onChange={(e) => { p.setP('fw', e.target.value); p.setP('fg', null); }}>{weeks.map((w) => <option key={w} value={w}>Week {w}</option>)}</select>
-        <select aria-label="Game" value={g?.a ?? ''} onChange={(e) => p.setP('fg', e.target.value)}>{wk.map((x) => <option key={x.a} value={x.a}>{p.nm(x.a)} {x.aPts.toFixed(0)} – {x.bPts.toFixed(0)} {p.nm(x.b)}</option>)}</select>
+        <select aria-label="Game" value={g?.a ?? ''} onChange={(e) => p.setP('fg', e.target.value)}>{wk.map((x) => <option key={x.a} value={x.a}>{p.nm(x.a)} {x.aPts.toFixed(dp())} – {x.bPts.toFixed(dp())} {p.nm(x.b)}</option>)}</select>
       </div>
       {g && <p className="muted" style={{ fontSize: 13 }}>What if <b>{p.nm(winner === g.a ? g.b : g.a)}</b> had won instead of {p.nm(winner)}? Points stay as scored; only the win and loss change hands. Seeds and playoff spots below are re-worked from there.</p>}
       <Compare {...p} scenario={scen} label="Flipped" />

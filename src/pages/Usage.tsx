@@ -1,3 +1,4 @@
+import { dp } from '../lib/format';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAll, useMoves, usePlayers } from './exploreData';
@@ -55,14 +56,14 @@ export default function UsagePage() {
           { key: 'mgr', label: 'Manager', value: (r) => teamPeopleLabel(r.people), render: (r) => <span className="mgr"><Link to={`/team/${r.season}/${r.roster}`} style={{ color: 'inherit', textDecoration: 'none' }}><People ids={r.people} plain /></Link><span className="sub">{r.season}</span></span> },
           { key: 'weeks', label: 'Wks', num: true, value: (r) => r.weeks, info: 'Weeks on the roster in which the team played a finished game.' },
           { key: 'started', label: 'Starts', num: true, value: (r) => r.started, info: 'Weeks he was in the starting lineup.' },
-          { key: 'counted', label: 'Counted', num: true, value: (r) => r.counted, render: (r) => <b>{r.counted.toFixed(0)}</b>, info: 'Points scored while in the starting lineup. These are the points that actually went on the scoreboard.' },
-          { key: 'bench', label: 'Bench pts', num: true, value: (r) => r.bench, render: (r) => r.bench.toFixed(0), info: 'Points he scored in weeks he sat on the bench. Didn’t count.' },
+          { key: 'counted', label: 'Counted', num: true, value: (r) => r.counted, render: (r) => <b>{r.counted.toFixed(dp())}</b>, info: 'Points scored while in the starting lineup. These are the points that actually went on the scoreboard.' },
+          { key: 'bench', label: 'Bench pts', num: true, value: (r) => r.bench, render: (r) => r.bench.toFixed(dp()), info: 'Points he scored in weeks he sat on the bench. Didn’t count.' },
           { key: 'share', label: 'Used %', num: true, value: (r) => r.share, render: (r) => (r.share == null ? '—' : <span className="pbar"><i style={{ width: `${r.share * 100}%` }} /><b>{Math.round(r.share * 100)}%</b></span>), info: 'Counted points divided by all points he scored for this manager. 100% means every point he scored was in the lineup.' },
           { key: 'benchedOut', label: 'Sat out', num: true, value: (r) => r.benchedOut, hideMobile: true, info: 'Weeks on the bench with zero points: usually injured, inactive or on bye. Sleeper doesn’t keep past injury tags, so this is worked out from the result.' },
           { key: 'startedZero', label: 'Started, 0', num: true, value: (r) => r.startedZero, hideMobile: true, info: 'Weeks he was started and scored zero or nothing: a dead lineup spot, often a late scratch.' },
           { key: 'benchScoredWeeks', label: 'Bench wks', num: true, value: (r) => r.benchScoredWeeks, hideMobile: true, info: 'Weeks he sat on the bench and still scored.' },
-          { key: 'should', label: 'Should start', num: true, value: (r) => r.shouldStart, render: (r) => (r.shouldStart ? <span>{r.shouldStart}<span className="muted" style={{ fontSize: 11, display: 'block' }}>−{r.missed.toFixed(0)}</span></span> : '0'), info: 'Bench weeks where he outscored the lowest-scoring starter in a slot he could have filled, and the points that would have added.' },
-          { key: 'avg', label: 'Avg start', num: true, value: (r) => (r.started ? r.counted / r.started : null), render: (r) => (r.started ? (r.counted / r.started).toFixed(0) : '—'), hideMobile: true, info: 'Average points in weeks he started.' },
+          { key: 'should', label: 'Should start', num: true, value: (r) => r.shouldStart, render: (r) => (r.shouldStart ? <span>{r.shouldStart}<span className="muted" style={{ fontSize: 11, display: 'block' }}>−{r.missed.toFixed(dp())}</span></span> : '0'), info: 'Bench weeks where he outscored the lowest-scoring starter in a slot he could have filled, and the points that would have added.' },
+          { key: 'avg', label: 'Avg start', num: true, value: (r) => (r.started ? r.counted / r.started : null), render: (r) => (r.started ? (r.counted / r.started).toFixed(dp()) : '—'), hideMobile: true, info: 'Average points in weeks he started.' },
         ]} />
       )}
       <p className="muted" style={{ fontSize: 12.5 }}>Covers 2022 onward from Sleeper’s weekly lineups, playoffs included. Players on injured reserve aren’t in Sleeper’s weekly lineup data, so IR weeks don’t show up here at all. A negative-scoring week counts as scored.</p>
@@ -94,10 +95,10 @@ function ManagerWaste({ rows }: { rows: Row[] }) {
       <div className="sechead"><h2>By team owner</h2><span className="eyebrow">Follows every filter above · co-owned teams count once</span></div>
       <DataTable rows={list} rowKey={(x) => x.person} initial={{ key: 'missed', dir: 'desc' }} cols={[
         { key: 'p', label: 'Manager', value: (x) => x.person, render: (x) => <People ids={x.people as never} badge /> },
-        { key: 'counted', label: 'Counted', num: true, value: (x) => x.counted, render: (x) => x.counted.toFixed(0), info: 'Points that went on the scoreboard.' },
-        { key: 'bench', label: 'Bench pts', num: true, value: (x) => x.bench, render: (x) => x.bench.toFixed(0), info: 'Every point scored on the bench. Some of that is unavoidable depth.' },
+        { key: 'counted', label: 'Counted', num: true, value: (x) => x.counted, render: (x) => x.counted.toFixed(dp()), info: 'Points that went on the scoreboard.' },
+        { key: 'bench', label: 'Bench pts', num: true, value: (x) => x.bench, render: (x) => x.bench.toFixed(dp()), info: 'Every point scored on the bench. Some of that is unavoidable depth.' },
         { key: 'should', label: 'Wrong calls', num: true, value: (x) => x.should, info: 'Times a benched player outscored a starter he could have replaced.' },
-        { key: 'missed', label: 'Pts missed', num: true, value: (x) => x.missed, render: (x) => <b>{x.missed.toFixed(0)}</b>, info: 'Points those wrong calls cost. This is the fair measure of lineup decisions.' },
+        { key: 'missed', label: 'Pts missed', num: true, value: (x) => x.missed, render: (x) => <b>{x.missed.toFixed(dp())}</b>, info: 'Points those wrong calls cost. This is the fair measure of lineup decisions.' },
         { key: 'dead', label: 'Dead spots', num: true, value: (x) => x.dead, hideMobile: true, info: 'Starts that scored zero: late scratches and forgotten byes.' },
       ]} />
     </section>

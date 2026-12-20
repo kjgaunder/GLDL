@@ -1,3 +1,4 @@
+import { dp } from '../lib/format';
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useValues } from './valueData';
@@ -33,8 +34,8 @@ const pickCols = (players: Parameters<typeof playerName>[0], showSeason: boolean
   { key: 'pick', label: 'Pick', value: (r: PickRow) => r.season + String(r.pickNo).padStart(3, '0'), render: (r: PickRow) => <span className="rk">{showSeason ? `${r.season} ` : ''}{r.round}.{String(r.slot).padStart(2, '0')}</span> },
   { key: 'player', label: 'Player', value: (r: PickRow) => playerName(players, r.pid), render: (r: PickRow) => <span><span className={`pos ${playerPositions(players, r.pid)[0] ?? ''}`}>{playerPositions(players, r.pid)[0] ?? '?'}</span> <Link to={`/explore/player/${r.pid}`}>{playerName(players, r.pid)}</Link></span> },
   { key: 'by', label: 'Drafted by', value: (r: PickRow) => teamPeopleLabel(r.people), render: (r: PickRow) => <span className="who"><TeamBadge people={r.people} size="sm" /><span className="hide-m">{teamPeopleLabel(r.people)}</span>{r.orig !== r.to && <span className="tag">traded pick</span>}</span> },
-  { key: 'counted', label: 'Counted', num: true, value: (r: PickRow) => r.counted, render: (r: PickRow) => r.counted.toFixed(0), info: 'Points he scored in the drafter’s starting lineup while the drafter held him.' },
-  { key: 'total', label: 'GLDL pts', num: true, value: (r: PickRow) => r.total, render: (r: PickRow) => r.total.toFixed(0), hideMobile: true, info: 'Every point he has scored on any GLDL roster since the draft, starting or not.' },
+  { key: 'counted', label: 'Counted', num: true, value: (r: PickRow) => r.counted, render: (r: PickRow) => r.counted.toFixed(dp()), info: 'Points he scored in the drafter’s starting lineup while the drafter held him.' },
+  { key: 'total', label: 'GLDL pts', num: true, value: (r: PickRow) => r.total, render: (r: PickRow) => r.total.toFixed(dp()), hideMobile: true, info: 'Every point he has scored on any GLDL roster since the draft, starting or not.' },
   { key: 'value', label: 'Value now', num: true, value: (r: PickRow) => r.value, render: (r: PickRow) => Math.round(r.value), info: 'Today’s estimated value (see Trade lab → How it works).' },
   { key: 'over', label: 'vs slot', num: true, value: (r: PickRow) => r.over, render: (r: PickRow) => <span className={r.over > 5 ? 'up' : r.over < -5 ? 'down' : ''} style={{ fontSize: 13 }}>{r.over >= 0 ? '+' : ''}{Math.round(r.over)}</span>, info: 'Value now minus what GLDL picks around that slot are usually worth. Positive means the pick beat its spot.' },
   ...(currentSeason ? [{ key: 'label', label: 'Result', value: (r: PickRow) => pickLabel(r, currentSeason), render: (r: PickRow) => { const l = pickLabel(r, currentSeason); return <span className={`tag lbl-${l}`} title={PICK_LABELS[l]}>{l === 'early' ? 'too early' : l === 'miss' ? 'below slot' : l}</span>; }, info: 'Steal, hit, below slot, bust or too early. Hover a tag for its definition.' }] : []),
@@ -72,7 +73,7 @@ export function DraftClass({ season }: { season: string }) {
         <DataTable rows={drafters} rowKey={(x) => x.people.join('+')} initial={{ key: 'over', dir: 'desc' }} cols={[
           { key: 'who', label: 'Drafter', value: (x) => teamPeopleLabel(x.people), render: (x) => <span className="who"><TeamBadge people={x.people} size="sm" />{teamPeopleLabel(x.people)}</span> },
           { key: 'picks', label: 'Picks', num: true, value: (x) => x.picks },
-          { key: 'counted', label: 'Counted', num: true, value: (x) => x.counted, render: (x) => x.counted.toFixed(0), info: 'Lineup points the whole class has given its drafter.' },
+          { key: 'counted', label: 'Counted', num: true, value: (x) => x.counted, render: (x) => x.counted.toFixed(dp()), info: 'Lineup points the whole class has given its drafter.' },
           { key: 'value', label: 'Value now', num: true, value: (x) => x.value, render: (x) => Math.round(x.value) },
           { key: 'over', label: 'vs slots', num: true, value: (x) => x.over, render: (x) => <span className={x.over > 5 ? 'up' : x.over < -5 ? 'down' : ''} style={{ fontSize: 13 }}>{x.over >= 0 ? '+' : ''}{Math.round(x.over)}</span>, info: 'Total value now minus what those slots usually produce. Accounts for having earlier or more picks.' },
           { key: 'best', label: 'Best pick', render: (x) => x.best ? <Link to={`/explore/player/${x.best.pid}`}>{playerName(players.data, x.best.pid)}</Link> : '—', hideMobile: true },

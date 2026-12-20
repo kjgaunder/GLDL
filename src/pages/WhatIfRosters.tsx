@@ -1,3 +1,4 @@
+import { dp } from '../lib/format';
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useValues } from './valueData';
@@ -12,7 +13,7 @@ import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
 import type { PersonId } from '../data/league';
 
-const n1 = (x: number) => (Math.round(x * 10) / 10).toFixed(0);
+const n1 = (x: number) => (Math.round(x * 10) / 10).toFixed(dp());
 const r0 = (x: number | null | undefined) => (x == null ? '—' : String(Math.round(x)));
 
 /** "What could have been": a team's draft picks, free-agent adds and trades, replayed with hindsight. */
