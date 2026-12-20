@@ -80,6 +80,8 @@ The connection check page lists these, and they also show next to the affected d
 
 Run **`supabase/UPDATE-4.sql`** once in Supabase → SQL Editor (safe to run again). It adds the `value_snapshots` table that stores one row per player per day: Win-Now, Dynasty and Trade ratings, ranks, confidence and the model version. The first signed-in member to open Player values each day saves that day's snapshot from their browser; nobody can write a past date, and rows are never changed. History charts and 30-day risers/fallers read only recorded days.
 
+Run **`supabase/UPDATE-5.sql`** once in Supabase → SQL Editor (safe to run again). It lets an official save rebuilt past values (Official panel → Settings → Rebuild past values): one set per regular-season week since 2022, worked out from Sleeper's weekly stats with GLDL scoring only. They're stored under a separate `rebuilt-` model name, can only be saved by officials, and never overwrite anything.
+
 The engine lives in `src/lib/valuation.ts` (weights and curves in `MODEL`). Every screen reads it through `src/lib/values.ts`. Officials see a diagnostics table on Player values with every input behind a rating. Not connected yet: outside dynasty market prices (needs a source whose terms allow it), GLDL trade-market premiums, snap and usage data.
 
 ## Update 3 (December 20, 2026)

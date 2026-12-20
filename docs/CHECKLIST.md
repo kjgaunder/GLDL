@@ -109,3 +109,15 @@ Status: [x] done and verified · [~] partly done (see note) · [ ] not started �
 - [x] 2026 supplemental draft (Feb 20, 2026, Colin / Curtis & Josiah / Creighton): commissioner moves in that window are labeled "Supplemental draft (held in person)", listed on Draft classes in Sleeper entry order, and never counted as manager moves.
 - [x] Projected awards: projected finish for MVP (points per rostered week over the full season) and team totals at current pace while games remain.
 - [x] Calendar month view redone (color chips by type, legend, Today button, tap a day for details). Player value meters are now ten colored squares with the number beside them.
+- [x] Dec 20 late morning: trade sort as chips (scrolls to the list) with leaderboards folded; Picks owned by team (counts per round, sortable) or one round at a time in projected order; Season Wrapped compare (every team ranked on the current card, or one team side by side); What could have been waivers limited to same-position players who were truly free, plain-language cards for waivers and trades; Team strength shows QB/RB/WR/TE/K/DEF plus Starters and Backups ranks (K/DEF rated on this-season value); IR slot vs Sleeper injury designation labeled separately.
+- [x] Head-to-head: every stat links to an all-teams view (/explore/h2h/all: record grid plus ranked lists). Used % bars sit under the number. Player weekly form shows each week's points and the average GLDL starter at his position. Incoming prospects table on the Draft center. Manager pages filter to one season.
+
+## Dec 20 extras batch
+- [x] Search everything (magnifier in the header, or press / ): pages, managers, teams, players, trades
+- [x] Daily value snapshot saved once a day when any signed-in member opens the site (not in test mode)
+- [x] Rebuilt past values: Official panel → Settings → "Rebuild past values" (every regular-season week since 2022, GLDL model only, labeled rebuilt; dashed line on player value charts). Needs UPDATE-5.sql.
+- [x] Meeting agenda builder (Meeting mode → Agenda): pulls rule proposals, open votes, punishment submissions; tick off, reorder, add items, print
+- [x] Simple artwork: section header strips, trophy art in the trophy room, award badges, empty-state drawing (all in src/components/art.tsx so they can be swapped)
+- [x] Dark mode checked on the new pages; search closes when you change pages
+- [x] Game-day win odds were already on matchup cards ("% chance to win")
+- [x] Numbers rounded to whole numbers across the site (scores, points, averages, ages, percentages). Two decimals only where rounding would hide the answer: two different scores that round to the same number, or a margin under one point. Luck, expected wins and lottery odds keep one decimal.
