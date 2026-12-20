@@ -26,6 +26,7 @@ export const RULEBOOK_2027: Rulebook = {
           ['Assistant to the Commissioner', 'Kyle Gaunder', 'Administers Sleeper and serves as backup'],
         ]),
         p('If the Commissioner is a party to a dispute, the Co-Commissioner makes the final ruling. If the Co-Commissioner cannot rule, the Assistant decides.'),
+        p('If the Commissioner, Co-Commissioner and Assistant to the Commissioner are all involved in a dispute, a league-wide vote decides the outcome. Each team has one vote and the usual six-of-ten threshold applies.'),
       ] },
       { id: 'A2', title: 'Manager responsibilities', blocks: [
         p('Each team manages its roster, sets lineups, drafts, trades and votes. Stay active, respect other managers and keep trash talk friendly. Use the League Group Chat for announcements and side chats or Sleeper messages for trade discussions.'),
@@ -37,7 +38,6 @@ export const RULEBOOK_2027: Rulebook = {
       { id: 'A4', title: 'Proposals and rule changes', blocks: [
         p('August dates are tentative. By August 1 at 11:59 PM ET, each manager may send the Commissioner one punishment proposal and any number of rule proposals. Late submissions are excluded. The Commissioner posts rule proposals in the League Group Chat on August 4 at 8 PM ET. Punishment ideas stay private until the meeting.'),
         p('At the annual meeting, a League Official presents each rule for discussion. Absent teams must submit votes to an official before the meeting. Each team has one vote. A rule needs six of ten Pass votes. A coin flip settles a 5–5 tie between two options. Changes apply to the upcoming season unless stated otherwise.'),
-        p('On Draft Lottery Day, the Commissioner may call a brief text vote in the League Group Chat on priority offseason changes. The same six-vote threshold applies.'),
       ] },
     ] },
     { letter: 'B', title: 'Annual meeting & punishment', page: 5, rules: [

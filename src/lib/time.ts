@@ -49,3 +49,28 @@ export function relTime(from: Date, to: Date) {
   const label = `${unit[0]} ${unit[1]}${unit[0] === 1 || unit[1] === 'sec' || unit[1] === 'min' || unit[1] === 'hr' ? '' : 's'}`;
   return s >= 0 ? `in ${label}` : `${label} ago`;
 }
+
+/** "Sunday, February 14, 2027 at 6:00 PM ET" — the one long format used anywhere a date is being edited. */
+export function fmtLong(d: Date) {
+  const day = new Intl.DateTimeFormat('en-US', { timeZone: LEAGUE_TZ, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(d);
+  const t = new Intl.DateTimeFormat('en-US', { timeZone: LEAGUE_TZ, hour: 'numeric', minute: '2-digit' }).format(d);
+  return `${day} at ${t} ET`;
+}
+/** Same for a wall-clock date and optional time in Eastern. */
+export function fmtLongET(ymd: string | null | undefined, hm?: string | null) {
+  if (!ymd) return 'No date set';
+  if (!hm) return `${new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(`${ymd}T12:00:00Z`))} (no time)`;
+  return fmtLong(etToDate(ymd, hm.slice(0, 5)));
+}
+/** ISO instant -> value for <input type="datetime-local"> in Eastern time, whatever the device's zone. */
+export function toEtInput(iso?: string | null) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const hm = new Intl.DateTimeFormat('en-GB', { timeZone: LEAGUE_TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
+  return `${ymdET(d)}T${hm}`;
+}
+/** <input type="datetime-local"> value read as Eastern time -> ISO instant. */
+export function fromEtInput(v: string) {
+  const [ymd, hm] = v.split('T');
+  return etToDate(ymd, hm || '00:00').toISOString();
+}

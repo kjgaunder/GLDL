@@ -10,6 +10,8 @@ export const sb: SupabaseClient | null = url && key && !isFixtureMode() ? create
 export const backendReady = !!sb;
 export type { Session };
 
+export interface KeeperRow { team_id: string; player_ids: string[]; status: 'draft' | 'submitted' | 'final'; updated_at: string; submitted_at: string | null; official_note: string | null; mine: boolean }
+export interface RetireRow { id: string; member_name: string; team_id: string; reason: string | null; message: string | null; effective: string | null; status: 'pending' | 'withdrawn' | 'acknowledged' | 'completed' | 'declined'; created_at: string; reviewed_at: string | null; review_note: string | null; mine: boolean }
 export interface Member { id: string; user_id: string; email: string; person_id: string; display_name: string; team_id: string; official_rank: 1 | 2 | 3 | null; active: boolean }
 
 async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -83,6 +85,20 @@ export const api = {
   lotteryPrepare: (season: string, inputs: unknown, flags: string[]) => rpc<void>('lottery_prepare', { p_season: season, p_inputs: inputs, p_flags: flags }),
   lotteryClearFlags: (season: string, note: string) => rpc<void>('lottery_clear_flags', { p_season: season, p_note: note }),
   lotteryLock: (season: string) => rpc<void>('lottery_lock', { p_season: season }),
+  lotteryUnlock: (season: string, reason: string) => rpc<void>('lottery_unlock', { p_season: season, p_reason: reason }),
+  // password reset codes
+  issueReset: (member: string) => rpc<string>('issue_password_reset', { p_member: member }),
+  redeemReset: (email: string, code: string, pw: string) => rpc<boolean>('redeem_password_reset', { p_email: email, p_code: code, p_new_password: pw }),
+  // keepers
+  keeperDeadline: (season: string) => rpc<string>('keeper_deadline', { p_season: season }),
+  saveKeepers: (season: string, players: string[], submit: boolean) => rpc<void>('save_keepers', { p_season: season, p_players: players, p_submit: submit }),
+  keepers: (season: string) => rpc<KeeperRow[]>('visible_keepers', { p_season: season }),
+  officialKeepers: (season: string, team: string, players: string[], status: string, note: string) => rpc<void>('official_set_keepers', { p_season: season, p_team: team, p_players: players, p_status: status, p_note: note }),
+  // retirement
+  requestRetire: (reason: string, message: string, effective: string) => rpc<string>('request_retire', { p_reason: reason, p_message: message, p_effective: effective }),
+  withdrawRetire: (id: string) => rpc<void>('withdraw_retire', { p_id: id }),
+  retireRequests: () => rpc<RetireRow[]>('visible_retire_requests', {}),
+  reviewRetire: (id: string, status: string, note: string) => rpc<void>('review_retire', { p_id: id, p_status: status, p_note: note }),
   lotteryDraw: (season: string) => rpc<LotteryRow['results']>('lottery_draw', { p_season: season }),
   validateSchedule: (weeks: unknown, minGap: number) => rpc<string[]>('validate_schedule', { p_weeks: weeks, p_min_gap: minGap }),
   saveSchedule: (season: string, weeks: unknown, minGap: number) => rpc<string>('save_schedule', { p_season: season, p_weeks: weeks, p_min_gap: minGap }),

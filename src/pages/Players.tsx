@@ -28,8 +28,9 @@ export default function PlayersHub() {
   const top = useMemo(() => (vals ? [...owner.keys()].map((id) => vals.get(id)).filter((v): v is NonNullable<typeof v> => !!v && (pos === 'ALL' || v.pos === pos)).sort((a, b) => b.value - a.value).slice(0, 60) : []), [vals, owner, pos]);
 
   const tiles: [string, string, string][] = [
+    ['/players/values', 'Dynasty values', 'Every player ranked, with rookies and win-now'],
     ['/free-agents', 'Free agents', 'Who’s available, with points and projections'],
-    ['/explore/usage', 'Points that counted', 'Started vs benched, sat out, should have started'],
+    ['/explore/usage', 'Started vs. Bench Points', 'Started vs benched, sat out, should have started'],
     ['/rosters', 'Team strength', 'Every team compared by position'],
     ['/rosters?tab=side', 'Rosters side by side', 'All ten rosters, one position at a time'],
     ['/rosters?tab=ir', 'IR, taxi & limits', 'Who’s stashed and who qualifies'],
@@ -51,12 +52,12 @@ export default function PlayersHub() {
         {tiles.map(([to, t, d], i) => <Link key={to} to={to} className="tile rise" style={{ ['--i' as string]: i }}><b>{t}</b><span>{d}</span></Link>)}
       </div>
       <section>
-        <div className="sechead"><h2>Most valuable on GLDL rosters</h2><span className="eyebrow">Estimated</span></div>
+        <div className="sechead"><h2>Most valuable on GLDL rosters</h2><Link to="/players/values" className="eyebrow">All players, with paging ›</Link></div>
         <div className="chips" role="tablist" aria-label="Position" style={{ marginBottom: 8 }}>{['ALL', ...VPOS].map((p) => <button key={p} role="tab" aria-selected={pos === p} className={`chip ${pos === p ? 'on' : ''}`} onClick={() => setPos(p)}>{p}</button>)}</div>
         {loading && !vals ? <Skeleton rows={8} /> : !vals ? <div className="card empty">Values need Sleeper’s season stats, which didn’t load.</div> : (
           <DataTable rows={top} rowKey={(v) => v.pid} initial={{ key: 'value', dir: 'desc' }} cols={[
             { key: 'rk', label: '#', render: (_v, i) => <span className="rk">{i + 1}</span> },
-            { key: 'name', label: 'Player', value: (v) => playerName(players.data, v.pid), render: (v) => <span><span className={`pos ${v.pos}`}>{v.pos}</span> <Link to={`/explore/player/${v.pid}`}>{playerName(players.data, v.pid)}</Link></span> },
+            { key: 'name', label: 'Player', value: (v) => playerName(players.data, v.pid), render: (v) => <span><span className={`pos ${v.pos}`}>{v.pos}</span> <Link to={`/explore/player/${v.pid}`}>{playerName(players.data, v.pid)}</Link>{v.rookie && <span className="tag rookie">ROOKIE</span>}</span> },
             { key: 'owner', label: 'Team', value: (v) => owner.get(v.pid)?.label, render: (v) => { const o = owner.get(v.pid)!; return <Link to={`/team/${cur!.season}/${o.rid}`} className="who" style={{ color: 'inherit', textDecoration: 'none' }}><TeamBadge people={o.people} size="sm" /><span className="hide-m">{teamPeopleLabel(o.people)}</span></Link>; } },
             { key: 'age', label: 'Age', num: true, value: (v) => v.age ?? null, render: (v) => v.age ?? '—' },
             { key: 'ppg', label: 'PPG', num: true, value: (v) => v.ppg, render: (v) => (v.games ? v.ppg.toFixed(1) : '—'), info: 'Points per game in GLDL scoring, this season blended with last.' },

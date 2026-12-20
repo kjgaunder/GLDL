@@ -5,6 +5,7 @@ import { playerName, playerPositions } from '../lib/allData';
 import { production, parsePick, type MoveEvent } from '../lib/moves';
 import { teamPeopleLabel, type SeasonData } from '../lib/model';
 import { DataTable, Skeleton, TeamBadge } from '../components/kit';
+import { pickLabel, PICK_LABELS } from '../lib/draftGrades';
 
 export interface PickRow { e: MoveEvent; pid: string; season: string; round: number; slot: number; pickNo: number; people: string[]; teamName: string; orig: number; to: number; counted: number; total: number; value: number; expected: number; over: number }
 
@@ -28,7 +29,7 @@ export function usePickRows() {
   return { ...V, rows };
 }
 
-const pickCols = (players: Parameters<typeof playerName>[0], showSeason: boolean) => [
+const pickCols = (players: Parameters<typeof playerName>[0], showSeason: boolean, currentSeason?: string) => [
   { key: 'pick', label: 'Pick', value: (r: PickRow) => r.season + String(r.pickNo).padStart(3, '0'), render: (r: PickRow) => <span className="rk">{showSeason ? `${r.season} ` : ''}{r.round}.{String(r.slot).padStart(2, '0')}</span> },
   { key: 'player', label: 'Player', value: (r: PickRow) => playerName(players, r.pid), render: (r: PickRow) => <span><span className={`pos ${playerPositions(players, r.pid)[0] ?? ''}`}>{playerPositions(players, r.pid)[0] ?? '?'}</span> <Link to={`/explore/player/${r.pid}`}>{playerName(players, r.pid)}</Link></span> },
   { key: 'by', label: 'Drafted by', value: (r: PickRow) => teamPeopleLabel(r.people), render: (r: PickRow) => <span className="who"><TeamBadge people={r.people} size="sm" /><span className="hide-m">{teamPeopleLabel(r.people)}</span>{r.orig !== r.to && <span className="tag">traded pick</span>}</span> },
@@ -36,15 +37,16 @@ const pickCols = (players: Parameters<typeof playerName>[0], showSeason: boolean
   { key: 'total', label: 'GLDL pts', num: true, value: (r: PickRow) => r.total, render: (r: PickRow) => r.total.toFixed(1), hideMobile: true, info: 'Every point he has scored on any GLDL roster since the draft, starting or not.' },
   { key: 'value', label: 'Value now', num: true, value: (r: PickRow) => r.value, render: (r: PickRow) => Math.round(r.value), info: 'Today’s estimated value (see Trade lab → How it works).' },
   { key: 'over', label: 'vs slot', num: true, value: (r: PickRow) => r.over, render: (r: PickRow) => <span className={r.over > 5 ? 'up' : r.over < -5 ? 'down' : ''} style={{ fontSize: 13 }}>{r.over >= 0 ? '+' : ''}{Math.round(r.over)}</span>, info: 'Value now minus what GLDL picks around that slot are usually worth. Positive means the pick beat its spot.' },
+  ...(currentSeason ? [{ key: 'label', label: 'Result', value: (r: PickRow) => pickLabel(r, currentSeason), render: (r: PickRow) => { const l = pickLabel(r, currentSeason); return <span className={`tag lbl-${l}`} title={PICK_LABELS[l]}>{l === 'early' ? 'too early' : l === 'miss' ? 'below slot' : l}</span>; }, info: 'Steal, hit, below slot, bust or too early. Hover a tag for its definition.' }] : []),
 ];
 
 export function BestPicks() {
-  const { rows, players, loading } = usePickRows();
+  const { rows, players, loading, cur } = usePickRows();
   const top = [...rows].sort((a, b) => b.over - a.over).slice(0, 25);
   return (
     <section>
       <div className="sechead"><h2>Best draft picks</h2><span className="eyebrow">By value over the slot</span></div>
-      {loading && !rows.length ? <Skeleton rows={6} /> : !rows.length ? <div className="card empty">Draft data loads from Sleeper.</div> : <DataTable rows={top} rowKey={(r) => r.e.id} initial={{ key: 'over', dir: 'desc' }} cols={pickCols(players.data, true)} />}
+      {loading && !rows.length ? <Skeleton rows={6} /> : !rows.length ? <div className="card empty">Draft data loads from Sleeper.</div> : <DataTable rows={top} rowKey={(r) => r.e.id} initial={{ key: 'over', dir: 'desc' }} cols={pickCols(players.data, true, cur?.season)} />}
       <p className="muted" style={{ fontSize: 12.5 }}>Sort by Counted to see which picks actually put points on the board for the team that made them.</p>
     </section>
   );
@@ -52,7 +54,7 @@ export function BestPicks() {
 
 /** Draft-class hindsight for one season: every drafter's haul, then every pick. Numbers only, no letter grades. */
 export function DraftClass({ season }: { season: string }) {
-  const { rows, players } = usePickRows();
+  const { rows, players, cur } = usePickRows();
   const list = rows.filter((r) => r.season === season);
   if (!list.length) return null;
   const by = new Map<string, { people: string[]; teamName: string; picks: number; counted: number; value: number; over: number; best?: PickRow }>();
@@ -78,7 +80,7 @@ export function DraftClass({ season }: { season: string }) {
       </section>
       <section>
         <div className="sechead"><h3>Every pick</h3></div>
-        <DataTable rows={list} rowKey={(r) => r.e.id} initial={{ key: 'pick', dir: 'asc' }} cols={pickCols(players.data, false)} />
+        <DataTable rows={list} rowKey={(r) => r.e.id} initial={{ key: 'pick', dir: 'asc' }} cols={pickCols(players.data, false, cur?.season)} />
       </section>
     </>
   );

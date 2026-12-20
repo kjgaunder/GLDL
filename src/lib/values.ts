@@ -39,9 +39,21 @@ export function ageFactor(pos: string, age?: number) {
   return row.find(([a]) => age <= a)![1];
 }
 
-export interface PVal { pid: string; pos: VPos; value: number; ppg: number; games: number; par: number; age?: number; ageF: number; basis: 'production' | 'rank' | 'none'; team?: string | null }
+export interface PVal { pid: string; pos: VPos; value: number; ppg: number; games: number; par: number; age?: number; ageF: number; basis: 'production' | 'rank' | 'none'; team?: string | null; now: number; rookie: boolean }
 
-export function playerValues(players: Record<string, SPlayer>, cur: SStatLine[] | undefined, prev: SStatLine[] | undefined, scoring: Record<string, number>, slots: string[], teams: number): Map<string, PVal> {
+/**
+ * Dynasty horizon: this season and the next two, each weighted 1, 0.8, 0.64 and adjusted for the age the player
+ * will be, then scaled back to one season. A 23-year-old keeps (or gains) value; a 30-year-old running back fades.
+ */
+export const HORIZON = [1, 0.8, 0.64];
+export function horizonFactor(pos: string, age?: number) {
+  if (age == null) return ageFactor(pos, age);
+  const tot = HORIZON.reduce((a, b) => a + b, 0);
+  return HORIZON.reduce((s, w, y) => s + w * ageFactor(pos, age + y), 0) / tot;
+}
+
+export function playerValues(players: Record<string, SPlayer>, cur: SStatLine[] | undefined, prev: SStatLine[] | undefined, scoring: Record<string, number>, slots: string[], teams: number, opts: { ageOffset?: number } = {}): Map<string, PVal> {
+  const ageOf = (p: SPlayer) => (p.age == null ? undefined : p.age - (opts.ageOffset ?? 0));
   const pg = (lines?: SStatLine[]) => {
     const m = new Map<string, { pts: number; gp: number }>();
     for (const l of lines ?? []) { const gp = l.stats?.gp ?? 0; if (gp > 0) m.set(l.player_id, { pts: fantasyPoints(l.stats, scoring), gp }); }
@@ -69,11 +81,13 @@ export function playerValues(players: Record<string, SPlayer>, cur: SStatLine[] 
   const out = new Map<string, PVal>();
   for (const r of rows) {
     const p = players[r.pid];
-    const ageF = ageFactor(r.pos, p.age);
+    const ageF = horizonFactor(r.pos, ageOf(p));
+    const rookie = p.years_exp === 0;
     if (r.games >= 4) {
       const par = r.ppg - repl[r.pos];
+      const now = Math.max(0, par * 17);
       const value = Math.max(0, par * 17 * ageF);
-      out.set(r.pid, { pid: r.pid, pos: r.pos, value, ppg: r.ppg, games: r.games, par, age: p.age, ageF, basis: 'production', team: p.team });
+      out.set(r.pid, { pid: r.pid, pos: r.pos, value, ppg: r.ppg, games: r.games, par, age: ageOf(p), ageF, basis: 'production', team: p.team, now, rookie });
     }
   }
   // rank-based placement for rookies and players without enough games: the established value at the same rank order
@@ -83,10 +97,10 @@ export function playerValues(players: Record<string, SPlayer>, cur: SStatLine[] 
     if (out.has(r.pid)) continue;
     const p = players[r.pid];
     const rank = p.search_rank ?? 9999;
-    if (rank >= 9999 || !p.team) { out.set(r.pid, { pid: r.pid, pos: r.pos, value: 0, ppg: r.ppg, games: r.games, par: 0, age: p.age, ageF: 1, basis: 'none', team: p.team }); continue; }
+    if (rank >= 9999 || !p.team) { out.set(r.pid, { pid: r.pid, pos: r.pos, value: 0, ppg: r.ppg, games: r.games, par: 0, age: ageOf(p), ageF: 1, basis: 'none', team: p.team, now: 0, rookie: p.years_exp === 0 }); continue; }
     const ahead = estByRank.filter((x) => x.rank < rank).length;
     const v = (sortedVals[ahead] ?? 0) * 0.85; // unproven discount
-    out.set(r.pid, { pid: r.pid, pos: r.pos, value: v, ppg: r.ppg, games: r.games, par: 0, age: p.age, ageF: ageFactor(r.pos, p.age), basis: 'rank', team: p.team });
+    out.set(r.pid, { pid: r.pid, pos: r.pos, value: v, ppg: r.ppg, games: r.games, par: 0, age: ageOf(p), ageF: horizonFactor(r.pos, ageOf(p)), basis: 'rank', team: p.team, now: 0, rookie: p.years_exp === 0 });
   }
   return out;
 }
@@ -117,3 +131,16 @@ export function pickValue(curve: number[], season: string, round: number, slot: 
 }
 
 export const pickLabel = (asset: string) => { const p = parsePick(asset); return `${p.season} round ${p.round}`; };
+
+/**
+ * Today's value of any asset id: a player, or a pick (a used pick is worth the player it became, so a pick and
+ * the player drafted with it are never counted twice). Returns null when nothing is known, never a made-up zero.
+ */
+export function assetValueNow(asset: string, ctx: { vals: Map<string, PVal>; curve?: number[]; drafted: Map<string, string>; currentSeason: string; teams: number }): number | null {
+  if (asset.startsWith('player:')) return ctx.vals.get(asset.slice(7))?.value ?? null;
+  const used = ctx.drafted.get(asset); if (used) return ctx.vals.get(used)?.value ?? null;
+  if (!ctx.curve) return null;
+  const p = parsePick(asset);
+  return pickValue(ctx.curve, p.season, p.round, null, ctx.currentSeason, ctx.teams);
+}
+export const draftedMap = (events: MoveEvent[]) => new Map(events.filter((e) => e.kind === 'draft' && e.draft).map((e) => [e.draft!.pick, e.legs[0].asset.slice(7)]));

@@ -21,15 +21,15 @@ export interface STransaction {
   transaction_id: string; type: 'trade' | 'waiver' | 'free_agent' | 'commissioner'; status: string; created: number; status_updated?: number; leg: number;
   roster_ids: number[]; adds: Record<string, number> | null; drops: Record<string, number> | null;
   draft_picks: { season: string; round: number; roster_id: number; previous_owner_id: number; owner_id: number }[];
-  waiver_budget?: unknown[]; settings?: { waiver_bid?: number } | null;
+  settings?: Record<string, unknown> | null;
 }
 export interface SDraft { draft_id: string; season: string; type: string; status: string; start_time?: number; last_picked?: number; slot_to_roster_id?: Record<string, number> | null; settings?: { rounds?: number; teams?: number } }
 export interface SDraftPick { player_id: string; picked_by: string; roster_id: string | number; round: number; draft_slot: number; pick_no: number; metadata?: { first_name?: string; last_name?: string; position?: string; team?: string } }
 export interface EspnArticle { headline: string; description?: string; published: string; links?: { web?: { href?: string } }; categories?: { type?: string; description?: string; athleteId?: number }[]; premium?: boolean }
 export interface SGame { status: 'complete' | 'pre_game' | 'in_game' | string; date: string; home: string; away: string; week: number; game_id: string }
 export interface SStatLine { player_id: string; week?: number; season?: string; team?: string; opponent?: string; date?: string; game_id?: string; stats: Record<string, number>; player?: { first_name?: string; last_name?: string; position?: string; team?: string; injury_status?: string | null } }
-export interface SNflState { week: number; season: string; season_type: string; display_week?: number; leg?: number; previous_season?: string; season_start_date?: string }
-export interface SPlayer { player_id: string; full_name?: string; first_name?: string; last_name?: string; position?: string; team?: string | null; fantasy_positions?: string[]; age?: number; years_exp?: number; college?: string; height?: string; weight?: string; number?: number; active?: boolean; status?: string; injury_status?: string | null; injury_body_part?: string | null; injury_notes?: string | null; depth_chart_position?: string | null; depth_chart_order?: number | null; search_rank?: number; news_updated?: number | null; birth_date?: string }
+export interface SNflState { week: number; season: string; season_type: string; league_season?: string; display_week?: number; leg?: number; previous_season?: string; season_start_date?: string }
+export interface SPlayer { player_id: string; full_name?: string; first_name?: string; last_name?: string; position?: string; team?: string | null; fantasy_positions?: string[]; age?: number; years_exp?: number; college?: string; height?: string; weight?: string; number?: number; active?: boolean; status?: string; injury_status?: string | null; injury_body_part?: string | null; injury_notes?: string | null; depth_chart_position?: string | null; depth_chart_order?: number | null; search_rank?: number; news_updated?: number | null; birth_date?: string; metadata?: Record<string, string> | null }
 
 export type ApiErrorKind = 'network' | 'http' | 'parse';
 export class ApiError extends Error {
@@ -97,7 +97,7 @@ export const sleeper = {
   seasonStats: (season: string, ttl = TTL.hour) => get<SStatLine[]>(`${ROOT}/stats/nfl/${season}?season_type=regular${POS_Q}`, ttl),
   playerWeekly: (pid: string, season: string) => get<Record<string, SStatLine | null>>(`${ROOT}/stats/nfl/player/${pid}?season_type=regular&season=${season}&grouping=week`, TTL.hour),
   schedule: (season: string, ttl = 10 * MIN) => get<SGame[]>(`${ROOT}/schedule/nfl/regular/${season}`, ttl),
-  trending: (kind: 'add' | 'drop') => get<{ player_id: string; count: number }[]>(`/players/nfl/trending/${kind}?lookback_hours=24&limit=15`, 30 * MIN),
+  trending: (kind: 'add' | 'drop', limit = 15) => get<{ player_id: string; count: number }[]>(`/players/nfl/trending/${kind}?lookback_hours=24&limit=${limit}`, 30 * MIN),
   espnNews: () => get<{ articles: EspnArticle[] }>('https://site.api.espn.com/apis/site/v2/sports/football/nfl/news?limit=40', 15 * MIN),
   players: () => get<Record<string, SPlayer>>('/players/nfl', TTL.day), // ~5 MB: at most daily
 };

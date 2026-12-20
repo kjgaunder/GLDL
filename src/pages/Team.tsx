@@ -12,7 +12,7 @@ import { isFixtureMode } from '../lib/fixtures';
 import { useValues } from './valueData';
 import { teamStrength } from './Rosters';
 
-const KIND: Record<string, string> = { trade: 'Trade', waiver: 'Waiver claim', free_agent: 'Free agent', commissioner: 'Commissioner move', draft: 'Draft' };
+const KIND: Record<string, string> = { trade: 'Trade', waiver: 'Waiver claim', free_agent: 'Free agent', commissioner: 'Commissioner move', draft: 'Draft', admin_pick: 'Administrative change' };
 
 /** How a player came to this roster: latest add to it, or the 2021 startup roster as seen in 2022 Week 1. */
 export function acquisition(pid: string, t: Team, events: MoveEvent[] | undefined, wr: WeekRoster[] | undefined, seasons: SeasonData[]) {
@@ -20,9 +20,9 @@ export function acquisition(pid: string, t: Team, events: MoveEvent[] | undefine
   const mine = (season: string, rid: number | null) => rid != null && peopleOf(season, rid).some((p) => t.people.includes(p));
   const ev = [...(events ?? [])].reverse().find((e) => e.season <= t.season && e.legs.some((l) => l.asset === `player:${pid}` && mine(e.season, l.to)));
   if (ev) {
-    const bid = ev.kind === 'waiver' && ev.bid != null ? ` ($${ev.bid})` : '';
+    if (ev.kind === 'import') return { label: 'Original roster', sub: '2021 startup · imported Jul 5, 2022', order: 202100 };
     const d = ev.kind === 'draft' && ev.draft ? ` ${ev.draft.round}.${String(((ev.draft.pickNo - 1) % 10) + 1).padStart(2, '0')}` : '';
-    return { label: `${KIND[ev.kind] ?? ev.kind}${d}${bid}`, sub: `${ev.season}${ev.kind === 'draft' ? '' : ` · Wk ${ev.leg}`}`, id: ev.kind === 'trade' ? ev.id : undefined, order: Number(ev.season) * 100 + ev.leg };
+    return { label: `${KIND[ev.kind] ?? ev.kind}${d}`, sub: `${ev.season}${ev.kind === 'draft' ? '' : ` · Wk ${ev.leg}`}`, id: ev.kind === 'trade' ? ev.id : undefined, order: Number(ev.season) * 100 + ev.leg };
   }
   const first = wr?.filter((w) => w.season === '2022' && w.week === 1).find((w) => w.players.includes(pid) && mine('2022', w.roster));
   if (first) return { label: 'Original roster', sub: '2021 startup', order: 202100 };

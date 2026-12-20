@@ -71,24 +71,26 @@ export function headToHead(a: PersonId, b: PersonId, games: Game[]): H2H {
 
 export interface RecordEntry { label: string; value: string; who: string; game?: Game; season?: string; detail?: string }
 
-export function recordBook(games: Game[], rows: HistSeason[], name: (p: PersonId[]) => string) {
+export function recordBook(games: Game[], rows: HistSeason[], name: (p: PersonId[]) => string, limit = 10) {
   const single = games.filter((g) => g.final && g.weeks.length === 1);
   const sides = single.flatMap((g) => [{ g, s: g.a, o: g.b }, { g, s: g.b, o: g.a }]);
   const best = <T,>(arr: T[], f: (x: T) => number) => [...arr].sort((x, y) => f(y) - f(x));
   const scoring = best(sides, (x) => x.s.points);
+  const res = (s: { points: number }, o: { points: number }) => (s.points > o.points ? 'won vs' : s.points < o.points ? 'lost to' : 'tied');
+  const wl = (g: Game) => (g.a.points >= g.b.points ? [g.a, g.b] : [g.b, g.a]);
   const out: Record<string, RecordEntry[]> = {};
   const fmtG = (g: Game) => `${g.season} Wk ${g.weeks.join('–')}${g.type !== 'regular' ? ` · ${g.label ?? g.type}` : ''}`;
-  out['Highest single-week score'] = scoring.slice(0, 5).map((x) => ({ label: fmtG(x.g), value: x.s.points.toFixed(2), who: name(x.s.people), game: x.g, detail: `vs ${name(x.o.people)} (${x.o.points.toFixed(2)})` }));
-  out['Lowest single-week score'] = [...scoring].reverse().filter((x) => x.s.points > 0).slice(0, 5).map((x) => ({ label: fmtG(x.g), value: x.s.points.toFixed(2), who: name(x.s.people), game: x.g, detail: `vs ${name(x.o.people)}` }));
+  out['Highest single-week score'] = scoring.slice(0, limit).map((x) => ({ label: fmtG(x.g), value: x.s.points.toFixed(2), who: name(x.s.people), game: x.g, detail: `${res(x.s, x.o)} ${name(x.o.people)} (${x.o.points.toFixed(2)})` }));
+  out['Lowest single-week score'] = [...scoring].reverse().filter((x) => x.s.points > 0).slice(0, limit).map((x) => ({ label: fmtG(x.g), value: x.s.points.toFixed(2), who: name(x.s.people), game: x.g, detail: `${res(x.s, x.o)} ${name(x.o.people)} (${x.o.points.toFixed(2)})` }));
   const losers = sides.filter((x) => x.s.points < x.o.points), winners = sides.filter((x) => x.s.points > x.o.points);
-  out['Most points in a loss'] = best(losers, (x) => x.s.points).slice(0, 5).map((x) => ({ label: fmtG(x.g), value: x.s.points.toFixed(2), who: name(x.s.people), game: x.g, detail: `lost to ${name(x.o.people)} (${x.o.points.toFixed(2)})` }));
-  out['Fewest points in a win'] = [...best(winners, (x) => x.s.points)].reverse().filter((x) => x.s.points > 0).slice(0, 5).map((x) => ({ label: fmtG(x.g), value: x.s.points.toFixed(2), who: name(x.s.people), game: x.g, detail: `beat ${name(x.o.people)} (${x.o.points.toFixed(2)})` }));
+  out['Most points in a loss'] = best(losers, (x) => x.s.points).slice(0, limit).map((x) => ({ label: fmtG(x.g), value: x.s.points.toFixed(2), who: name(x.s.people), game: x.g, detail: `lost to ${name(x.o.people)} (${x.o.points.toFixed(2)})` }));
+  out['Fewest points in a win'] = [...best(winners, (x) => x.s.points)].reverse().filter((x) => x.s.points > 0).slice(0, limit).map((x) => ({ label: fmtG(x.g), value: x.s.points.toFixed(2), who: name(x.s.people), game: x.g, detail: `beat ${name(x.o.people)} (${x.o.points.toFixed(2)})` }));
   const combined = single.map((g) => ({ g, c: g.a.points + g.b.points }));
-  out['Highest combined score'] = best(combined, (x) => x.c).slice(0, 5).map(({ g, c }) => ({ label: fmtG(g), value: c.toFixed(2), who: `${name(g.a.people)} vs ${name(g.b.people)}`, game: g, detail: `${g.a.points.toFixed(2)}–${g.b.points.toFixed(2)}` }));
-  const margins = single.map((g) => ({ g, m: Math.abs(g.a.points - g.b.points) }));
-  const wl = (g: Game) => (g.a.points >= g.b.points ? [g.a, g.b] : [g.b, g.a]);
-  out['Biggest blowouts'] = best(margins, (x) => x.m).slice(0, 5).map(({ g, m }) => { const [w, l] = wl(g); return { label: fmtG(g), value: `+${m.toFixed(2)}`, who: name(w.people), game: g, detail: `${w.points.toFixed(2)}–${l.points.toFixed(2)} over ${name(l.people)}` }; });
-  out['Closest games'] = [...margins].sort((x, y) => x.m - y.m).slice(0, 5).map(({ g, m }) => { const [w, l] = wl(g); return { label: fmtG(g), value: m === 0 ? 'Tie' : `+${m.toFixed(2)}`, who: name(w.people), game: g, detail: `${w.points.toFixed(2)}–${l.points.toFixed(2)} over ${name(l.people)}` }; });
+  out['Highest combined score'] = best(combined, (x) => x.c).slice(0, limit).map(({ g, c }) => ({ label: fmtG(g), value: c.toFixed(2), who: (() => { const [w, l] = wl(g); return g.a.points === g.b.points ? `${name(g.a.people)} tied ${name(g.b.people)}` : `Winner ${name(w.people)} · Loser ${name(l.people)}`; })(), game: g, detail: (() => { const [w, l] = wl(g); return `${w.points.toFixed(2)}–${l.points.toFixed(2)}`; })() }));
+  // Margins in whole hundredths so floating-point noise can't reorder close games.
+  const margins = single.map((g) => ({ g, m: Math.abs(Math.round(g.a.points * 100) - Math.round(g.b.points * 100)) / 100 }));
+  out['Biggest blowouts'] = best(margins, (x) => x.m).slice(0, limit).map(({ g, m }) => { const [w, l] = wl(g); return { label: fmtG(g), value: `+${m.toFixed(2)}`, who: `Winner ${name(w.people)}`, game: g, detail: `${w.points.toFixed(2)}–${l.points.toFixed(2)} · Loser ${name(l.people)}` }; });
+  out['Closest games'] = [...margins].sort((x, y) => x.m - y.m).slice(0, limit).map(({ g, m }) => { const [w, l] = wl(g); return { label: fmtG(g), value: m === 0 ? 'Tie' : `+${m.toFixed(2)}`, who: m === 0 ? `${name(w.people)} tied ${name(l.people)}` : `Winner ${name(w.people)}`, game: g, detail: `${w.points.toFixed(2)}–${l.points.toFixed(2)}${m === 0 ? '' : ` · Loser ${name(l.people)}`}` }; });
 
   // Regular-season streaks by manager, chronological across seasons (gaps from missing data break streaks).
   const seq = new Map<PersonId, { r: 'W' | 'L' | 'T'; g: Game }[]>();
@@ -105,15 +107,15 @@ export function recordBook(games: Game[], rows: HistSeason[], name: (p: PersonId
       for (const x of list) { if (x.r === kind) { if (!run) curStart = x.g; run++; if (run > bestRun) { bestRun = run; endAt = x.g; startAt = curStart; } } else run = 0; }
       if (bestRun) res.push({ label: startAt && endAt ? `${fmtG(startAt)} → ${fmtG(endAt)}` : '', value: String(bestRun), who: name([p]), game: endAt });
     }
-    return res.sort((a, b) => +b.value - +a.value).slice(0, 5);
+    return res.sort((a, b) => +b.value - +a.value).slice(0, limit);
   };
   out['Longest winning streaks'] = streaks('W');
   out['Longest losing streaks'] = streaks('L');
 
   const seasonLines = rows.flatMap((s) => s.standings.filter((r) => r.pf != null).map((r) => ({ s, r })));
-  out['Most Points For in a season'] = best(seasonLines, (x) => x.r.pf!).slice(0, 5).map(({ s, r }) => ({ label: `${s.season} regular season`, value: r.pf!.toFixed(2), who: name(r.people), season: s.season, detail: `${r.wins}-${r.losses}` }));
+  out['Most Points For in a season'] = best(seasonLines, (x) => x.r.pf!).slice(0, limit).map(({ s, r }) => ({ label: `${s.season} regular season`, value: r.pf!.toFixed(2), who: name(r.people), season: s.season, detail: `${r.wins}-${r.losses}` }));
   const wp = (r: { wins: number | null; losses: number | null }) => (r.wins ?? 0) / Math.max(1, (r.wins ?? 0) + (r.losses ?? 0));
-  out['Best regular-season record'] = best(seasonLines, (x) => wp(x.r) + x.r.pf! / 1e7).slice(0, 5).map(({ s, r }) => ({ label: `${s.season}`, value: `${r.wins}-${r.losses}`, who: name(r.people), season: s.season, detail: `${r.pf!.toFixed(2)} PF` }));
+  out['Best regular-season record'] = best(seasonLines, (x) => wp(x.r) + x.r.pf! / 1e7).slice(0, limit).map(({ s, r }) => ({ label: `${s.season}`, value: `${r.wins}-${r.losses}`, who: name(r.people), season: s.season, detail: `${r.pf!.toFixed(2)} PF` }));
   return out;
 }
 

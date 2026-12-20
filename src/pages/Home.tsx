@@ -1,19 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLeague } from '../lib/context';
-import { divisionalBracket, standings, DIVISIONAL_FROM, teamPeopleLabel, type SeasonData, type SeasonGames } from '../lib/model';
+import { useAuth } from '../lib/auth';
+import { divisionalBracket, standings, DIVISIONAL_FROM, teamPeopleLabel, type Game, type SeasonData, type SeasonGames } from '../lib/model';
 import { nextDeadline, upcoming } from '../lib/calendar';
 import { useAsync, useNow } from '../lib/hooks';
 import { sleeper, type SPlayer, type STransaction } from '../lib/sleeper';
 import { HISTORY } from '../data/history';
-import { BracketGame, Countdown, DataStatus, EventRow, MatchCard, People, RuleLinks, Trophy, h2hLink, realError } from '../components/ui';
+import { MatchRows, BracketGame, Countdown, DataStatus, EventRow, People, RuleLinks, Trophy, realError } from '../components/ui';
 import { MyTeamPicker, WeekGames, WeeklyAwards } from './HomeParts';
 import { NewsTicker } from './News';
 import { SeasonReview } from './SeasonReview';
 import { StandingsTables } from './League';
 import { fmtDate } from '../lib/time';
 import { api, backendReady } from '../lib/backend';
-import { rulesForSeason, ruleHref } from '../data/seasonRules';
+import { payouts, rulesForSeason, ruleHref } from '../data/seasonRules';
 
 const roundName = (w: number, start: number) => (w === start ? 'Wild Card & opening round' : w === start + 1 ? 'Semifinals & placement games' : w === start + 2 ? 'Championship week' : '');
 
@@ -25,21 +26,30 @@ export default function Home() {
   const live = (phase === 'regular' || phase === 'playoffs') && week > 0 && week < 99;
   const deadline = nextDeadline(now);
   const events = upcoming(now, 5);
+  const nextEv = events[0];
+  const auth = useAuth();
 
   return (
     <>
-      <div className="pagehead">
+      <div className="pagehead home-head">
         <div>
           <div className="eyebrow">{cur ? `${cur.season} season · ${phaseLabel(phase, week, cur)}` : 'Great Lakes Dynasty League'}</div>
-          <h1>{phase === 'playoffs' ? 'Playoffs' : phase === 'regular' ? `Week ${week}` : phase === 'offseason' ? 'Offseason' : 'This week'}</h1>
+          <h1>{greeting(now, auth.member?.display_name)}</h1>
+          <p className="muted" style={{ margin: '2px 0 0', fontSize: 14 }}>{phase === 'playoffs' ? 'The playoffs are on. Here’s where every bracket stands.' : phase === 'regular' ? `Week ${week} of the Great Lakes Dynasty League.` : 'The offseason: lottery, keepers, the meeting and the draft.'}</p>
         </div>
-        <DataStatus states={[current, games, nfl]} live={live} onRefresh={() => { current.refresh(true); games.refresh(true); }} />
+        <Link to="/calendar" className="btn ghost">Calendar</Link>
       </div>
+      {nextEv && (
+        <Link to={`/calendar?event=${nextEv.id}`} className="card next-ev">
+          <div><div className="eyebrow">Next up</div><b>{nextEv.title}</b><div className="muted" style={{ fontSize: 13 }}>{nextEv.whenLabel}</div></div>
+          <div className="mono next-ev-cd">{nextEv.at && nextEv.exact ? <Countdown to={nextEv.at} /> : nextEv.certainty === 'approximate' ? 'date approx.' : ''}<span className="eyebrow">Open in calendar ›</span></div>
+        </Link>
+      )}
       <Announcements />
       <NewsTicker />
       {cur && (phase === 'regular' || phase === 'playoffs') && <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, margin: '-4px 0 8px', flexWrap: 'wrap' }}><MyTeamPicker cur={cur} /><Link to="/scores" className="eyebrow">All weeks & scores ›</Link></div>}
       {err && !cur && <ErrorPanel error={err} />}
-      {deadline && (
+      {deadline && deadline.id !== nextEv?.id && (
         <div className="deadline mini">
           <div className="eyebrow">Next deadline · <RuleLinks text={deadline.rule ?? ''} book={deadline.book} /></div>
           <h3>{deadline.title}</h3>
@@ -47,13 +57,14 @@ export default function Home() {
         </div>
       )}
       {cur && sg && phase === 'playoffs' && week <= 17 && <WeekGames cur={cur} sg={sg} week={week} sel={week} title={`Week ${week} games`} labels={sg.games} />}
-      {cur && sg && phase === 'playoffs' && <PlayoffBrackets cur={cur} sg={sg} week={week} />}
+      {cur && sg && phase === 'playoffs' && <PlayoffBrackets cur={cur} sg={sg} week={week} noScores />}
+      {cur && sg && phase === 'playoffs' && <Link to={`/brackets?season=${cur.season}`} className="eyebrow">Brackets with scores, past seasons ›</Link>}
       <div className="grid g2" style={{ marginTop: 14 }}>
         <div>
           {cur && sg && phase === 'playoffs' && Number(cur.season) >= DIVISIONAL_FROM && (
             <section>
               <div className="sechead"><h2>Final regular-season standings</h2><Link to="/league" className="eyebrow">League ›</Link></div>
-              <StandingsTables cur={cur} games={sg.games.filter((g) => g.type === 'regular')} compact />
+              <ExpandableStandings cur={cur} sg={sg} />
             </section>
           )}
           {cur && sg && phase === 'regular' && <RegularHome cur={cur} sg={sg} week={week} />}
@@ -69,8 +80,19 @@ export default function Home() {
           {cur && <LatestMoves cur={cur} week={week} />}
         </aside>
       </div>
+      <footer className="home-foot">
+        <DataStatus states={[current, games, nfl]} live={live} onRefresh={() => { current.refresh(true); games.refresh(true); }} />
+        <span className="muted">Scores and rosters come from Sleeper{live ? ' and refresh every minute while games are on' : ''}. Tap refresh to pull the latest now.</span>
+      </footer>
     </>
   );
+}
+
+function greeting(now: Date, name?: string | null) {
+  const h = Number(new Intl.DateTimeFormat('en-US', { hour: 'numeric', hour12: false, timeZone: 'America/Detroit' }).format(now)) % 24;
+  const part = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  const first = name?.split(/\s+/)[0];
+  return first ? `${part}, ${first}` : `Welcome to the GLDL`;
 }
 
 function phaseLabel(phase: string, week: number, cur: SeasonData) {
@@ -81,25 +103,26 @@ function phaseLabel(phase: string, week: number, cur: SeasonData) {
 }
 
 
-function PlayoffBrackets({ cur, sg, week }: { cur: SeasonData; sg: SeasonGames; week: number }) {
+export function PlayoffBrackets({ cur, sg, week, noScores }: { cur: SeasonData; sg: SeasonGames; week: number; noScores?: boolean }) {
   const start = cur.league.settings.playoff_week_start || 15;
   const reg = sg.games.filter((g) => g.type === 'regular');
   if (Number(cur.season) < DIVISIONAL_FROM) {
     const post = sg.games.filter((g) => g.type !== 'regular');
-    return <section><div className="sechead"><h2>Postseason</h2></div><div className="mlist">{post.map((g) => <MatchCard key={g.id} head={`${g.label} · Wk ${g.weeks.join('–')}`} status={g.final ? 'final' : 'live'} a={g.a} b={g.b} winner={g.winner} to={h2hLink(g.a.people, g.b.people)} />)}</div></section>;
+    return <PastBrackets games={post} season={cur.season} />;
   }
   const b = divisionalBracket(cur, reg, week, sg.raw);
   const G = Object.fromEntries(b.games.map((g) => [g.id, g]));
   const st = standings(cur.teams, reg);
   const byes = st.divs.map((d) => d[0]?.team);
+  const pay = payouts(cur.season);
   return (
     <>
       <section>
         <div className="sechead"><h2>Championship bracket</h2><span className="eyebrow">Weeks {start}–{start + 2}</span></div>
         <div className="bracket">
-          <div className="bcol"><h4>Week {start} · Wild Card</h4><BracketGame g={G.wc1} teams={cur.teams} raw={sg.raw} season={cur.season} /><BracketGame g={G.wc2} teams={cur.teams} raw={sg.raw} season={cur.season} /></div>
-          <div className="bcol"><h4>Week {start + 1} · Semifinals</h4><BracketGame g={G.sf1} teams={cur.teams} raw={sg.raw} season={cur.season} /><BracketGame g={G.sf2} teams={cur.teams} raw={sg.raw} season={cur.season} /></div>
-          <div className="bcol"><h4>Week {start + 2} · Finals</h4><BracketGame g={G.ch} teams={cur.teams} raw={sg.raw} season={cur.season} /><BracketGame g={G.p3} teams={cur.teams} raw={sg.raw} season={cur.season} /><BracketGame g={G.p5} teams={cur.teams} raw={sg.raw} season={cur.season} /></div>
+          <div className="bcol"><h4>Week {start} · Wild Card</h4><BracketGame g={G.wc1} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} /><BracketGame g={G.wc2} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} /></div>
+          <div className="bcol"><h4>Week {start + 1} · Semifinals and 5th place</h4><BracketGame g={G.sf1} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} /><BracketGame g={G.sf2} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} /></div>
+          <div className="bcol"><h4>Week {start + 2} · Championship and 3rd place</h4><BracketGame g={G.ch} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} payout={`Champion ${pay.champion} · Runner-up ${pay.runnerUp}`} /><BracketGame g={G.p3} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} payout={`Third place ${pay.third}`} /><BracketGame g={G.p5} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} /></div>
         </div>
         <p className="muted" style={{ fontSize: 13, margin: '8px 0 0' }}>
           First-round byes: {byes.map((t, i) => t && <span key={i}>{i > 0 && ' and '}<b>{teamPeopleLabel(t.people)}</b></span>)}.{' '}
@@ -111,8 +134,8 @@ function PlayoffBrackets({ cur, sg, week }: { cur: SeasonData; sg: SeasonGames; 
       <section>
         <div className="sechead"><h2>Toilet Bowl</h2><span className="eyebrow">Weeks {start}–{start + 1}</span></div>
         <div className="bracket two">
-          <div className="bcol"><h4>Week {start} · Opening round</h4><BracketGame g={G.lb1} teams={cur.teams} raw={sg.raw} season={cur.season} /><BracketGame g={G.lb2} teams={cur.teams} raw={sg.raw} season={cur.season} /></div>
-          <div className="bcol"><h4>Week {start + 1} · Placement</h4><BracketGame g={G.tb} teams={cur.teams} raw={sg.raw} season={cur.season} /><BracketGame g={G.p7} teams={cur.teams} raw={sg.raw} season={cur.season} /></div>
+          <div className="bcol"><h4>Week {start} · Toilet Bowl opening round</h4><BracketGame g={G.lb1} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} /><BracketGame g={G.lb2} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} /></div>
+          <div className="bcol"><h4>Week {start + 1} · Toilet Bowl Final and 7th place</h4><BracketGame g={G.tb} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} /><BracketGame g={G.p7} teams={cur.teams} raw={sg.raw} season={cur.season} noScores={noScores} /></div>
         </div>
         {(() => { const p = HISTORY.find((h) => h.season === cur.season)?.punishment; return p && <div className="notice" style={{ marginTop: 10 }}><b>On the line:</b> the Toilet Bowl Final loser finishes tenth and must {p.charAt(0).toLowerCase() + p.slice(1)} by June 30 (<Link to={rulesForSeason(cur.season).book === '2026' ? ruleHref('F10', '2026') : '/rules/B3'}>{rulesForSeason(cur.season).book === '2026' ? 'F10' : 'B3'}</Link>). The winner finishes ninth and walks away with dignity, mostly.</div>; })()}
       </section>
@@ -134,7 +157,7 @@ function RegularHome({ cur, sg, week }: { cur: SeasonData; sg: SeasonGames; week
       <WeekGames cur={cur} sg={sg} week={week} sel={sel} title={sel === 1 ? 'Rivalry Week' : `Week ${sel} games`} />
       <section>
         <div className="sechead"><h2>Division standings</h2><Link to="/league" className="eyebrow">Full standings ›</Link></div>
-        <StandingsTables cur={cur} games={sg.games.filter((g) => g.type === 'regular')} compact />
+        <ExpandableStandings cur={cur} sg={sg} />
       </section>
     </>
   );
@@ -210,6 +233,7 @@ function LatestMoves({ cur, week }: { cur: SeasonData; week: number }) {
           <div className="when">{fmtDate(new Date(t.status_updated ?? t.created), { month: 'short', day: 'numeric' })}</div>
         </div>
       ))}
+      <Link to={`/explore/moves?season=${cur.season}`} className="chip" style={{ marginTop: 10, display: 'inline-flex' }}>View all transactions ›</Link>
     </section>
   );
 }
@@ -227,4 +251,47 @@ function Announcements() {
   const list = (a.data ?? []).filter((x) => new Date(x.publish_at) <= new Date() && (!x.expires_at || new Date(x.expires_at) > new Date()));
   if (!list.length) return null;
   return <div className="grid" style={{ marginBottom: 12 }}>{list.map((x) => <div key={x.id} className="notice info" role="note"><b>From the League Officials:</b> {x.body}</div>)}</div>;
+}
+
+/** Seasons before divisions: Sleeper's own winners and losers brackets, grouped by round. */
+export function PastBrackets({ games, season }: { games: Game[]; season: string }) {
+  const pay = payouts(season);
+  const champ = games.filter((g) => g.type === 'playoff'), cons = games.filter((g) => g.type === 'consolation');
+  const cols = (list: Game[]) => [...new Set(list.map((g) => g.weeks.join('–')))].map((w) => ({ w, games: list.filter((g) => g.weeks.join('–') === w) }));
+  const card = (g: Game) => {
+    const what = g.label === 'Championship' ? 'Decides 1st and 2nd.' : g.label === 'Third place' ? 'Decides 3rd and 4th.' : g.label === 'Fifth place' ? 'Decides 5th and 6th.' : g.label === 'Semifinal' ? 'Winner reaches the Championship; loser plays for third.' : g.type === 'consolation' ? 'Losers bracket. Results set the next draft lottery order.' : '';
+    const payout = g.label === 'Championship' ? `Champion ${pay.champion} · Runner-up ${pay.runnerUp}` : g.label === 'Third place' ? `Third place ${pay.third}` : undefined;
+    return (
+      <div key={g.id} className={`card bgame ${g.label === 'Championship' ? 'champ' : ''}`}>
+        <div className="mhead"><span>{g.label}{g.weeks.length > 1 ? ' · two-week total' : ''}</span><span className="tag final">{g.final ? 'Final' : 'In progress'}</span></div>
+        <div className="mrows"><MatchRows a={g.a} b={g.b} done={g.final} winner={g.winner} /></div>
+        {what && <div className="muted" style={{ fontSize: 11.5, marginTop: 4 }}>{what}</div>}
+        {payout && <div className="payout">{payout}</div>}
+      </div>
+    );
+  };
+  return (
+    <>
+      <section>
+        <div className="sechead"><h2>Championship bracket</h2><span className="eyebrow">{season} · four-team playoff</span></div>
+        <div className="bracket">{cols(champ).map((c) => <div key={c.w} className="bcol"><h4>Weeks {c.w}</h4>{c.games.map(card)}</div>)}</div>
+      </section>
+      {cons.length > 0 && <section>
+        <div className="sechead"><h2>Losers bracket</h2></div>
+        <div className="bracket">{cols(cons).map((c) => <div key={c.w} className="bcol"><h4>Weeks {c.w}</h4>{c.games.map(card)}</div>)}</div>
+      </section>}
+    </>
+  );
+}
+
+/** Compact standings with a button that opens every column (Max PF, efficiency, division record…). */
+export function ExpandableStandings({ cur, sg }: { cur: SeasonData; sg: SeasonGames }) {
+  const [full, setFull] = useState(false);
+  const reg = sg.games.filter((g) => g.type === 'regular');
+  return (
+    <>
+      <StandingsTables cur={cur} games={reg} compact={!full} raw={full ? sg.raw : undefined} />
+      <button className="btn ghost" style={{ marginTop: 6 }} aria-expanded={full} onClick={() => setFull(!full)}>{full ? 'Show fewer columns' : 'Show all standings columns'}</button>
+    </>
+  );
 }

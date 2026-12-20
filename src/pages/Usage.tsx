@@ -14,8 +14,8 @@ export default function UsagePage() {
   const all = useAll(); const moves = useMoves(all.data); const players = usePlayers();
   const [sp, setSp] = useSearchParams();
   const [q, setQ] = useState(sp.get('q') ?? '');
-  const season = sp.get('season') ?? 'all', mgr = sp.get('mgr') ?? 'all', pos = sp.get('pos') ?? 'ALL';
-  const set = (k: string, v: string) => { const n = new URLSearchParams(sp); if (v === 'all' || v === 'ALL') n.delete(k); else n.set(k, v); setSp(n, { replace: true }); };
+  const seasonParam = sp.get('season'), mgr = sp.get('mgr') ?? 'all', pos = sp.get('pos') ?? 'ALL';
+  const set = (k: string, v: string) => { const n = new URLSearchParams(sp); if (v === 'ALL' || (v === 'all' && k !== 'season')) n.delete(k); else n.set(k, v); setSp(n, { replace: true }); };
 
   const rows: Row[] = useMemo(() => {
     if (!all.data || !moves.data) return [];
@@ -29,21 +29,26 @@ export default function UsagePage() {
   }, [all.data, moves.data, players.data]);
 
   const seasons = [...new Set(rows.map((r) => r.season))].sort().reverse();
-  const shown = rows.filter((r) => (season === 'all' || r.season === season) && (mgr === 'all' || r.people.includes(mgr)) && (pos === 'ALL' || r.pos === pos) && (!q || r.name.toLowerCase().includes(q.toLowerCase())) && r.weeks > 0)
-    .sort((a, b) => b.counted - a.counted).slice(0, 300);
+  // Defaults to the newest season with lineup data; "All seasons" is an explicit choice.
+  const season = seasonParam ?? seasons[0] ?? 'all';
+  const filtered = rows.filter((r) => (season === 'all' || r.season === season) && (mgr === 'all' || r.people.includes(mgr)) && (pos === 'ALL' || r.pos === pos) && (!q || r.name.toLowerCase().includes(q.toLowerCase())) && r.weeks > 0);
+  const shown = [...filtered].sort((a, b) => b.counted - a.counted).slice(0, 300);
+  const active = [season !== 'all' && season, mgr !== 'all' && 'manager', pos !== 'ALL' && pos, q && `“${q}”`].filter(Boolean);
 
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow"><Link to="/explore">Explore</Link> / Player usage</div><h1>Points that counted</h1></div><DataStatus states={[all, moves]} /></div>
-      <p className="muted" style={{ marginTop: 0, fontSize: 14 }}>What each player actually gave each manager: points scored in the lineup versus points left on the bench, and the weeks he sat while out or got started and gave nothing. One row per player, per manager, per season.</p>
+      <div className="pagehead"><div><div className="eyebrow"><Link to="/explore">Explore</Link> / Lineup usage</div><h1>Started vs. Bench Points</h1></div><DataStatus states={[all, moves]} /></div>
+      <div className="card pad" style={{ fontSize: 13.5, marginBottom: 10 }}>
+        <b>What this page shows.</b> A player’s fantasy points only help when he’s in the starting lineup. For every player, per team, per season, this splits his points into <b>Counted</b> (scored while starting, so they went on the scoreboard) and <b>Bench pts</b> (scored while sitting, so they didn’t). It also flags <b>wrong calls</b>: weeks a benched player outscored a starter he could have replaced. Formerly called “Points that counted.”
+      </div>
       <div className="chips" style={{ alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <input type="search" placeholder="Search players" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search players" style={{ flex: '1 1 160px' }} />
-        <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value)}><option value="all">All seasons</option>{seasons.map((s) => <option key={s} value={s}>{s}</option>)}</select>
+        <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value)}><option value="all">All seasons (2022 on)</option>{seasons.map((s) => <option key={s} value={s}>{s}</option>)}</select>
         <select aria-label="Manager" value={mgr} onChange={(e) => set('mgr', e.target.value)}><option value="all">All managers</option>{peopleSorted().map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}</select>
         <select aria-label="Position" value={pos} onChange={(e) => set('pos', e.target.value)}>{['ALL', 'QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map((p) => <option key={p} value={p}>{p === 'ALL' ? 'All positions' : p}</option>)}</select>
       </div>
-      <div style={{ marginTop: 10 }} />
-      {moves.data && <ManagerWaste rows={rows.filter((r) => season === 'all' || r.season === season)} />}
+      <p className="muted" style={{ fontSize: 12.5, margin: '6px 0 10px' }}>{active.length ? <>Filters combine: showing rows that match all of {active.join(' + ')}. </> : 'No filters. '}{filtered.length} matching rows.</p>
+      {moves.data && <ManagerWaste rows={filtered} />}
       {!moves.data ? <Skeleton rows={8} /> : (
         <DataTable rows={shown} rowKey={(r) => r.key} initial={{ key: 'counted', dir: 'desc' }} legend={<>{shown.length} rows{shown.length === 300 ? ' (top 300; filter to see more)' : ''}</>} cols={[
           { key: 'name', label: 'Player', value: (r) => r.name, render: (r) => <span><span className={`pos ${r.pos}`}>{r.pos || '?'}</span> <Link to={`/explore/player/${r.pid}`}>{r.name}</Link></span> },
@@ -65,20 +70,30 @@ export default function UsagePage() {
   );
 }
 
-/** Per manager: points left on the bench, start/sit misses, dead spots. */
-function ManagerWaste({ rows }: { rows: Row[] }) {
-  const m = new Map<string, { person: string; bench: number; missed: number; should: number; dead: number; counted: number }>();
-  for (const r of rows) for (const p of r.people) {
-    const x = m.get(p) ?? { person: p, bench: 0, missed: 0, should: 0, dead: 0, counted: 0 };
-    x.bench += r.bench; x.missed += r.missed; x.should += r.shouldStart; x.dead += r.startedZero; x.counted += r.counted; m.set(p, x);
+/**
+ * Per team owner(s): points left on the bench, start/sit misses, dead spots. A co-owned team
+ * (Curtis Elliot & Josiah Goff) is one row, so its points are counted once, not once per owner.
+ */
+export function wasteByOwners(rows: Pick<Row, 'people' | 'bench' | 'missed' | 'shouldStart' | 'startedZero' | 'counted'>[]) {
+  const m = new Map<string, { person: string; people: string[]; bench: number; missed: number; should: number; dead: number; counted: number }>();
+  for (const r of rows) {
+    if (!r.people.length) continue;
+    const people = [...r.people].sort(); const k = people.join('+');
+    const x = m.get(k) ?? { person: k, people, bench: 0, missed: 0, should: 0, dead: 0, counted: 0 };
+    x.bench += r.bench; x.missed += r.missed; x.should += r.shouldStart; x.dead += r.startedZero; x.counted += r.counted; m.set(k, x);
   }
+  return [...m.values()];
+}
+
+function ManagerWaste({ rows }: { rows: Row[] }) {
+  const m = { values: () => wasteByOwners(rows) };
   const list = [...m.values()];
   if (!list.length) return null;
   return (
     <section style={{ marginBottom: 14 }}>
-      <div className="sechead"><h2>By manager</h2><span className="eyebrow">Follows the filters above</span></div>
+      <div className="sechead"><h2>By team owner</h2><span className="eyebrow">Follows every filter above · co-owned teams count once</span></div>
       <DataTable rows={list} rowKey={(x) => x.person} initial={{ key: 'missed', dir: 'desc' }} cols={[
-        { key: 'p', label: 'Manager', value: (x) => x.person, render: (x) => <People ids={[x.person as never]} badge /> },
+        { key: 'p', label: 'Manager', value: (x) => x.person, render: (x) => <People ids={x.people as never} badge /> },
         { key: 'counted', label: 'Counted', num: true, value: (x) => x.counted, render: (x) => x.counted.toFixed(0), info: 'Points that went on the scoreboard.' },
         { key: 'bench', label: 'Bench pts', num: true, value: (x) => x.bench, render: (x) => x.bench.toFixed(0), info: 'Every point scored on the bench. Some of that is unavoidable depth.' },
         { key: 'should', label: 'Wrong calls', num: true, value: (x) => x.should, info: 'Times a benched player outscored a starter he could have replaced.' },

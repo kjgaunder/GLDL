@@ -27,6 +27,8 @@ beforeAll(async () => {
   await db.exec(read('migrations/20261219000001_gldl.sql'));
   await db.exec(read('migrations/20261219000002_join_code.sql'));
   await db.exec(read('seed.sql'));
+  await db.exec(read('migrations/20261220000003_officials.sql'));
+  await db.exec(read('UPDATE-3.sql')); // the live-project paste file must be safe to run again
   await db.exec(`select public.admin_set_join_code('lake-effect-27')`);
   const people = ['ryan-gaunder', 'alex-warman', 'kyle-gaunder', 'lucas-meyer', 'colin-brushwyler', 'john-baird', 'jake-taylor', 'kyle-krager', 'creighton-lee', 'curtis-elliot', 'josiah-goff'];
   for (const [i, p] of people.entries()) {
@@ -273,5 +275,79 @@ describe('joining with the league code', () => {
     await fails(as('lucas-meyer', `select public.set_join_code('new-code-99')`), /League Officials only/);
     await fails(as('jake-taylor', `select public.unlink_member((select id from public.members where person_id = 'john-baird'))`), /League Officials only/);
     await as('alex-warman', `select public.set_join_code('new-code-99')`);
+  });
+});
+
+describe('update 3: lottery safety', () => {
+  const pick = (id: string, rank: number, base: number, bonus: number, traded = false) => ({ pick_id: id, original_team: 'colin-brushwyler', current_team: 'colin-brushwyler', rank, base, bonus, entries: base + bonus, traded });
+  it('refuses bonus entries on a traded pick', async () => {
+    const inputs = { picks: [pick('2030-1-1', 7, 11, 2, true), pick('2030-1-2', 8, 12, 1), pick('2030-1-3', 9, 13, 0), pick('2030-1-4', 10, 14, 0)] };
+    await fails(as('ryan-gaunder', `select public.lottery_prepare('2030', $1::jsonb, '[]'::jsonb)`, [JSON.stringify(inputs)]), /base entries/);
+  });
+  it('lets an official undo an accidental lock, never a finished draw', async () => {
+    const inputs = { picks: [pick('2030-1-1', 7, 11, 0, true), pick('2030-1-2', 8, 12, 1), pick('2030-1-3', 9, 13, 0), pick('2030-1-4', 10, 14, 0)] };
+    await as('ryan-gaunder', `select public.lottery_prepare('2030', $1::jsonb, '[]'::jsonb)`, [JSON.stringify(inputs)]);
+    await as('ryan-gaunder', `select public.lottery_lock('2030')`);
+    await fails(as('lucas-meyer', `select public.lottery_unlock('2030', 'oops wrong button')`), /League Officials only/);
+    await fails(as('kyle-gaunder', `select public.lottery_unlock('2030', '')`), /why/);
+    await as('kyle-gaunder', `select public.lottery_unlock('2030', 'Locked by accident before review')`);
+    const st = await db.query<{ status: string }>(`select status from public.lottery_draws where season = '2030'`);
+    expect(st.rows[0].status).toBe('prepared');
+    await as('ryan-gaunder', `select public.lottery_lock('2030')`);
+    await as('ryan-gaunder', `select public.lottery_draw('2030')`);
+    await fails(as('ryan-gaunder', `select public.lottery_unlock('2030', 'trying to redo it')`), /permanent/);
+  });
+});
+
+describe('update 3: password reset codes', () => {
+  it('an official issues a code; the owner sets their own password once; officials never see it', async () => {
+    await fails(as('jake-taylor', `select public.issue_password_reset((select id from public.members where person_id = 'john-baird'))`), /League Officials only/);
+    const r = await as('alex-warman', `select public.issue_password_reset((select id from public.members where person_id = 'john-baird')) code`);
+    const code = (r.rows[0] as { code: string }).code;
+    expect(code).toMatch(/^[0-9A-F]{10}$/);
+    const bad = await as(null, `select public.redeem_password_reset('john-baird@example.com', 'WRONGCODE1', 'newpassword1') ok`);
+    expect((bad.rows[0] as { ok: boolean }).ok).toBe(false);
+    await fails(as(null, `select public.redeem_password_reset('john-baird@example.com', $1, 'short')`, [code]), /8 characters/);
+    const ok = await as(null, `select public.redeem_password_reset('JOHN-BAIRD@example.com', $1, 'newpassword1') ok`, [code.toLowerCase()]);
+    expect((ok.rows[0] as { ok: boolean }).ok).toBe(true);
+    const pw = await db.query<{ ok: boolean }>(`select encrypted_password = crypt('newpassword1', encrypted_password) ok from auth.users where id = $1`, [ids['john-baird']]);
+    expect(pw.rows[0].ok).toBe(true);
+    await fails(as(null, `select public.redeem_password_reset('john-baird@example.com', $1, 'another-pass')`, [code]), /expired/);
+  });
+});
+
+describe('update 3: keepers', () => {
+  it('saves up to 20 keepers per team, hides other teams until the deadline, lets officials finalize', async () => {
+    const twenty = JSON.stringify(Array.from({ length: 20 }, (_, i) => `p${i}`));
+    await as('colin-brushwyler', `select public.save_keepers('2031', $1::jsonb, true)`, [twenty]);
+    await fails(as('colin-brushwyler', `select public.save_keepers('2031', $1::jsonb, true)`, [JSON.stringify(Array.from({ length: 21 }, (_, i) => `p${i}`))]), /at most 20/);
+    await fails(as('colin-brushwyler', `select public.save_keepers('2031', '["a","a"]'::jsonb, false)`), /twice/);
+    const other = await as('jake-taylor', `select * from public.visible_keepers('2031')`);
+    expect(other.rows).toHaveLength(0);
+    const off = await as('ryan-gaunder', `select * from public.visible_keepers('2031')`);
+    expect(off.rows).toHaveLength(1);
+    await as('ryan-gaunder', `select public.official_set_keepers('2031', 'colin-brushwyler', $1::jsonb, 'final', 'Confirmed with Sleeper')`, [twenty]);
+    await fails(as('colin-brushwyler', `select public.save_keepers('2031', '["p1"]'::jsonb, true)`), /finalized/);
+  });
+  it('blocks owner edits after the deadline', async () => {
+    await db.exec(`insert into public.settings values ('keeper_deadline_2032', '"2020-01-01T00:00:00Z"')`);
+    await fails(as('jake-taylor', `select public.save_keepers('2032', '["p1"]'::jsonb, true)`), /deadline has passed/);
+  });
+});
+
+describe('update 3: retirement requests', () => {
+  it('records a request without touching membership, allows withdrawal and official review', async () => {
+    const r = await as('creighton-lee', `select public.request_retire('Moving away', 'Thanks everyone', 'After the 2027 season') id`);
+    const id = (r.rows[0] as { id: string }).id;
+    await fails(as('creighton-lee', `select public.request_retire('again', '', '')`), /open request/);
+    const mine = await as('creighton-lee', `select * from public.visible_retire_requests()`);
+    expect(mine.rows).toHaveLength(1);
+    const others = await as('jake-taylor', `select * from public.visible_retire_requests()`);
+    expect(others.rows).toHaveLength(0);
+    const active = await db.query<{ active: boolean; user_id: string }>(`select active, user_id from public.members where person_id = 'creighton-lee'`);
+    expect(active.rows[0].active).toBe(true); expect(active.rows[0].user_id).toBe(ids['creighton-lee']);
+    await as('alex-warman', `select public.review_retire($1, 'acknowledged', 'We will find a replacement by the meeting')`, [id]);
+    await as('creighton-lee', `select public.withdraw_retire($1)`, [id]);
+    await fails(as('alex-warman', `select public.review_retire($1, 'completed', '')`, [id]), /withdrawn/);
   });
 });

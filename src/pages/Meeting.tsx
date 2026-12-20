@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, backendReady, type PunishmentState } from '../lib/backend';
+import { ExpectedFromLeague } from './ExpectedOpponents';
 import { useAuth } from '../lib/auth';
 import { useAsync } from '../lib/hooks';
 import { useLeague } from '../lib/context';
@@ -36,7 +37,7 @@ export default function Meeting() {
       </div>
       {!official && <div className="status" style={{ marginBottom: 8 }}>Following the officials’ screen. Updates every few seconds.</div>}
       {err && <div className="notice" role="alert">{err}</div>}
-      {stage === 'agenda' && <Agenda />}
+      {stage === 'agenda' && <><Agenda /><ExpectedFromLeague /></>}
       {stage === 'awards' && <AwardsPanel presentable />}
       {stage === 'punishment' && <PunishmentStage season={season} onError={setErr} />}
       {stage === 'proposals' && <ProposalsStage season={season} />}

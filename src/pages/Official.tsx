@@ -1,5 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import TestArea from './TestArea';
+import { ExpectedFromLeague } from './ExpectedOpponents';
 import { api, backendReady, teamIdFor, type CalendarOverride } from '../lib/backend';
 import { useAuth, OFFICE } from '../lib/auth';
 import { useAsync } from '../lib/hooks';
@@ -11,10 +13,12 @@ import { useDraftData } from './Draft';
 import { generateDivisional, mulberry32, teamBreakdown, validateDivisional, type Schedule } from '../lib/schedule';
 import { standings } from '../lib/model';
 import { teamLabelById } from '../lib/draftCenter';
-import { fmtDate, fmtTime } from '../lib/time';
+import { fmtDate, fmtTime, fmtLong, fmtLongET, fromEtInput, toEtInput } from '../lib/time';
 import { realError } from '../components/ui';
+import { KeepersAdmin } from './Keepers';
+import { RetireAdmin } from './Account';
 
-const TABS = ['Dates', 'Proposals & votes', 'Schedule', 'Lottery', 'Members', 'Settings'] as const;
+const TABS = ['Dates', 'Proposals & votes', 'Schedule', 'Lottery', 'Keepers', 'Members', 'Requests', 'Settings', 'Test area'] as const;
 
 function useAct() {
   const [msg, setMsg] = useState<{ ok?: string; err?: string }>({});
@@ -50,9 +54,12 @@ export default function Official() {
       <div className="chips" role="tablist" style={{ marginBottom: 12 }}>{TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} className={`chip ${tab === t ? 'on' : ''}`} onClick={() => setTab(t)}>{t}</button>)}<Link className="chip" to="/meeting">Meeting mode ›</Link></div>
       {tab === 'Dates' && <Dates />}
       {tab === 'Proposals & votes' && <ProposalsVotes />}
-      {tab === 'Schedule' && <ScheduleTab />}
+      {tab === 'Schedule' && <><ExpectedFromLeague /><ScheduleTab /></>}
+      {tab === 'Test area' && <TestArea />}
       {tab === 'Lottery' && <LotteryTab />}
+      {tab === 'Keepers' && <KeepersAdmin />}
       {tab === 'Members' && <Members />}
+      {tab === 'Requests' && <RetireAdmin />}
       {tab === 'Settings' && <SettingsTab />}
       <p className="muted" style={{ fontSize: 12 }}>Every action here is checked on the server and logged. Nothing is ever written to Sleeper.</p>
     </>
@@ -61,6 +68,21 @@ export default function Official() {
 function Head({ children }: { children?: ReactNode }) { return <div className="pagehead"><div><div className="eyebrow">A1 · League Officials</div><h1>Official panel</h1></div>{children}</div>; }
 
 // ---------- dates & announcements ----------
+const GROUPS: [string, string][] = [['deadline', 'Deadlines'], ['lottery', 'Lottery and keepers'], ['meeting', 'Meeting and proposals'], ['draft', 'Draft'], ['game', 'Games'], ['other', 'Other']];
+const CERT_HELP = 'Confirmed: date and time are set. Tentative: the rulebook marks it provisional. Approximate: tied to the NFL schedule; no exact kickoff is implied.';
+
+/** A labeled Eastern-time date and time picker with the full written-out date underneath. */
+function EtField({ label, value, onChange, help }: { label: string; value: string; onChange: (v: string) => void; help?: string }) {
+  return (
+    <label className="et-field">
+      <span className="eyebrow">{label}</span>
+      <input type="datetime-local" value={value} onChange={(e) => onChange(e.target.value)} />
+      <span className="et-long">{value ? fmtLong(new Date(fromEtInput(value))) : 'Not set'}</span>
+      {help && <span className="muted" style={{ fontSize: 11.5 }}>{help}</span>}
+    </label>
+  );
+}
+
 function Dates() {
   const season = useUpcomingSeason();
   const ov = useAsync(() => api.overrides(), []);
@@ -68,47 +90,83 @@ function Dates() {
   const win = useAsync(() => api.windows(), []);
   const { run, view } = useAct();
   const w = win.data?.find((x) => x.season === season);
-  const [wd, setWd] = useState<{ deadline: string; posted: string; meeting: string; tentative: boolean }>();
-  const local = (iso?: string) => (iso ? new Date(iso).toISOString().slice(0, 16) : '');
+  const [wd, setWd] = useState<{ deadline: string; posted: string; meeting: string; tentative: boolean } | null>(null);
+  const cur = wd ?? { deadline: toEtInput(w?.deadline), posted: toEtInput(w?.posted_at), meeting: toEtInput(w?.meeting_at), tentative: w?.tentative ?? true };
+  const setW = (k: 'deadline' | 'posted' | 'meeting', v: string) => setWd({ ...cur, [k]: v });
+  const order = cur.deadline && cur.posted && cur.meeting && !(cur.deadline < cur.posted && cur.posted < cur.meeting) ? 'Check the order: deadline, then posting, then the meeting.' : null;
   const [body, setBody] = useState(''); const [exp, setExp] = useState('');
   const [edit, setEdit] = useState<CalendarOverride | null>(null);
+  const [review, setReview] = useState(false);
+  const base = edit ? EVENTS.find((e) => e.id === edit.event_id) : undefined;
   return (
     <>
       {view}
       <Card title={`Proposal window · ${season} (A4)`}>
-        {w && <p className="status">Deadline {fmtDate(new Date(w.deadline))} {fmtTime(new Date(w.deadline))} ET · posted {fmtDate(new Date(w.posted_at))} {fmtTime(new Date(w.posted_at))} · meeting {fmtDate(new Date(w.meeting_at))} {fmtTime(new Date(w.meeting_at))} {w.tentative ? '· tentative' : ''}</p>}
-        <p className="muted" style={{ fontSize: 12.5 }}>Enter times in your device’s time zone (Eastern for the league).</p>
-        <div className="chips" style={{ alignItems: 'center' }}>
-          <label className="mono" style={{ fontSize: 12 }}>Deadline <input type="datetime-local" defaultValue={local(w?.deadline)} onChange={(e) => setWd({ ...(wd ?? { deadline: '', posted: local(w?.posted_at), meeting: local(w?.meeting_at), tentative: w?.tentative ?? true }), deadline: e.target.value })} /></label>
-          <label className="mono" style={{ fontSize: 12 }}>Posted <input type="datetime-local" defaultValue={local(w?.posted_at)} onChange={(e) => setWd({ ...(wd ?? { deadline: local(w?.deadline), posted: '', meeting: local(w?.meeting_at), tentative: w?.tentative ?? true }), posted: e.target.value })} /></label>
-          <label className="mono" style={{ fontSize: 12 }}>Meeting <input type="datetime-local" defaultValue={local(w?.meeting_at)} onChange={(e) => setWd({ ...(wd ?? { deadline: local(w?.deadline), posted: local(w?.posted_at), meeting: '', tentative: w?.tentative ?? true }), meeting: e.target.value })} /></label>
-          <button className="chip on" disabled={!wd} onClick={() => wd && run(() => api.setWindow(season, new Date(wd.deadline).toISOString(), new Date(wd.posted).toISOString(), new Date(wd.meeting).toISOString(), wd.tentative), 'Window saved', () => win.refresh())}>Save window</button>
+        {w && <p className="status">Now: deadline {fmtLong(new Date(w.deadline))} · posted {fmtLong(new Date(w.posted_at))} · meeting {fmtLong(new Date(w.meeting_at))}{w.tentative ? ' · tentative' : ''}</p>}
+        <p className="muted" style={{ fontSize: 12.5 }}>All times are Eastern (Detroit), whatever time zone your phone is in.</p>
+        <div className="et-grid">
+          <EtField label="Proposal deadline" value={cur.deadline} onChange={(v) => setW('deadline', v)} help="Submissions close at this moment." />
+          <EtField label="Rule proposals posted" value={cur.posted} onChange={(v) => setW('posted', v)} help="When rule proposals become visible to everyone." />
+          <EtField label="Annual meeting" value={cur.meeting} onChange={(v) => setW('meeting', v)} />
+        </div>
+        <label className="mono" style={{ fontSize: 12 }}><input type="checkbox" checked={cur.tentative} onChange={(e) => setWd({ ...cur, tentative: e.target.checked })} /> Mark these dates tentative</label>
+        {order && <div className="notice">{order}</div>}
+        <div className="chips" style={{ marginTop: 6 }}>
+          <button className="chip on" disabled={!wd || !cur.deadline || !cur.posted || !cur.meeting} onClick={() => run(() => api.setWindow(season, fromEtInput(cur.deadline), fromEtInput(cur.posted), fromEtInput(cur.meeting), cur.tentative), 'Window saved', () => { setWd(null); win.refresh(); })}>Save window</button>
+          {wd && <button className="chip" onClick={() => setWd(null)}>Undo changes</button>}
         </div>
       </Card>
       <Card title="Announcements">
         <textarea aria-label="Announcement" value={body} onChange={(e) => setBody(e.target.value)} rows={2} maxLength={600} placeholder="Shown on the home page" style={{ width: '100%', font: 'inherit', padding: 8, borderRadius: 6, border: '1px solid var(--line)' }} />
-        <div className="chips" style={{ marginTop: 6, alignItems: 'center' }}><label className="mono" style={{ fontSize: 12 }}>Expires <input type="datetime-local" value={exp} onChange={(e) => setExp(e.target.value)} /></label>
-          <button className="chip on" disabled={!body.trim()} onClick={() => run(() => api.announce(body, null, exp ? new Date(exp).toISOString() : null), 'Posted', () => { setBody(''); ann.refresh(); })}>Post</button></div>
-        {(ann.data ?? []).map((a) => <div key={a.id} className="ev"><div style={{ fontSize: 14 }}>{a.body}<div className="when">{fmtDate(new Date(a.publish_at))}{a.expires_at ? ` → ${fmtDate(new Date(a.expires_at))}` : ''}</div></div><button className="chip" onClick={() => run(() => api.deleteAnnouncement(a.id), 'Removed', () => ann.refresh())}>Remove</button></div>)}
+        <div className="chips" style={{ marginTop: 6, alignItems: 'end' }}>
+          <EtField label="Expires (optional)" value={exp} onChange={setExp} />
+          <button className="chip on" disabled={!body.trim()} onClick={() => run(() => api.announce(body, null, exp ? fromEtInput(exp) : null), 'Posted', () => { setBody(''); ann.refresh(); })}>Post</button></div>
+        {(ann.data ?? []).map((a) => <div key={a.id} className="ev"><div style={{ fontSize: 14 }}>{a.body}<div className="when">{fmtLong(new Date(a.publish_at))}{a.expires_at ? ` → ${fmtLong(new Date(a.expires_at))}` : ''}</div></div><button className="chip" onClick={() => run(() => api.deleteAnnouncement(a.id), 'Removed', () => ann.refresh())}>Remove</button></div>)}
       </Card>
       <Card title="Calendar dates">
-        <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>Revise a date, its certainty or a note; the public calendar updates immediately. Never enter an exact kickoff you haven’t confirmed.</p>
-        {EVENTS.map((e) => { const o = ov.data?.find((x) => x.event_id === e.id); return (
-          <div key={e.id} className="ev">
-            <div><div className="what" style={{ fontSize: 14 }}>{o?.title ?? e.title}{o && <span className="tag conf">edited</span>}{o?.hidden && <span className="tag">hidden</span>}</div><div className="when">{o?.date ?? e.date ?? (e.nfl ? `NFL Week ${e.nfl.week}` : e.label)} {o?.time ?? e.time ?? ''} · {o?.certainty ?? e.certainty}</div></div>
-            <button className="chip" onClick={() => setEdit(o ?? { event_id: e.id, season: e.season, title: e.title, date: e.date ?? null, time: e.time ?? null, certainty: e.certainty, note: e.note ?? null, hidden: false })}>Edit</button>
-          </div>); })}
+        <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>Revise a date, its certainty or a note; the public calendar updates when you confirm. Never enter an exact kickoff you haven’t confirmed. {CERT_HELP}</p>
+        {[...new Set(EVENTS.map((e) => e.season))].map((sx) => (
+          <details key={sx} open={sx === season || sx === String(Number(season) - 1)}>
+            <summary className="sechead" style={{ cursor: 'pointer' }}><h3>{sx} season</h3></summary>
+            {GROUPS.map(([g, gl]) => {
+              const list = EVENTS.filter((e) => e.season === sx && (e.focus ?? 'other') === g);
+              if (!list.length) return null;
+              return (
+                <div key={g} style={{ marginBottom: 8 }}>
+                  <div className="eyebrow">{gl}</div>
+                  {list.map((e) => { const o = ov.data?.find((x) => x.event_id === e.id); const d = o?.date ?? e.date; const t = o?.time ?? e.time; return (
+                    <div key={e.id} className="ev">
+                      <div><div className="what" style={{ fontSize: 14 }}>{o?.title ?? e.title}{o && <span className="tag conf">edited</span>}{o?.hidden && <span className="tag">hidden</span>}</div>
+                        <div className="when">{d ? fmtLongET(d, t) : e.nfl ? `NFL Week ${e.nfl.week} (approximate)` : e.label} · {o?.certainty ?? e.certainty}</div></div>
+                      <button className="chip" onClick={() => { setReview(false); setEdit(o ?? { event_id: e.id, season: e.season, title: e.title, date: e.date ?? null, time: e.time ?? null, certainty: e.certainty, note: e.note ?? null, hidden: false }); }}>Edit</button>
+                    </div>); })}
+                </div>
+              );
+            })}
+          </details>
+        ))}
         {edit && (
           <div className="card pad" style={{ marginTop: 8, background: 'var(--tint)' }}>
+            <div className="eyebrow">Editing {base?.title ?? edit.event_id}</div>
             <input type="text" aria-label="Title" value={edit.title ?? ''} onChange={(e) => setEdit({ ...edit, title: e.target.value })} style={{ width: '100%' }} />
-            <div className="chips" style={{ marginTop: 6 }}>
-              <input type="date" aria-label="Date" value={edit.date ?? ''} onChange={(e) => setEdit({ ...edit, date: e.target.value || null })} />
-              <input type="time" aria-label="Time (ET)" value={edit.time?.slice(0, 5) ?? ''} onChange={(e) => setEdit({ ...edit, time: e.target.value || null })} />
-              <select aria-label="Certainty" value={edit.certainty ?? 'tentative'} onChange={(e) => setEdit({ ...edit, certainty: e.target.value as CalendarOverride['certainty'] })}><option value="confirmed">Confirmed</option><option value="tentative">Tentative</option><option value="approximate">Approximate</option></select>
-              <label className="mono" style={{ fontSize: 12 }}><input type="checkbox" checked={edit.hidden} onChange={(e) => setEdit({ ...edit, hidden: e.target.checked })} /> Hide</label>
+            <div className="chips" style={{ marginTop: 6, alignItems: 'end' }}>
+              <label className="et-field"><span className="eyebrow">Date</span><input type="date" value={edit.date ?? ''} onChange={(e) => setEdit({ ...edit, date: e.target.value || null })} /></label>
+              <label className="et-field"><span className="eyebrow">Time (ET, optional)</span><input type="time" value={edit.time?.slice(0, 5) ?? ''} onChange={(e) => setEdit({ ...edit, time: e.target.value || null })} /></label>
+              <label className="et-field"><span className="eyebrow">Certainty</span><select value={edit.certainty ?? 'tentative'} onChange={(e) => setEdit({ ...edit, certainty: e.target.value as CalendarOverride['certainty'] })}><option value="confirmed">Confirmed</option><option value="tentative">Tentative</option><option value="approximate">Approximate</option></select></label>
+              <label className="mono" style={{ fontSize: 12 }}><input type="checkbox" checked={edit.hidden} onChange={(e) => setEdit({ ...edit, hidden: e.target.checked })} /> Hide from the calendar</label>
             </div>
+            <div className="et-long" style={{ marginTop: 6 }}>{fmtLongET(edit.date, edit.time)}</div>
             <input type="text" aria-label="Note" placeholder="Note (optional)" value={edit.note ?? ''} onChange={(e) => setEdit({ ...edit, note: e.target.value || null })} style={{ width: '100%', marginTop: 6 }} />
-            <div className="chips" style={{ marginTop: 6 }}><button className="chip on" onClick={() => run(() => api.upsertOverride(edit), 'Date saved', () => { setEdit(null); ov.refresh(); })}>Save</button><button className="chip" onClick={() => setEdit(null)}>Cancel</button></div>
+            {!review ? (
+              <div className="chips" style={{ marginTop: 6 }}><button className="chip on" onClick={() => setReview(true)}>Review change</button><button className="chip" onClick={() => setEdit(null)}>Cancel</button></div>
+            ) : (
+              <div className="notice info" style={{ marginTop: 8 }}>
+                <div><b>{edit.title}</b></div>
+                <div>Was: {base?.date ? fmtLongET(base.date, base.time) : base?.label ?? '—'} · {base?.certainty}</div>
+                <div>Will be: {fmtLongET(edit.date, edit.time)} · {edit.certainty}{edit.hidden ? ' · hidden' : ''}</div>
+                <div className="chips" style={{ marginTop: 6 }}><button className="chip on" onClick={() => run(() => api.upsertOverride(edit), 'Date saved', () => { setEdit(null); setReview(false); ov.refresh(); })}>Confirm and save</button><button className="chip" onClick={() => setReview(false)}>Back</button></div>
+              </div>
+            )}
           </div>
         )}
       </Card>
@@ -149,14 +207,13 @@ function ProposalsVotes() {
         <div className="chips" style={{ marginTop: 6 }}>
           <select aria-label="Type" value={nb.kind} onChange={(e) => setNb({ ...nb, kind: e.target.value, a: e.target.value === 'pass_fail' ? 'Pass' : '', b: e.target.value === 'pass_fail' ? 'Fail' : '' })}><option value="pass_fail">Pass / Fail</option><option value="two_options">Two options</option></select>
           {nb.kind === 'two_options' && <><input type="text" aria-label="Option A" placeholder="Option A" value={nb.a} onChange={(e) => setNb({ ...nb, a: e.target.value })} /><input type="text" aria-label="Option B" placeholder="Option B" value={nb.b} onChange={(e) => setNb({ ...nb, b: e.target.value })} /></>}
-          <label className="mono" style={{ fontSize: 12 }}><input type="checkbox" checked={nb.text} onChange={(e) => setNb({ ...nb, text: e.target.checked })} /> Lottery Day text vote (recorded manually)</label>
         </div>
         <button className="chip on" disabled={nb.title.length < 3 || (nb.kind === 'two_options' && (!nb.a || !nb.b))} style={{ marginTop: 6 }} onClick={() => run(() => api.createBallot(season, nb.title, nb.description, nb.kind, nb.a, nb.b, null, nb.text), 'Ballot item created', () => { setNb({ title: '', description: '', kind: 'pass_fail', a: 'Pass', b: 'Fail', text: false }); ballots.refresh(); })}>Create</button>
       </Card>
       <Card title="Ballots">
         {(ballots.data ?? []).map((b) => (
           <div key={b.id} className="ev">
-            <div><div className="what">{b.title} <span className="tag">{b.status}</span>{b.text_vote && <span className="tag tent">text vote</span>}</div><div className="when">{b.teams_voted} of 10 teams voted{b.result ? ` · ${b.option_a} ${b.result.a} – ${b.option_b} ${b.result.b} · ${b.result.outcome}${b.result.coin_flip ? ' (coin flip)' : ''}` : ''}</div></div>
+            <div><div className="what">{b.title} <span className="tag">{b.status}</span></div><div className="when">{b.teams_voted} of 10 teams voted{b.result ? ` · ${b.option_a} ${b.result.a} – ${b.option_b} ${b.result.b} · ${b.result.outcome}${b.result.coin_flip ? ' (coin flip)' : ''}` : ''}</div></div>
             {b.status !== 'closed' && <div className="chips">
               {b.status === 'draft' && <button className="chip" onClick={() => run(() => api.ballotStatus(b.id, 'advance'), 'Advance voting open for absent teams', () => ballots.refresh())}>Advance</button>}
               {b.status !== 'open' && <button className="chip" onClick={() => run(() => api.ballotStatus(b.id, 'open'), 'Voting open', () => ballots.refresh())}>Open</button>}
@@ -258,13 +315,27 @@ function LotteryTab() {
           {(!d || d.status === 'prepared') && <button className="chip on" disabled={dc.picks.length !== 4} onClick={() => run(() => api.lotteryPrepare(season, inputs, dc.flags), 'Inputs saved for review', () => row.refresh())}>{d ? 'Recompute from Sleeper' : 'Prepare from Sleeper'}</button>}
         </div>
         {d?.status === 'prepared' && d.flags.length > 0 && !d.flags_cleared_note && (
-          <div style={{ marginTop: 8 }}><input type="text" aria-label="Ruling on flagged items" placeholder="Ruling on the flagged items (e.g. pick traded before Week 15; entries frozen)" value={note} onChange={(e) => setNote(e.target.value)} style={{ width: '100%' }} /><button className="chip" style={{ marginTop: 6 }} disabled={note.length < 5} onClick={() => run(() => api.lotteryClearFlags(season, note), 'Ruling recorded', () => row.refresh())}>Record ruling</button></div>
+          <div style={{ marginTop: 8 }}><input type="text" aria-label="Ruling on flagged items" placeholder="Ruling on the flagged items (e.g. Toilet Bowl finished; bonuses confirmed)" value={note} onChange={(e) => setNote(e.target.value)} style={{ width: '100%' }} /><button className="chip" style={{ marginTop: 6 }} disabled={note.length < 5} onClick={() => run(() => api.lotteryClearFlags(season, note), 'Ruling recorded', () => row.refresh())}>Record ruling</button></div>
         )}
         {d?.status === 'prepared' && (d.flags.length === 0 || d.flags_cleared_note) && <div style={{ marginTop: 8 }}><Confirm label="Lock inputs" warn="Lock these entries? They cannot be changed after locking." onYes={() => run(() => api.lotteryLock(season), 'Locked', () => row.refresh())} /></div>}
+        {d?.status === 'locked' && <UnlockLottery season={season} onDone={() => row.refresh()} run={run} />}
         {d?.status === 'locked' && <div style={{ marginTop: 8 }}><Confirm label="Run the official draw" word="DRAW" warn={`This runs the ${season} lottery once, on the server, with secure random numbers. It can never be re-run. Do this at the announced time (Super Bowl Sunday, 5 PM ET).`} onYes={() => run(() => api.lotteryDraw(season), 'Drawn. The reveal on the Draft page replays the saved result.', () => row.refresh())} /></div>}
         {d?.status === 'drawn' && d.results && <div className="notice info" style={{ marginTop: 8 }}>Drawn: {d.results.map((r) => `${r.slot} ${label(r.current_team)}`).join(' · ')}. <Link to="/draft">Show the reveal ›</Link></div>}
       </Card>
     </>
+  );
+}
+
+function UnlockLottery({ season, onDone, run }: { season: string; onDone: () => void; run: ReturnType<typeof useAct>['run'] }) {
+  const [reason, setReason] = useState('');
+  return (
+    <div className="notice info" style={{ marginTop: 8 }}>
+      <b>Locked by mistake?</b> Inputs are locked and nothing has been drawn, so the lock can be undone. A drawn lottery can never be unlocked.
+      <div className="chips" style={{ marginTop: 6 }}>
+        <input type="text" aria-label="Reason for unlocking" placeholder="Reason (saved in the log)" value={reason} onChange={(e) => setReason(e.target.value)} style={{ flex: '1 1 220px' }} />
+        <Confirm label="Undo the lock" warn={`Return the ${season} lottery to “prepared” so the inputs can be reviewed again? This is recorded in the official log.`} onYes={() => run(() => api.lotteryUnlock(season, reason), 'Unlocked. Review the inputs, then lock again when ready.', onDone)} />
+      </div>
+    </div>
   );
 }
 
@@ -273,6 +344,7 @@ function Members() {
   const m = useAsync(() => api.members(), []);
   const { run, view } = useAct();
   const [code, setCode] = useState('');
+  const [resetFor, setResetFor] = useState<{ name: string; code: string } | null>(null);
   return (
     <>
       {view}
@@ -281,10 +353,12 @@ function Members() {
         <div className="chips"><input type="text" autoComplete="off" aria-label="New league code" placeholder="New code (6+ characters)" value={code} onChange={(e) => setCode(e.target.value)} /><button className="chip on" disabled={code.trim().length < 6} onClick={() => run(() => api.setJoinCode(code), 'League code changed', () => setCode(''))}>Change code</button></div>
       </Card>
       <Card title="Owner accounts (11)">
-        <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>Send owners the site link and the league code. Each one creates an account and picks their name. If the wrong person claims a name, or an owner forgets their password, free the name here. For a forgotten password, also delete their login in Supabase → Authentication → Users so they can sign up again with the same email.</p>
+        <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>Send owners the site link and the league code. Each one creates an account and picks their name. If the wrong person claims a name, or an owner forgets their password, free the name here. For a forgotten password, press <b>Password reset code</b>: you get a one-time code to send the owner privately. They enter it with their email under “Forgot your password?” on the sign-in page and choose a new password themselves. Codes work once and expire after 24 hours. Nobody, including officials, can see a password.</p>
+        {resetFor && <div className="notice info" role="status" style={{ margin: '8px 0' }}>Reset code for <b>{resetFor.name}</b>: <span className="mono" style={{ fontSize: 18, letterSpacing: '.1em' }}>{resetFor.code}</span><div style={{ fontSize: 12.5 }}>Send it to them privately. It works once, for 24 hours, and won’t be shown again.</div></div>}
         {(m.data ?? []).sort((a, b) => (a.official_rank ?? 9) - (b.official_rank ?? 9) || a.display_name.localeCompare(b.display_name)).map((x) => (
           <div key={x.id} className="ev"><div><div className="what">{x.display_name}{x.official_rank && <span className="tag conf">{OFFICE[x.official_rank]}</span>}{x.user_id ? <span className="tag">linked</span> : <span className="tag tent">no account yet</span>}</div><div className="when">{x.user_id ? x.email : 'Waiting to join'}{x.team_id === 'curtis-josiah' ? ' · shared team' : ''}</div></div>
-            {x.user_id && <Confirm label="Free this name" warn={`Unlink ${x.display_name}’s account? They (or whoever claimed it) will need the league code to join again.`} onYes={() => run(() => api.unlink(x.id), 'Name freed', () => m.refresh())} />}</div>
+            {x.user_id && <div className="chips"><Confirm label="Password reset code" warn={`Create a one-time reset code for ${x.display_name}? Any earlier unused code stops working.`} onYes={() => run(async () => { const c = await api.issueReset(x.id); setResetFor({ name: x.display_name, code: c }); }, 'Code created')} />
+              <Confirm label="Free this name" warn={`Unlink ${x.display_name}’s account? They (or whoever claimed it) will need the league code to join again.`} onYes={() => run(() => api.unlink(x.id), 'Name freed', () => m.refresh())} /></div>}</div>
         ))}
         {realError(m) && <div className="notice">{realError(m)!.message}</div>}
       </Card>
@@ -293,22 +367,20 @@ function Members() {
 }
 
 function SettingsTab() {
-  const s = useAsync(() => api.settings(), []);
-  const { run, view } = useAct();
-  const keeper = (s.data?.find((x) => x.key === 'keeper_tracker')?.value ?? true) !== false;
+  const { view } = useAct();
   const [involved, setInvolved] = useState<string[]>([]);
   const ruler = OFFICIALS.find((o) => !involved.includes(o.person));
   return (
     <>
       {view}
       <Card title="Features">
-        <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={keeper} onChange={(e) => run(() => api.setSetting('keeper_tracker', e.target.checked), 'Saved', () => s.refresh())} /> Show the keeper tracker on the Draft page</label>
+        <div className="muted" style={{ fontSize: 13 }}>Keepers are active: owners pick on the Keepers page and officials review on the Keepers tab. This stays on unless the league votes to remove it.</div>
         <p className="muted" style={{ fontSize: 12.5 }}>The dues checklist stays off. Notifications, calendar sync and Sleeper writes are intentionally not part of GLDL.</p>
       </Card>
       <Card title="Who rules on a dispute? (A1)">
         <p style={{ fontSize: 14, marginTop: 0 }}>Mark any League Official who is a party to the dispute.</p>
         <div className="chips">{OFFICIALS.map((o) => <button key={o.person} aria-pressed={involved.includes(o.person)} className={`chip ${involved.includes(o.person) ? 'on' : ''}`} onClick={() => setInvolved(involved.includes(o.person) ? involved.filter((x) => x !== o.person) : [...involved, o.person])}>{personById(o.person)?.name} · {o.office}</button>)}</div>
-        <div className="notice info" style={{ marginTop: 10 }}>{ruler ? <><b>{personById(ruler.person)?.name}</b> ({ruler.office}) makes the ruling.</> : 'All three officials are involved; the rulebook does not name a fourth. The league should decide how to proceed.'}</div>
+        <div className="notice info" style={{ marginTop: 10 }}>{ruler ? <><b>{personById(ruler.person)?.name}</b> ({ruler.office}) makes the ruling.</> : <>All three officials are involved, so a <b>league-wide vote</b> decides the outcome (<Link to="/rules/A1">A1</Link>). Each team gets one vote and six of ten decides it. Create a ballot item for it on the <b>Proposals &amp; votes</b> tab.</>}</div>
       </Card>
     </>
   );

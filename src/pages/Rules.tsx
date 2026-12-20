@@ -132,5 +132,5 @@ const DIFFS_2026: [string, string][] = [
   ['IR handling at keeper cuts not addressed (E4).', 'return IR players before cutting to 20 (D2).'],
   ['the Assistant has no ruling authority; penalties by Commissioner and Co-Commissioner (A2, A6).', 'the Assistant rules if the Co-Commissioner can’t; vetoes and succession spelled out (A1, E4).'],
   ['final waiver run Dec 23 (D3); preseason free agency through Sep 5 (B10).', 'Wednesday of Week 17; free agency until NFL opening day (E1).'],
-  ['no coin flip, text vote or timed-out pick swap.', 'coin flip for 5–5 between two options, Lottery Day text vote (A4), timed-out picks swap (G3).'],
+  ['no coin flip or timed-out pick swap.', 'coin flip for 5–5 between two options, timed-out picks swap (G3).'],
 ];

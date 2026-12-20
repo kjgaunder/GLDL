@@ -9,8 +9,8 @@ import type { BGame, Seeded } from '../lib/bracket';
 import { personName, type Team } from '../lib/model';
 import { isFixtureMode, isSnapshotBuild } from '../lib/fixtures';
 import { Num, TeamBadge, ThemeToggle } from './kit';
-import { winChance } from '../lib/scoring';
 import type { SMatchup } from '../lib/sleeper';
+import { gameOdds, ownerLabel, roundedPair, type SideOdds } from '../lib/matchodds';
 
 const base = import.meta.env.BASE_URL;
 export const asset = (p: string) => base + p;
@@ -107,48 +107,73 @@ export function Ticker({ items }: { items: string[] }) {
 }
 
 export interface MSide { people: PersonId[]; teamName: string; points?: number; seed?: string; key?: string }
-export function MatchRows({ a, b, done, winner }: { a: MSide | null; b: MSide | null; done: boolean; winner?: 'a' | 'b' | 'tie' | null; aFrom?: string; bFrom?: string }) {
+export function MatchRows({ a, b, done, winner, aFrom, bFrom, noScores }: { a: MSide | null; b: MSide | null; done: boolean; winner?: 'a' | 'b' | 'tie' | null; aFrom?: string; bFrom?: string; noScores?: boolean }) {
   const row = (s: MSide | null, side: 'a' | 'b', from?: string) => (
     <div className={`mrow ${done && winner === side ? 'win' : ''} ${done && winner && winner !== side && winner !== 'tie' ? 'lose' : ''}`}>
       <span className="seed">{s?.seed ?? ''}</span>
       {s ? <span className="t">{s.teamName}<span className="m"><People ids={s.people} plain /></span></span> : <span className="t tbd">{from ?? 'TBD'}</span>}
-      <span className="sc">{s && s.points != null ? s.points.toFixed(2) : '—'}</span>
+      {noScores ? <span className="sc">{done && winner === side ? '✓' : ''}</span> : <span className="sc">{s && s.points != null ? s.points.toFixed(2) : '—'}</span>}
     </div>
   );
-  return <>{row(a, 'a')}{row(b, 'b')}</>;
+  return <>{row(a, 'a', aFrom)}{row(b, 'b', bFrom)}</>;
 }
 
-export interface GSide extends MSide { proj?: number }
+export interface GSide extends MSide { proj?: number; rosterId?: number }
+
+/**
+ * Scoreboard card. Teams sit side by side; everything about a team (name, owners, score, projection,
+ * chance to win) stays in that team's column, so a percentage can never be read under the wrong name.
+ */
 export function MatchCard({ head, status, a, b, winner, to, mine, foot }: { head: string; status: 'live' | 'final' | 'scheduled'; a: GSide; b: GSide; winner?: 'a' | 'b' | 'tie' | null; to?: string; mine?: boolean; foot?: ReactNode }) {
+  const ida = String(a.rosterId ?? a.key ?? `a:${a.people.join('+')}`), idb = String(b.rosterId ?? b.key ?? `b:${b.people.join('+')}`);
+  const odds = gameOdds({ id: ida, people: a.people, points: a.points, proj: a.proj }, { id: idb, people: b.people, points: b.points, proj: b.proj }, status,
+    winner === 'a' ? ida : winner === 'b' ? idb : winner === 'tie' ? 'tie' : null);
+  const oa = odds[ida], ob = odds[idb];
+  const [pctA, pctB] = oa.pct != null ? roundedPair(oa.pct) : [null, null];
   const pa = a.points ?? 0, pb = b.points ?? 0;
-  const leadA = status === 'final' ? winner === 'a' : pa > pb, leadB = status === 'final' ? winner === 'b' : pb > pa;
-  const hasProj = status !== 'final' && a.proj != null && b.proj != null && (a.proj > 0 || b.proj > 0);
-  const wa = hasProj ? winChance(a.proj!, b.proj!) : status === 'final' ? (winner === 'a' ? 1 : winner === 'b' ? 0 : 0.5) : pa + pb > 0 ? pa / (pa + pb) : 0.5;
-  const side = (s: GSide, lead: boolean, trail: boolean) => (
-    <div className={`side ${lead ? 'lead' : ''} ${trail && status === 'final' ? 'trail' : ''}`}>
-      <TeamBadge people={s.people} />
-      <span className="t">{s.teamName}<span className="m"><People ids={s.people} plain /></span></span>
-      <span style={{ textAlign: 'right' }}><span className="pts">{s.points != null ? <Num value={s.points} /> : '—'}</span>{hasProj && s.proj != null && <span className="proj" style={{ display: 'block' }}>proj {s.proj.toFixed(1)}</span>}</span>
-    </div>
-  );
+  const col = (s: GSide, o: SideOdds, pct: number | null, other: GSide, side: 'l' | 'r') => {
+    const who = ownerLabel(s.people, other.people);
+    const leading = status === 'final' ? o.outcome === 'won' : (s.points ?? 0) > (other.points ?? 0);
+    return (
+      <div className={`gcol ${side} ${leading ? 'lead' : ''} ${status === 'final' && o.outcome === 'lost' ? 'trail' : ''}`} data-team={o.id}>
+        <TeamBadge people={s.people} />
+        <span className="t" title={s.teamName}>{s.teamName}</span>
+        <span className="m"><People ids={s.people} plain /></span>
+        <span className="pts">{s.points != null ? <Num value={s.points} /> : '—'}</span>
+        {status !== 'final' && s.proj != null && <span className="proj">proj {s.proj.toFixed(1)}</span>}
+        <span className="odds">
+          {status === 'final' ? <><b>{who}</b> · {o.outcome === 'won' ? 'Won' : o.outcome === 'lost' ? 'Lost' : 'Tied'}</>
+            : pct != null ? <><b>{who}</b> · {pct}% chance to win</> : <><b>{who}</b> · Win probability unavailable</>}
+        </span>
+      </div>
+    );
+  };
   const inner = (
     <>
       <div className="gh"><span>{head}</span><span>{status === 'live' ? <><span className="livedot" />Live</> : status === 'final' ? 'Final' : 'Upcoming'}</span></div>
-      {side(a, leadA, leadB)}
-      {side(b, leadB, leadA)}
-      <div className="wbar" aria-hidden="true"><i style={{ width: `${wa * 100}%` }} /><i style={{ width: `${(1 - wa) * 100}%` }} /></div>
-      {hasProj && <div className="wlab"><span>{Math.round(wa * 100)}% win chance</span><span>{Math.round((1 - wa) * 100)}%</span></div>}
+      <div className="gface">
+        {col(a, oa, pctA, b, 'l')}
+        <div className="gmid" aria-hidden="true">{status === 'final' ? 'FINAL' : 'vs'}</div>
+        {col(b, ob, pctB, a, 'r')}
+      </div>
+      {pctA != null && pctB != null && status !== 'final' && (
+        <div className="wbar" role="img" aria-label={`${ownerLabel(a.people, b.people)} ${pctA}% chance to win, ${ownerLabel(b.people, a.people)} ${pctB}%`}>
+          <i style={{ width: `${pctA}%` }} /><i style={{ width: `${pctB}%` }} />
+        </div>
+      )}
+      {status === 'final' && pa !== pb && <div className="gmargin">Won by {Math.abs(pa - pb).toFixed(2)}</div>}
       {foot}
     </>
   );
-  return to ? <Link to={to} className={`card game ${mine ? 'mine' : ''}`} aria-label={`${a.teamName} vs ${b.teamName}, ${head}. Open matchup`}>{inner}</Link> : <div className={`card game ${mine ? 'mine' : ''}`}>{inner}</div>;
+  const label = `${a.teamName} vs ${b.teamName}, ${head}. ${status === 'final' ? 'Final' : pctA != null ? `${ownerLabel(a.people, b.people)} ${pctA}% chance to win, ${ownerLabel(b.people, a.people)} ${pctB}%` : 'Win probability unavailable'}. Open matchup`;
+  return to ? <Link to={to} className={`card game ${mine ? 'mine' : ''}`} aria-label={label}>{inner}</Link> : <div className={`card game ${mine ? 'mine' : ''}`}>{inner}</div>;
 }
 
 export const matchupLink = (season: string, week: number, mid: number | string) => `/matchup/${season}/${week}/${mid}`;
 
 export function h2hLink(a: PersonId[], b: PersonId[]) { return `/explore/h2h?a=${a[0]}&b=${b[0]}`; }
 
-export function BracketGame({ g, teams, raw, season }: { g: BGame; teams: Team[]; raw?: Record<number, SMatchup[]>; season?: string }) {
+export function BracketGame({ g, teams, raw, season, noScores, payout }: { g: BGame; teams: Team[]; raw?: Record<number, SMatchup[]>; season?: string; noScores?: boolean; payout?: string }) {
   const side = (s: Seeded | null, pts?: number): MSide | null => {
     if (!s) return null;
     const t = teams.find((x) => x.key === s.key);
@@ -168,8 +193,10 @@ export function BracketGame({ g, teams, raw, season }: { g: BGame; teams: Team[]
     <>
       <div className="mhead"><span>{g.label}</span><span className={`tag ${g.status === 'live' ? 'live' : g.status === 'final' ? 'final' : ''}`}>{st}</span></div>
       <div className="mrows">
-        {(() => { const a = side(g.a, g.score?.a), b = side(g.b, g.score?.b); return <MatchRows a={a} b={b} done={g.status === 'final'} winner={w} aFrom={g.aFrom} bFrom={g.bFrom} />; })()}
+        {(() => { const a = side(g.a, g.score?.a), b = side(g.b, g.score?.b); return <MatchRows a={a} b={b} done={g.status === 'final'} winner={w} aFrom={g.aFrom} bFrom={g.bFrom} noScores={noScores} />; })()}
       </div>
+      {g.purpose && <div className="muted" style={{ fontSize: 11.5, marginTop: 4 }}>{g.purpose}</div>}
+      {payout && <div className="payout">{payout}</div>}
       {g.tieRule && <div className="muted" style={{ fontSize: 12 }}>{g.tieRule}</div>}
       {g.score && !g.score.matchupVerified && g.status !== 'awaiting' && <div className="muted" style={{ fontSize: 12 }}>Sleeper pairing differs from F1–F2; flagged for officials.</div>}
     </>
@@ -181,7 +208,7 @@ export function BracketGame({ g, teams, raw, season }: { g: BGame; teams: Team[]
 export function EventRow({ e }: { e: Resolved }) {
   const cert = e.certainty === 'confirmed' ? <span className="tag conf">confirmed</span> : e.certainty === 'tentative' ? <span className="tag tent">tentative</span> : <span className="tag approx">approx.</span>;
   return (
-    <div className="ev">
+    <div className="ev" id={`ev-${e.id}`}>
       <div><div className="what">{e.title}{cert}</div><div className="when">{e.whenLabel}</div>{e.note && <div className="muted" style={{ fontSize: 12.5 }}>{e.note}</div>}</div>
       {e.rule && <RuleLinks text={e.rule} book={e.book} />}
     </div>

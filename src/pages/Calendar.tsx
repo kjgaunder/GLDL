@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { allEvents, type Resolved } from '../lib/calendar';
 import { EventRow } from '../components/ui';
 import { useNow } from '../lib/hooks';
@@ -9,6 +10,13 @@ export default function Calendar() {
   const [view, setView] = useState<'list' | 'month'>('list');
   const evs = useMemo(() => allEvents(), []);
   const upcomingIdx = evs.findIndex((e) => e.at && e.at.getTime() + (e.exact ? 0 : 4 * 86400000) > now.getTime());
+  const [sp] = useSearchParams();
+  const focus = sp.get('event');
+  useEffect(() => {
+    if (!focus || view !== 'list') return;
+    const el = document.getElementById(`ev-${focus}`);
+    if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('ev-focus'); }
+  }, [focus, view]);
   return (
     <>
       <div className="pagehead">

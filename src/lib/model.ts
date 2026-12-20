@@ -165,7 +165,7 @@ export function pairWeek(season: SeasonData, _week: number, m: SMatchup[]) {
 
 const result = (a: number, b: number): Game['winner'] => (a > b ? 'a' : b > a ? 'b' : 'tie');
 
-function roundWeeks(league: SLeague, round: number, maxRound: number): number[] {
+export function roundWeeks(league: SLeague, round: number, maxRound: number): number[] {
   const start = league.settings.playoff_week_start || 15;
   const type = league.settings.playoff_round_type ?? 0; // 0 one week each, 1 two-week final, 2 two weeks each
   if (type === 2) return [start + (round - 1) * 2, start + (round - 1) * 2 + 1];

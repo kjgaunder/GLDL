@@ -9,22 +9,23 @@ export interface DrawResult { slot: string; pick_id: string; original_team: stri
 
 export const BASE = [11, 12, 13, 14];
 export const BONUS: Record<number, number> = { 7: 2, 8: 1, 9: 0, 10: 0 };
+export const TRADED_LABEL = 'Traded pick · Base entries only';
 
 /**
  * Build the four lottery picks. nonPlayoff: the four non-playoff teams in overall regular-season order (7th→10th).
  * losersFinish: final placement 7–10 when the losers bracket is complete.
  * owner(orig): current owner of that team's first-round pick (traded picks go to current owners).
  */
-export function buildPicks(draftSeason: string, nonPlayoff: { team: string; roster: number }[], losersFinish: Record<string, number | undefined>, owner: (roster: number) => { team: string; traded: boolean }, label: (team: string) => string = (t) => t, tradedNote = 'confirm it froze at its original entries (G1) and whether any bonus was earned before the trade') {
+export function buildPicks(draftSeason: string, nonPlayoff: { team: string; roster: number }[], losersFinish: Record<string, number | undefined>, owner: (roster: number) => { team: string; traded: boolean }, label: (team: string) => string = (t) => t) {
   const flags: string[] = [];
   const picks: LotteryPick[] = nonPlayoff.map((t, i) => {
     const o = owner(t.roster);
     const finish = losersFinish[t.team];
     const earned = finish ? BONUS[finish] ?? 0 : 0;
-    let bonus = earned;
-    if (!finish) flags.push(`${label(t.team)}: losers-bracket finish not final, bonus unknown`);
-    if (o.traded) { bonus = 0; flags.push(`${label(t.team)}’s pick was traded to ${label(o.team)}: ${tradedNote}`); }
-    return { pick_id: `${draftSeason}-1-${t.roster}`, original_team: t.team, current_team: o.team, rank: 7 + i, base: BASE[i], bonus, entries: BASE[i] + bonus, traded: o.traded, bonusKnown: !!finish };
+    // League rule: a traded lottery pick stays at its base entries. No bonus entries can be added to it, by anyone.
+    const bonus = o.traded ? 0 : earned;
+    if (!finish && !o.traded) flags.push(`${label(t.team)}: losers-bracket finish not final, bonus unknown`);
+    return { pick_id: `${draftSeason}-1-${t.roster}`, original_team: t.team, current_team: o.team, rank: 7 + i, base: BASE[i], bonus, entries: BASE[i] + bonus, traded: o.traded, bonusKnown: o.traded || !!finish };
   });
   return { picks, flags };
 }

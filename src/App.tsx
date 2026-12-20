@@ -26,6 +26,11 @@ const TeamPage = lazy(() => import('./pages/Team'));
 const FreeAgents = lazy(() => import('./pages/FreeAgents'));
 const UsagePage = lazy(() => import('./pages/Usage'));
 const Scores = lazy(() => import('./pages/Scores'));
+const Keepers = lazy(() => import('./pages/Keepers'));
+const ScoreRecords = lazy(() => import('./pages/ScoreRecords'));
+const ValuesPage = lazy(() => import('./pages/ValuesPage'));
+const Brackets = lazy(() => import('./pages/Brackets'));
+const Account = lazy(() => import('./pages/Account'));
 const NewsPage = lazy(() => import('./pages/News'));
 const PlayersHub = lazy(() => import('./pages/Players'));
 const Rosters = lazy(() => import('./pages/Rosters'));
@@ -39,7 +44,7 @@ function ScrollTop() {
 
 /** Whole site is owners-only once the backend is configured. */
 const GUEST = 'gldl.guest';
-const OWNER_ONLY = ['/proposals', '/vote', '/meeting', '/official'];
+const OWNER_ONLY = ['/proposals', '/vote', '/meeting', '/official', '/keepers', '/account'];
 function Gate({ children }: { children: React.ReactNode }) {
   const { session, member, ready } = useAuth();
   const { pathname } = useLocation();
@@ -103,8 +108,13 @@ function Shell() {
           <Route path="/free-agents" element={<FreeAgents />} />
           <Route path="/explore/usage" element={<UsagePage />} />
           <Route path="/scores" element={<Scores />} />
+          <Route path="/keepers" element={<Keepers />} />
+          <Route path="/explore/score-records" element={<ScoreRecords />} />
+          <Route path="/brackets" element={<Brackets />} />
+          <Route path="/account" element={<Account />} />
           <Route path="/news" element={<NewsPage />} />
           <Route path="/players" element={<PlayersHub />} />
+          <Route path="/players/values" element={<ValuesPage />} />
           <Route path="/rosters" element={<Rosters />} />
           <Route path="/trade-lab" element={<TradeLab />} />
           <Route path="/draft" element={<Draft />} />

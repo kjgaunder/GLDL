@@ -8,11 +8,10 @@ import { allEvents } from '../lib/calendar';
 import { Countdown, DataStatus, EventRow, People, realError } from '../components/ui';
 import { Reveal } from '../components/Reveal';
 import { LotteryStage } from '../components/LotteryStage';
-import { cryptoRng, exactOdds, keeperCuts, simulateDraw, type DrawResult } from '../lib/lottery';
+import { cryptoRng, exactOdds, keeperCuts, simulateDraw, TRADED_LABEL, type DrawResult } from '../lib/lottery';
 import { draftCenter, teamLabelById, type TradedPick } from '../lib/draftCenter';
 import { api, backendReady } from '../lib/backend';
 import { fmtDate, fmtTime } from '../lib/time';
-import { ruleHref } from '../data/seasonRules';
 
 export function useDraftData() {
   const { current, games, week } = useLeague();
@@ -24,8 +23,7 @@ export function useDraftData() {
 
 export default function Draft() {
   const { cur, picks, dc, current } = useDraftData();
-  const settings = useAsync(() => (backendReady ? api.settings() : Promise.resolve([])), []);
-  const keeperOn = (settings.data?.find((s) => s.key === 'keeper_tracker')?.value ?? true) !== false;
+  const keeperOn = true; // keepers are always on (league decision, Dec 2026)
   const official = useAsync(() => (backendReady && dc ? api.lottery(dc.draftSeason).then((r) => r[0] ?? null) : Promise.resolve(null)), [dc?.draftSeason]);
   const evs = allEvents().filter((e) => ['lottery', 'draft', 'deadline'].includes(e.focus ?? '') && e.id.match(/lottery|draft|keepers/));
   const lotteryEv = evs.find((e) => e.focus === 'lottery' && e.at && e.at > new Date());
@@ -35,7 +33,10 @@ export default function Draft() {
   const [sim, setSim] = useState<DrawResult[] | null>(null);
   const [stage, setStage] = useState<{ results: DrawResult[]; title: string } | null>(null);
   const drawn = official.data?.status === 'drawn' ? official.data.results ?? null : null;
-  const order = dc?.order(drawn ? drawn.map((r) => r.original_team) : undefined);
+  const finalOrder = dc?.order(drawn ? drawn.map((r) => r.original_team) : undefined);
+  const order = finalOrder ?? dc?.projected ?? null;
+  const isProjected = !finalOrder && !!order;
+  const [fOwner, setFOwner] = useState('all'); const [fRound, setFRound] = useState('all'); const [fTraded, setFTraded] = useState(false);
   const owner = (rid: number) => { const t = cur?.teams.find((x) => x.rosterId === rid); return t ? teamPeopleLabel(t.people) : `Roster ${rid}`; };
   const seasons = cur ? [0, 1, 2].map((i) => String(Number(cur.season) + 1 + i)) : [];
 
@@ -57,16 +58,18 @@ export default function Draft() {
             <div className="sechead"><h2>Lottery odds</h2><span className="eyebrow">{dc ? `${dc.dr.lotteryRule} · ${dc.dr.label}` : 'exact'}</span></div>
             {dc && dc.picks.length === 4 ? (
               <div className="tbl-wrap card"><table className="tbl">
-                <thead><tr><th>Rank</th><th>Original pick</th><th className="num">Base</th><th className="num">Bonus</th><th className="num">Entries</th><th className="num">1.01</th><th className="num hide-m">1.02</th><th className="num hide-m">1.03</th><th className="num hide-m">1.04</th></tr></thead>
+                <thead><tr><th>Rank</th><th>Original owner</th><th className="hide-m">Current owner</th><th className="num" title="Entries from overall rank">Base</th><th className="num" title="Toilet Bowl bonus entries">Bonus</th><th className="num">Total</th><th className="num">1.01</th><th className="num hide-m">1.02</th><th className="num hide-m">1.03</th><th className="num hide-m">1.04</th></tr></thead>
                 <tbody>{dc.picks.map((p) => (
-                  <tr key={p.pick_id}><td className="rk">{p.rank}th</td><td className="mgr">{label(p.original_team)}{p.traded && <span className="sub">Owned by {label(p.current_team)}</span>}</td>
-                    <td className="num">{p.base}</td><td className="num">{p.bonusKnown && !p.traded ? `+${p.bonus}` : <span className="muted">{p.traded ? 'frozen' : 'pending'}</span>}</td><td className="num"><b>{p.entries}</b></td>
+                  <tr key={p.pick_id}><td className="rk">{p.rank}th</td>
+                    <td className="mgr">{label(p.original_team)}<span className="sub">{p.traded ? TRADED_LABEL : 'Bonus eligible'}{p.traded && <span className="show-m"> · now {label(p.current_team)}</span>}</span></td>
+                    <td className="hide-m">{p.traded ? <b>{label(p.current_team)}</b> : <span className="muted">same</span>}</td>
+                    <td className="num">{p.base}</td><td className="num">{p.traded ? <span className="muted" title={TRADED_LABEL}>none</span> : p.bonusKnown ? `+${p.bonus}` : <span className="muted">pending</span>}</td><td className="num"><b>{p.entries}</b></td>
                     {odds[p.pick_id].map((o, i) => <td key={i} className={`num ${i ? 'hide-m' : ''}`}>{(o * 100).toFixed(1)}%</td>)}</tr>
                 ))}</tbody>
               </table></div>
             ) : <div className="card empty">Odds appear once the four non-playoff teams are set.</div>}
             {dc && dc.flags.length > 0 && <ul className="muted" style={{ fontSize: 12.5, paddingLeft: 18 }}>{dc.flags.map((f, i) => <li key={i}>{f}</li>)}</ul>}
-            <p className="muted" style={{ fontSize: 13 }}>Regular-season entries come from overall rank (14 for 10th down to 11 for 7th), plus Toilet Bowl entries (+2 for 7th overall, +1 for 8th). Entries are drawn one at a time for picks 1–4; once a pick is drawn, its remaining entries leave the pool. {dc?.dr.book === '2026' ? <>The {dc.draftSeason} lottery follows the 2026–27 edition (<Link to={ruleHref('E3', '2026')}>E3</Link>, <Link to={ruleHref('F8', '2026')}>F8</Link>), which doesn’t address traded picks; they are shown at their original entries pending an official ruling.</> : 'A traded first-round pick keeps its original entries (G1), and one manager can win more than one pick.'}</p>
+            <p className="muted" style={{ fontSize: 13 }}>Regular-season entries come from overall rank (14 for 10th down to 11 for 7th), plus Toilet Bowl entries (+2 for 7th overall, +1 for 8th). Entries are drawn one at a time for picks 1–4; once a pick is drawn, its remaining entries leave the pool. A traded lottery pick stays at its base entries: no bonus entries can be added to it, and the new owner can’t earn any for it. One manager can win more than one pick.</p>
           </section>
 
           {drawn && dc && (
@@ -103,9 +106,10 @@ export default function Draft() {
           <section>
             <div className="sechead"><h2>Draft order</h2><span className="eyebrow">{dc?.dr.book === '2026' ? 'E3, F6 · 2026–27 edition' : 'G2'} · seven rounds, linear</span></div>
             {dc?.dr.book === '2026' && <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>Picks 1.05–1.10 follow reverse Championship bracket finish, so the fifth-place game counts. Rounds 2–7 follow reverse final standings. The 2027–28 rulebook changes this from the 2028 draft on.</p>}
+            {isProjected && <div className="notice info" style={{ marginBottom: 8 }}><b>Projected.</b> Placements aren’t final yet, so this order uses today’s standings: playoff teams by overall record, then the rest. Picks 1.01–1.04 are decided by the lottery. Current owners include every traded pick Sleeper reports.</div>}
             {order ? order.map((round, i) => (
               <details key={i} className="rule" open={i === 0}><summary><span className="id">R{i + 1}</span><span className="ti">Round {i + 1}</span></summary>
-                <div className="body"><table className="tbl"><tbody>{round.map((p) => <tr key={p.pick}><td className="rk">{p.pick}</td><td className="mgr">{p.current === 'TBD' ? <span className="muted">Lottery</span> : label(p.current)}</td><td className="muted">{p.current !== p.original && p.original !== 'TBD' ? `via ${label(p.original)}` : ''}</td></tr>)}</tbody></table></div>
+                <div className="body"><table className="tbl"><tbody>{round.map((p) => <tr key={p.pick}><td className="rk">{p.pick}</td><td className="mgr">{p.current === 'TBD' ? <span className="muted">Lottery</span> : label(p.current)}</td><td className="muted">{p.current !== p.original && p.original !== 'TBD' ? `via ${label(p.original)}` : ''}{isProjected && <span className="tag tent" style={{ marginLeft: 6 }}>projected</span>}</td></tr>)}</tbody></table></div>
               </details>
             )) : <div className="card empty">The full order appears once the postseason has final placements.</div>}
           </section>
@@ -113,14 +117,23 @@ export default function Draft() {
           <section>
             <div className="sechead"><h2>Future pick ownership</h2><span className="eyebrow">Traded picks from Sleeper</span></div>
             {realError(picks) && <div className="card empty">Traded picks unavailable right now.</div>}
+            <div className="chips" style={{ alignItems: 'center', marginBottom: 6 }}>
+              <select aria-label="Owner" value={fOwner} onChange={(e) => setFOwner(e.target.value)}><option value="all">Every team</option>{cur?.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>
+              <select aria-label="Round" value={fRound} onChange={(e) => setFRound(e.target.value)}><option value="all">All rounds</option>{[1, 2, 3, 4, 5, 6, 7].map((r) => <option key={r} value={r}>Round {r}</option>)}</select>
+              <label className="mono" style={{ fontSize: 12 }}><input type="checkbox" checked={fTraded} onChange={(e) => setFTraded(e.target.checked)} /> Traded picks only</label>
+            </div>
             {picks.data && cur && seasons.map((s) => {
-              const traded = picks.data!.filter((p) => p.season === s && p.owner_id !== p.roster_id);
+              // Every pick for the season: original team and current owner (traded picks from Sleeper).
+              const all = cur.teams.flatMap((t) => [1, 2, 3, 4, 5, 6, 7].map((round) => { const tp = picks.data!.find((p) => p.season === s && p.round === round && p.roster_id === t.rosterId); return { round, roster_id: t.rosterId, owner_id: tp ? tp.owner_id : t.rosterId }; }));
+              const onlyTraded = fTraded || (fOwner === 'all' && fRound === 'all'); // unfiltered view lists just the traded picks
+              const shownPicks = all.filter((p) => (fRound === 'all' || p.round === Number(fRound)) && (fOwner === 'all' || p.owner_id === Number(fOwner)) && (!onlyTraded || p.owner_id !== p.roster_id));
+              const traded = all.filter((p) => p.owner_id !== p.roster_id).length;
               return (
-                <details key={s} className="rule">
-                  <summary><span className="id">{s}</span><span className="ti">{traded.length} traded pick{traded.length === 1 ? '' : 's'}</span></summary>
-                  <div className="body">{traded.length ? <table className="tbl"><thead><tr><th>Round</th><th>Original team</th><th>Current owner</th></tr></thead>
-                    <tbody>{traded.sort((a, b) => a.round - b.round || a.roster_id - b.roster_id).map((p, i) => <tr key={i}><td className="rk">{p.round}</td><td>{owner(p.roster_id)}</td><td className="mgr">{owner(p.owner_id)}</td></tr>)}</tbody></table>
-                    : <div className="empty">Every {s} pick is with its original team.</div>}</div>
+                <details key={s} className="rule" open={fOwner !== 'all' || fRound !== 'all'}>
+                  <summary><span className="id">{s}</span><span className="ti">{traded} traded pick{traded === 1 ? '' : 's'}{fOwner !== 'all' ? ` · ${shownPicks.length} owned by ${owner(Number(fOwner))}` : ''}</span></summary>
+                  <div className="body">{shownPicks.length ? <table className="tbl"><thead><tr><th>Round</th><th>Original team</th><th>Current owner</th></tr></thead>
+                    <tbody>{shownPicks.sort((a, b) => a.round - b.round || a.roster_id - b.roster_id).map((p, i) => <tr key={i}><td className="rk">{p.round}</td><td>{owner(p.roster_id)}</td><td className="mgr">{owner(p.owner_id)}{p.owner_id !== p.roster_id && <span className="tag" style={{ marginLeft: 6 }}>traded</span>}</td></tr>)}</tbody></table>
+                    : <div className="empty">{fOwner === 'all' && fRound === 'all' ? `Every ${s} pick is with its original team.` : 'No picks match these filters.'}</div>}</div>
                 </details>
               );
             })}

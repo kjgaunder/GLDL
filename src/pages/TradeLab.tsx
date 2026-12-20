@@ -35,7 +35,7 @@ function useAssets() {
     const order = standings(cur.teams, []).overall.map((r) => r.team.rosterId).reverse();
     for (const t of cur.teams) {
       const r = cur.rosters.find((x) => x.roster_id === t.rosterId);
-      const list: Asset[] = [...(r?.players ?? []), ...(r?.reserve ?? [])].map((id) => {
+      const list: Asset[] = [...new Set([...(r?.players ?? []), ...(r?.reserve ?? [])])].map((id) => {
         const v = vals.get(id);
         return { id: `player:${id}`, label: playerName(players.data, id), sub: [v?.pos, players.data![id]?.team, players.data![id]?.age].filter(Boolean).join(' · '), value: v?.value ?? 0, kind: 'player' as const, pos: v?.pos };
       });
@@ -159,38 +159,80 @@ function Ideas({ A }: { A: LabData }) {
   const [me] = useMyPerson();
   const str = teamStrength(cur, vals);
   const n = str.length;
-  const ideas: { a: Team; b: Team; give: Asset; get: Asset; why: string; score: number }[] = [];
+  type Idea = { kind: 'swap' | 'consolidate' | 'contender'; a: Team; b: Team; give: Asset[]; get: Asset[]; why: string; score: number };
+  const ideas: Idea[] = [];
   const focus = me ? str.filter((s) => s.team.people.includes(me as never)) : str;
+  const name = (t: Team) => teamPeopleLabel(t.people);
   for (const sa of focus) for (const sb of str) {
     if (sa.team.rosterId === sb.team.rosterId) continue;
+    const mine = A.assets.get(sa.team.rosterId) ?? [], theirs = A.assets.get(sb.team.rosterId) ?? [];
     for (const P of ['QB', 'RB', 'WR', 'TE'] as VPos[]) for (const Q of ['QB', 'RB', 'WR', 'TE'] as VPos[]) {
       if (P === Q) continue;
       // A is weak at P and deep at Q; B is the opposite
       if (!(sa.rank[P] > n / 2 && sb.rank[P] <= n / 2 && sa.rank[Q] <= n / 2 && sb.rank[Q] > n / 2)) continue;
-      const getList = (A.assets.get(sb.team.rosterId) ?? []).filter((x) => x.pos === P && x.value > 15);
-      const giveList = (A.assets.get(sa.team.rosterId) ?? []).filter((x) => x.pos === Q && x.value > 15);
+      const getList = theirs.filter((x) => x.pos === P && x.value > 15);
+      const giveList = mine.filter((x) => x.pos === Q && x.value > 15);
+      const why = `${name(sa.team)} ranks ${sa.rank[P]}th at ${P} and ${sa.rank[Q]}th at ${Q}; ${name(sb.team)} is ${sb.rank[P]}th at ${P} and ${sb.rank[Q]}th at ${Q}.`;
       for (const g of getList.slice(1, 4)) { // not their very best at the spot: realistic asks
         const match = giveList.map((x) => ({ x, off: Math.abs(x.value - g.value) / Math.max(x.value, g.value) })).filter((p) => p.off < 0.15).sort((p, q) => p.off - q.off)[0];
-        if (match) ideas.push({ a: sa.team, b: sb.team, give: match.x, get: g, why: `${teamPeopleLabel(sa.team.people)} ranks ${sa.rank[P]}th at ${P} and ${sa.rank[Q]}th at ${Q}; ${teamPeopleLabel(sb.team.people)} is ${sb.rank[P]}th at ${P} and ${sb.rank[Q]}th at ${Q}.`, score: (sa.rank[P] - sb.rank[P]) + (sb.rank[Q] - sa.rank[Q]) - match.off * 10 + g.value / 50 });
+        if (match) ideas.push({ kind: 'swap', a: sa.team, b: sb.team, give: [match.x], get: [g], why, score: (sa.rank[P] - sb.rank[P]) + (sb.rank[Q] - sa.rank[Q]) - match.off * 10 + g.value / 50 });
+      }
+      // two-for-one: A packages two depth pieces at Q for one better player at P
+      const star = getList[0];
+      if (star && giveList.length >= 3) {
+        const pool = giveList.slice(1, 6);
+        let best: { pair: Asset[]; off: number } | null = null;
+        for (let i = 0; i < pool.length; i++) for (let j = i + 1; j < pool.length; j++) {
+          const pv = packageValue([pool[i].value, pool[j].value]); const off = Math.abs(pv - star.value) / Math.max(pv, star.value);
+          if (off < 0.12 && (!best || off < best.off)) best = { pair: [pool[i], pool[j]], off };
+        }
+        if (best) ideas.push({ kind: 'consolidate', a: sa.team, b: sb.team, give: best.pair, get: [star], why: `Two for one: ${name(sa.team)} turns depth at ${Q} into a top ${P}. ${why}`, score: (sa.rank[P] - sb.rank[P]) + star.value / 40 - best.off * 10 });
+      }
+    }
+    // contender buys this season's production from a rebuilding team with picks
+    if (sa.winNowRank <= Math.ceil(n / 2) && sb.winNowRank > Math.ceil(n / 2)) {
+      const vets = theirs.filter((x) => x.kind === 'player' && x.value > 20 && (vals.get(x.id.replace('player:', ''))?.age ?? 0) >= 27).sort((x, y) => y.value - x.value).slice(0, 2);
+      const picks = mine.filter((x) => x.kind === 'pick').sort((x, y) => y.value - x.value);
+      for (const v of vets) {
+        let best: { set: Asset[]; off: number } | null = null;
+        for (let i = 0; i < Math.min(picks.length, 6); i++) {
+          const one = Math.abs(picks[i].value - v.value) / Math.max(picks[i].value, v.value);
+          if (one < 0.15 && (!best || one < best.off)) best = { set: [picks[i]], off: one };
+          for (let j = i + 1; j < Math.min(picks.length, 6); j++) {
+            const pv = packageValue([picks[i].value, picks[j].value]); const off = Math.abs(pv - v.value) / Math.max(pv, v.value);
+            if (off < 0.15 && (!best || off < best.off)) best = { set: [picks[i], picks[j]], off };
+          }
+        }
+        if (best) ideas.push({ kind: 'contender', a: sa.team, b: sb.team, give: best.set, get: [v], why: `${name(sa.team)} is ${sa.winNowRank}th in win-now strength; ${name(sb.team)} is ${sb.winNowRank}th and ${sb.longTermRank}th long term. Picks for a veteran fits both timelines.`, score: (sb.winNowRank - sa.winNowRank) + v.value / 50 - best.off * 10 });
       }
     }
   }
-  const seen = new Set<string>();
-  const top = ideas.sort((x, y) => y.score - x.score).filter((i) => { const k = `${i.give.id}|${i.get.id}`; if (seen.has(k) || seen.has(i.give.id) || seen.has(i.get.id)) return false; seen.add(k); seen.add(i.give.id); seen.add(i.get.id); return true; }).slice(0, 10);
+  // Variety: no asset twice, at most two ideas per pair of teams, and every kind of idea gets a turn.
+  const used = new Set<string>(), perPair = new Map<string, number>();
+  const ok = (i: Idea) => { const pair = [i.a.rosterId, i.b.rosterId].sort().join('-'); return [...i.give, ...i.get].every((x) => !used.has(x.id)) && (perPair.get(pair) ?? 0) < 2; };
+  const take = (i: Idea) => { [...i.give, ...i.get].forEach((x) => used.add(x.id)); const pair = [i.a.rosterId, i.b.rosterId].sort().join('-'); perPair.set(pair, (perPair.get(pair) ?? 0) + 1); };
+  const sorted = ideas.sort((x, y) => y.score - x.score);
+  const top: Idea[] = [];
+  for (const k of ['swap', 'consolidate', 'contender'] as const) for (const i of sorted.filter((x) => x.kind === k).slice(0, 8)) { if (top.filter((t) => t.kind === k).length >= 3) break; if (ok(i)) { take(i); top.push(i); } }
+  for (const i of sorted) { if (top.length >= 12) break; if (!top.includes(i) && ok(i)) { take(i); top.push(i); } }
+  top.sort((x, y) => y.score - x.score);
+  const KINDS = { swap: 'Position swap', consolidate: 'Two for one', contender: 'Picks for a veteran' };
+  const list = (xs: Asset[]) => xs.map((x) => `${x.label} (${Math.round(x.value)})`).join(' + ');
   return (
     <>
-      <p className="muted" style={{ marginTop: 0, fontSize: 14 }}>{me ? 'Ideas for your team' : 'Ideas across the league (set your team on Home to see just yours)'}: one-for-one swaps where each side trades from a position it’s deep at for one it’s thin at, and the values land within 15%.</p>
+      <p className="muted" style={{ marginTop: 0, fontSize: 14 }}>{me ? 'Ideas for your team' : 'Ideas across the league (set your team on Home to see just yours)'}: position swaps where each side trades from depth into need, two-for-one consolidation, and picks for veterans between contenders and rebuilders. Values land within 12–15% after the package discount. Starting points, not recommendations.</p>
       {!top.length ? <div className="card empty">No clean one-for-one fits right now. Try the builder.</div> : (
         <div className="grid">
           {top.map((i, k) => (
             <div key={k} className="card pad idea rise" style={{ ['--i' as string]: k }}>
+              <span className="tag">{KINDS[i.kind]}</span>
               <div className="idea-row">
-                <span className="who"><TeamBadge people={i.a.people} size="sm" /><span><b>{teamPeopleLabel(i.a.people)}</b> sends {i.give.label} <span className="mono muted">{Math.round(i.give.value)}</span></span></span>
+                <span className="who"><TeamBadge people={i.a.people} size="sm" /><span><b>{teamPeopleLabel(i.a.people)}</b> sends {list(i.give)}</span></span>
                 <span className="mono">⇄</span>
-                <span className="who"><TeamBadge people={i.b.people} size="sm" /><span><b>{teamPeopleLabel(i.b.people)}</b> sends {i.get.label} <span className="mono muted">{Math.round(i.get.value)}</span></span></span>
+                <span className="who"><TeamBadge people={i.b.people} size="sm" /><span><b>{teamPeopleLabel(i.b.people)}</b> sends {list(i.get)}</span></span>
               </div>
               <div className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>{i.why}</div>
-              <Link className="eyebrow" to={`/trade-lab?tab=build&a=${i.a.rosterId}&b=${i.b.rosterId}&give=${encodeURIComponent(i.give.id)}&get=${encodeURIComponent(i.get.id)}`}>Open in builder ›</Link>
+              <Link className="eyebrow" to={`/trade-lab?tab=build&a=${i.a.rosterId}&b=${i.b.rosterId}&give=${encodeURIComponent(i.give.map((x) => x.id).join(','))}&get=${encodeURIComponent(i.get.map((x) => x.id).join(','))}`}>Open in builder ›</Link>
             </div>
           ))}
         </div>
@@ -264,9 +306,10 @@ function How({ samples }: { samples: number }) {
       <ol>
         <li><b>Production.</b> Points per game in GLDL’s own scoring settings from Sleeper’s stat lines. This season counts more as games pile up; last season fills in.</li>
         <li><b>Replacement level.</b> GLDL starts about {VPOS.join(', ')} in proportion to its lineup slots (including four flex spots and a superflex). The replacement player at each position is the next one past that many starters. Value counts only what a player scores above that line.</li>
-        <li><b>Age.</b> Dynasty value lasts. Running backs fade earliest, quarterbacks last. A 23-year-old receiver gets a boost; a 30-year-old back gets a big cut.</li>
+        <li><b>Three-season horizon.</b> Value looks at this season and the next two, weighted 1, 0.8 and 0.64, at the age the player will be each year. Running backs fade earliest, quarterbacks last. A 23-year-old receiver holds value; a 30-year-old back loses most of it.</li>
+        <li><b>Win-now value.</b> The same points above replacement with no age adjustment. Team strength shows both.</li>
         <li><b>Unproven players.</b> Rookies and anyone under four games are placed by Sleeper’s player rank against established players, minus 15%.</li>
-        <li><b>Picks.</b> Learned from {samples} GLDL draft picks: a pick is worth what players taken around that spot are worth now. Future years lose 10% each.</li>
+        <li><b>Picks.</b> Learned from {samples} GLDL draft picks: a pick is worth what players taken within three spots of it are worth now, smoothed so a later pick is never worth more than an earlier one. All seven rounds are covered. A future pick with no known slot is valued at the middle of its round. Future years lose 10% each. A used pick is worth the player it became.</li>
         <li><b>Packages.</b> Two good players aren’t worth one great one. The second asset in a package counts 88%, the third 76%, and so on, down to 55%.</li>
         <li><b>Past trades.</b> The Past trades tab values every GLDL deal with today’s numbers so you can see what the league has paid for picks and players.</li>
       </ol>

@@ -1,9 +1,12 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import type { SMatchup } from '../lib/sleeper';
+import { benchFor } from '../lib/scoreRecords';
 import { Link } from 'react-router-dom';
 import { useAll, useMoves, usePlayers } from './exploreData';
 import { playerName } from '../lib/allData';
 import { seasonAnalytics } from '../lib/analytics';
 import { gameWeeks, usage } from '../lib/usage';
+import { isManagerMove } from '../lib/moves';
 import { playerPositions } from '../lib/allData';
 import { HISTORY } from '../data/history';
 import { teamPeopleLabel, type Game, type SeasonData } from '../lib/model';
@@ -50,14 +53,29 @@ export function SeasonReview({ season }: { season: string }) {
       if (worst) { const t = tn(worst[0]); out.push({ label: 'Most lineup points missed', big: worst[1].toFixed(1), who: t?.people, text: 'Bench players who outscored a starter they could have replaced' }); }
       // trade that paid off most within the season: lineup points from assets received
       const trades = moves.data.events.filter((e) => e.kind === 'trade' && e.season === season);
-      let bestT: { e: typeof trades[number]; rid: number; pts: number } | null = null;
+      const lineupPts = (rid: number, from: number, pids: string[]) => {
+        const per = new Map<string, number>(pids.map((p) => [p, 0]));
+        for (const w of moves.data!.wr) if (w.season === season && w.roster === rid && w.week >= from) for (const p of pids) if (w.starters.includes(p)) per.set(p, per.get(p)! + (w.pp[p] ?? 0));
+        return { total: [...per.values()].reduce((a, b) => a + b, 0), per };
+      };
+      let bestT: { e: typeof trades[number]; rid: number; pts: number; per: Map<string, number> } | null = null;
       for (const e of trades) for (const rid of new Set(e.legs.map((l) => l.to).filter((x): x is number => x != null))) {
         const got = e.legs.filter((l) => l.to === rid && l.from != null && l.asset.startsWith('player:')).map((l) => l.asset.slice(7));
-        const pts = moves.data.wr.filter((w) => w.season === season && w.roster === rid && w.week >= e.leg).reduce((s, w) => s + got.filter((p) => w.starters.includes(p)).reduce((q, p) => q + (w.pp[p] ?? 0), 0), 0);
-        if (!bestT || pts > bestT.pts) bestT = { e, rid, pts };
+        const r = lineupPts(rid, e.leg, got);
+        if (!bestT || r.total > bestT.pts) bestT = { e, rid, pts: r.total, per: r.per };
       }
-      if (bestT && bestT.pts > 0) { const t = tn(bestT.rid); out.push({ label: 'Trade that paid off most', big: bestT.pts.toFixed(1), who: t?.people, text: `Lineup points ${t ? teamPeopleLabel(t.people) : ''} got from week ${bestT.e.leg} on`, to: `/explore/trade/${bestT.e.id}` }); }
-      out.push({ label: 'Moves', big: String(moves.data.events.filter((e) => e.season === season && e.kind !== 'draft').length), text: `${trades.length} trades, ${moves.data.events.filter((e) => e.season === season && e.kind === 'waiver').length} waiver claims, ${moves.data.events.filter((e) => e.season === season && e.kind === 'free_agent').length} free-agent adds` });
+      if (bestT && bestT.pts > 0) {
+        const b = bestT; const t = tn(b.rid);
+        const partners = [...new Set(b.e.legs.filter((l) => l.to === b.rid && l.from != null).map((l) => l.from!))];
+        const gave = b.e.legs.filter((l) => l.from === b.rid).map((l) => (l.asset.startsWith('player:') ? playerName(players.data, l.asset.slice(7)) : l.asset.replace(/^pick:(\d+):(\d+):\d+$/, '$1 round $2 pick')));
+        const otherBack = partners.map((pr) => { const got = b.e.legs.filter((l) => l.to === pr && l.from === b.rid && l.asset.startsWith('player:')).map((l) => l.asset.slice(7)); return { pr, pts: lineupPts(pr, b.e.leg, got).total }; });
+        const gotTxt = [...b.per.entries()].sort((x, y) => y[1] - x[1]).map(([p, v]) => `${playerName(players.data, p)} ${v.toFixed(1)}`).join(', ');
+        const picksGot = b.e.legs.filter((l) => l.to === b.rid && l.from != null && !l.asset.startsWith('player:')).length;
+        out.push({ label: 'Trade that paid off most', big: b.pts.toFixed(1), who: t?.people,
+          text: `Week ${b.e.leg} trade with ${partners.map((pr) => (tn(pr) ? teamPeopleLabel(tn(pr)!.people) : 'another team')).join(' & ')}. Lineup points from what ${t ? teamPeopleLabel(t.people) : 'they'} got: ${gotTxt}${picksGot ? ` (+${picksGot} pick${picksGot > 1 ? 's' : ''})` : ''}. Gave ${gave.join(', ') || 'nothing listed'}; that returned ${otherBack.map((o) => o.pts.toFixed(1)).join(' and ')} lineup points the rest of the season. Same weeks for both sides.`,
+          to: `/explore/trade/${b.e.id}` });
+      }
+      out.push({ label: 'Moves', big: String(moves.data.events.filter((e) => e.season === season && isManagerMove(e)).length), text: `${trades.length} trades, ${moves.data.events.filter((e) => e.season === season && e.kind === 'waiver').length} waiver claims, ${moves.data.events.filter((e) => e.season === season && e.kind === 'free_agent').length} free-agent adds` });
     }
     const dr = picks.rows.filter((r) => r.season === season);
     if (dr.length) {
@@ -85,35 +103,73 @@ export function SeasonReview({ season }: { season: string }) {
 }
 
 /** Team × week heat table of scores. Darker = higher. Tap a cell for that matchup. */
-export function WeeklyGrid({ sd, games }: { sd: SeasonData; games: Game[] }) {
+export type GridMode = 'actual' | 'max' | 'left';
+/** Every team, every week. Colours compare each score with that week’s league median, so a 110 in a low week still reads as good. */
+export function WeeklyGrid({ sd, games, raw }: { sd: SeasonData; games: Game[]; raw?: Record<number, SMatchup[]> }) {
+  const [mode, setMode] = useState<GridMode>('actual');
+  const players = usePlayers(mode !== 'actual' && !!raw);
   const reg = games.filter((g) => g.type === 'regular' && g.final);
   const weeks = [...new Set(reg.map((g) => g.weeks[0]))].sort((a, b) => a - b);
+  const slots = sd.league.roster_positions;
+  const maxOf = useMemo(() => {
+    const m = new Map<string, number>();
+    if (!raw || !players.data) return m;
+    for (const w of weeks) for (const x of raw[w] ?? []) { const b = benchFor(x, slots, players.data); if (b) m.set(`${w}|${x.roster_id}`, b.optimal); }
+    return m;
+  }, [raw, players.data, weeks.join(','), slots]);
   if (!weeks.length) return null;
-  const all = reg.flatMap((g) => [g.a.points, g.b.points]);
-  const lo = Math.min(...all), hi = Math.max(...all);
   const cell = (rid: number, w: number) => { const g = reg.find((x) => x.weeks[0] === w && (x.a.rosterId === rid || x.b.rosterId === rid)); if (!g) return null; const me = g.a.rosterId === rid ? g.a : g.b, op = me === g.a ? g.b : g.a; return { g, me, op }; };
-  const median = new Map(weeks.map((w) => { const s = reg.filter((g) => g.weeks[0] === w).flatMap((g) => [g.a.points, g.b.points]).sort((a, b) => a - b); return [w, (s[Math.floor((s.length - 1) / 2)] + s[Math.ceil((s.length - 1) / 2)]) / 2]; }));
+  const valueOf = (rid: number, w: number): number | null => {
+    const c = cell(rid, w); if (!c) return null;
+    if (mode === 'actual') return c.me.points;
+    const mx = maxOf.get(`${w}|${rid}`); if (mx == null) return null;
+    return mode === 'max' ? mx : mx - c.me.points;
+  };
+  const med = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s.length ? (s[Math.floor((s.length - 1) / 2)] + s[Math.ceil((s.length - 1) / 2)]) / 2 : 0; };
+  const median = new Map(weeks.map((w) => [w, med(sd.teams.map((t) => valueOf(t.rosterId, w)).filter((x): x is number => x != null))]));
+  const spread = Math.max(1, ...weeks.flatMap((w) => sd.teams.map((t) => { const v = valueOf(t.rosterId, w); return v == null ? 0 : Math.abs(v - median.get(w)!); })));
+  // Diverging scale: blue above the week’s median, orange below. For "points left", less is better, so it flips.
+  const color = (v: number, w: number) => {
+    let d = (v - median.get(w)!) / spread; if (mode === 'left') d = -d;
+    const k = Math.min(1, Math.abs(d) * 1.6);
+    return { background: `color-mix(in srgb, ${d >= 0 ? 'var(--blue-2)' : 'var(--s4)'} ${Math.round(10 + k * 70)}%, transparent)`, color: k > 0.65 ? '#fff' : undefined };
+  };
   const teams = [...sd.teams].sort((a, b) => b.wins - a.wins || b.pf - a.pf);
+  const waiting = mode !== 'actual' && (!raw ? 'Max lineup needs this season’s weekly lineups.' : !players.data ? 'Loading player data…' : null);
+  const label = mode === 'actual' ? 'Actual score' : mode === 'max' ? 'Best possible lineup' : 'Points left on the bench';
   return (
     <section>
-      <div className="sechead"><h2>Every score</h2><span className="eyebrow">Darker = higher · ring = loss</span></div>
+      <div className="sechead"><h2>Every score</h2><span className="eyebrow">{label}</span></div>
+      <div className="chips" role="tablist" aria-label="What to show">
+        {([['actual', 'Actual'], ['max', 'Max lineup'], ['left', 'Points left']] as const).map(([k, l]) => (
+          <button key={k} role="tab" aria-selected={mode === k} className={`chip ${mode === k ? 'on' : ''}`} disabled={k !== 'actual' && !raw} onClick={() => setMode(k)}>{l}</button>
+        ))}
+      </div>
+      <div className="wg-legend" aria-hidden>
+        <span><i style={color(median.get(weeks[0])! - (mode === 'left' ? -spread : spread), weeks[0])} />{mode === 'left' ? 'Left a lot' : 'Well below median'}</span>
+        <span><i style={{ background: 'color-mix(in srgb, var(--ink) 8%, transparent)' }} />Near the week’s median</span>
+        <span><i style={color(median.get(weeks[0])! + (mode === 'left' ? -spread : spread), weeks[0])} />{mode === 'left' ? 'Left almost nothing' : 'Well above median'}</span>
+        {mode === 'actual' && <span><i className="ring" />Lost that week</span>}
+      </div>
+      {waiting ? <div className="card empty">{waiting}</div> : (
       <div className="tbl-wrap card grid-wrap">
         <table className="tbl wgrid">
-          <thead><tr><th>Team</th>{weeks.map((w) => <th key={w} className="num">{w}</th>)}<th className="num">Above median</th></tr></thead>
+          <thead><tr><th>Team</th>{weeks.map((w) => <th key={w} className="num">{w}</th>)}<th className="num">{mode === 'actual' ? 'Above median' : mode === 'max' ? 'Total' : 'Total left'}</th></tr></thead>
           <tbody>{teams.map((t) => {
-            const above = weeks.filter((w) => { const c = cell(t.rosterId, w); return c && c.me.points > median.get(w)!; }).length;
+            const vals = weeks.map((w) => valueOf(t.rosterId, w));
+            const above = weeks.filter((w, i) => vals[i] != null && vals[i]! > median.get(w)!).length;
             return (
               <tr key={t.key}>
                 <td className="mgr"><Link to={`/team/${sd.season}/${t.rosterId}`} className="who" style={{ color: 'inherit', textDecoration: 'none' }}><TeamBadge people={t.people} size="sm" /><span className="hide-m">{teamPeopleLabel(t.people)}</span></Link></td>
-                {weeks.map((w) => { const c = cell(t.rosterId, w); if (!c) return <td key={w} />; const k = (c.me.points - lo) / Math.max(1, hi - lo);
-                  return <td key={w} className="num"><Link to={matchupLink(sd.season, w, c.g.id.split('-').pop()!)} className={`wg ${c.me.points < c.op.points ? 'l' : ''}`} style={{ background: `color-mix(in srgb, var(--blue-2) ${Math.round(8 + k * 70)}%, transparent)`, color: k > 0.6 ? '#fff' : undefined }} title={`Week ${w}: ${c.me.points.toFixed(2)}–${c.op.points.toFixed(2)} vs ${teamPeopleLabel(c.op.people)}`}>{Math.round(c.me.points)}</Link></td>; })}
-                <td className="num"><b>{above}</b>/{weeks.length}</td>
+                {weeks.map((w, i) => { const c = cell(t.rosterId, w); const v = vals[i]; if (!c || v == null) return <td key={w} className="num muted">—</td>;
+                  return <td key={w} className="num"><Link to={matchupLink(sd.season, w, c.g.id.split('-').pop()!)} className={`wg ${mode === 'actual' && c.me.points < c.op.points ? 'l' : ''}`} style={color(v, w)} title={`Week ${w}: ${c.me.points.toFixed(2)}–${c.op.points.toFixed(2)} vs ${teamPeopleLabel(c.op.people)}${mode !== 'actual' ? ` · ${label.toLowerCase()} ${v.toFixed(2)}` : ''}`}>{Math.round(v)}</Link></td>; })}
+                <td className="num">{mode === 'actual' ? <><b>{above}</b>/{weeks.length}</> : <b>{vals.reduce<number>((s, v) => s + (v ?? 0), 0).toFixed(0)}</b>}</td>
               </tr>
             );
           })}</tbody>
         </table>
-      </div>
-      <p className="muted" style={{ fontSize: 12 }}>Above median: weeks the team outscored at least half the league. A good test of how a team really played, whatever the schedule did.</p>
+      </div>)}
+      <p className="muted" style={{ fontSize: 12 }}>{mode === 'actual' ? 'Above median: weeks the team outscored at least half the league. A good test of how a team really played, whatever the schedule did.' : mode === 'max' ? 'Max lineup: the best legal lineup from the players on the roster that week, using Sleeper’s points. Shows what the roster could do.' : 'Points left: max lineup minus actual score. Lower is better; zero means the best lineup was started.'} Tap any cell for the matchup.</p>
     </section>
   );
 }

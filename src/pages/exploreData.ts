@@ -17,8 +17,8 @@ export function useRows(all?: AllData) {
 export function useMoves(all?: AllData) {
   return useAsync(() => (all ? loadMoves(all) : Promise.reject(new Error('waiting'))), [all]);
 }
-export function usePlayers() {
-  return useAsync(() => loadPlayers(), []);
+export function usePlayers(enabled = true) {
+  return useAsync(() => (enabled ? loadPlayers() : Promise.resolve(undefined as unknown as Awaited<ReturnType<typeof loadPlayers>>)), [enabled]);
 }
 /** ?season= param with a default of the newest loaded Sleeper season. */
 export function useSeasonParam(all?: AllData) {

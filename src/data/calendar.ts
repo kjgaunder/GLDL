@@ -34,7 +34,7 @@ export const EVENTS: LeagueEvent[] = [
   { id: '26-w16', season: '2026', title: 'Semifinals, placement games and Toilet Bowl Final', rule: 'F1–2', certainty: 'confirmed', date: '2026-12-24', time: '20:15', focus: 'game' },
   { id: '26-w17', season: '2026', title: 'Championship and third place', rule: 'F1', certainty: 'confirmed', date: '2026-12-31', time: '20:15', focus: 'game' },
   { id: '26-prize', season: '2026', title: 'Prize pool paid out (within two weeks of the Championship)', rule: 'F4', certainty: 'approximate', label: 'By about Jan 14, 2027' },
-  { id: '26-lottery', season: '2026', title: 'Draft lottery, possible text vote and exit notices', rule: 'G1, A3–4', certainty: 'confirmed', date: '2027-02-14', time: '17:00', focus: 'lottery' },
+  { id: '26-lottery', season: '2026', title: 'Draft lottery and exit notices', rule: 'G1, A3–4', certainty: 'confirmed', date: '2027-02-14', time: '17:00', focus: 'lottery' },
   { id: '27-keepers', season: '2026', title: 'Keeper cuts and 2026 punishment due', rule: 'D2, B3', certainty: 'confirmed', date: '2027-06-30', time: '23:59', focus: 'deadline' },
   // ---- 2027–28 (rulebook calendar) ----
   { id: '27-proposals', season: '2027', title: 'Proposal deadline', rule: 'A4', certainty: 'tentative', date: '2027-08-01', time: '23:59', focus: 'deadline' },
@@ -50,6 +50,6 @@ export const EVENTS: LeagueEvent[] = [
   { id: '27-w16', season: '2027', title: 'Semifinals and Toilet Bowl Final', rule: 'F1–2', certainty: 'approximate', nfl: { week: 16, anchor: 'first-kickoff' }, focus: 'game' },
   { id: '27-w17-waiver', season: '2027', title: 'Final waiver run', rule: 'E1', certainty: 'approximate', nfl: { week: 17, anchor: 'wednesday-3am' }, focus: 'deadline' },
   { id: '27-w17', season: '2027', title: 'Championship and third place', rule: 'F1', certainty: 'approximate', nfl: { week: 17, anchor: 'first-kickoff' }, focus: 'game' },
-  { id: '27-lottery', season: '2027', title: 'Lottery, possible text vote and exit notices', rule: 'G1, A3–4', certainty: 'approximate', label: 'Super Bowl Sunday 2028, 5 PM', focus: 'lottery' },
+  { id: '27-lottery', season: '2027', title: 'Draft lottery and exit notices', rule: 'G1, A3–4', certainty: 'approximate', label: 'Super Bowl Sunday 2028, 5 PM', focus: 'lottery' },
   { id: '28-keepers', season: '2027', title: 'Keeper cuts and punishment due', rule: 'D2, B3', certainty: 'confirmed', date: '2028-06-30', time: '23:59', focus: 'deadline' },
 ];

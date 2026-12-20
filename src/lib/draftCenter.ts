@@ -28,8 +28,7 @@ export function draftCenter(cur: SeasonData, sg: SeasonGames | undefined, traded
     return { team: t ? teamIdFor(t.people) : String(r), traded: !!tp && tp.owner_id !== roster };
   };
   const { picks, flags } = buildPicks(draftSeason, nonPlayoff.map((t) => ({ team: teamIdFor(t.people), roster: t.rosterId })),
-    Object.fromEntries(nonPlayoff.map((t) => [teamIdFor(t.people), finalOf(t.key)])), (r) => owner(draftSeason, 1, r), (id) => teamLabelById(cur.teams, id),
-    dr.book === '2026' ? 'the 2026–27 edition (E3, F8) does not say how traded lottery picks are weighted; by default it keeps its original entries with no bonus (as in the 2027–28 G1). Officials rule' : undefined);
+    Object.fromEntries(nonPlayoff.map((t) => [teamIdFor(t.people), finalOf(t.key)])), (r) => owner(draftSeason, 1, r), (id) => teamLabelById(cur.teams, id));
   if (!regDone) flags.unshift('Regular season is not complete; ranks may change');
   // G2
   const finals: Record<string, number> = {};
@@ -42,5 +41,13 @@ export function draftCenter(cur: SeasonData, sg: SeasonGames | undefined, traded
   const order = (lottery?: string[]) => (finalsKnown ? Array.from({ length: 7 }, (_, i) => roundOrder(i + 1, finals, wcArg, i === 0 ? lottery : undefined).map((orig, slot) => ({
     pick: `${i + 1}.${String(slot + 1).padStart(2, '0')}`, original: orig, current: orig === 'TBD' ? 'TBD' : owner(draftSeason, i + 1, rosterOfTeam(orig)).team,
   }))) : null);
-  return { draftSeason, dr, picks: picks as LotteryPick[], flags, regDone, finalsKnown, order, nonPlayoff };
+  // Before final placements exist: a projection from today's standings (playoff teams by overall rank, then the
+  // rest), every round, with lottery picks left as TBD. Clearly labeled projected on the page.
+  const inPlayoffs = new Set(st.divs.flatMap((d) => d.filter((x) => x.rank <= 3).map((x) => x.team.key)));
+  const projOrder = [...st.overall.filter((r) => inPlayoffs.has(r.team.key)), ...st.overall.filter((r) => !inPlayoffs.has(r.team.key))];
+  const projFinals = Object.fromEntries(projOrder.map((r, i) => [teamIdFor(r.team.people), i + 1]));
+  const projected = finalsKnown || !reg.length ? null : Array.from({ length: 7 }, (_, i) => roundOrder(i + 1, projFinals, [], undefined).map((orig, slot) => ({
+    pick: `${i + 1}.${String(slot + 1).padStart(2, '0')}`, original: orig, current: orig === 'TBD' ? 'TBD' : owner(draftSeason, i + 1, rosterOfTeam(orig)).team,
+  })));
+  return { draftSeason, dr, picks: picks as LotteryPick[], flags, regDone, finalsKnown, order, nonPlayoff, projected };
 }

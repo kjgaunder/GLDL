@@ -6,11 +6,12 @@ import { readFileSync } from 'node:fs';
 const np = [{ team: 'colin', roster: 5 }, { team: 'foreigns', roster: 9 }, { team: 'jake', roster: 6 }, { team: 'john', roster: 3 }];
 
 describe('G1 lottery engine', () => {
-  it('reads base and bonus separately; traded picks keep original entries and are flagged', () => {
+  it('reads base and bonus separately; a traded pick stays at base entries with no bonus', () => {
     const { picks, flags } = buildPicks('2027', np, { colin: 8, foreigns: 7, jake: 9, john: 10 }, (r) => (r === 9 ? { team: 'kyle', traded: true } : { team: np.find((x) => x.roster === r)!.team, traded: false }));
     expect(picks.map((p) => [p.base, p.bonus, p.entries])).toEqual([[11, 1, 12], [12, 0, 12], [13, 0, 13], [14, 0, 14]]);
     expect(picks[1].current_team).toBe('kyle');
-    expect(flags.some((f) => f.includes('traded'))).toBe(true);
+    expect(picks[1].traded).toBe(true);
+    expect(flags.some((f) => f.includes('traded'))).toBe(false); // the rule is settled, nothing for officials to rule on
   });
   it('flags unknown bonuses before the losers bracket is final', () => {
     const { flags } = buildPicks('2027', np, {}, (r) => ({ team: String(r), traded: false }));

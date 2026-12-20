@@ -29,7 +29,22 @@ export function teamProjection(m: SMatchup | undefined, proj: LineIndex | undefi
   return { actual, projected: Math.round(projected * 100) / 100 };
 }
 
-export interface Superlative { key: string; title: string; who: string[]; text: string; value: string; rosterId?: number; matchupId?: number | null }
+export interface Superlative { key: string; title: string; who: string[]; text: string; value: string; rosterId?: number; matchupId?: number | null; how?: string }
+
+/** How each weekly award is decided, shown next to it. */
+export const AWARD_HOW: Record<string, string> = {
+  high: 'Highest team score of the week.',
+  low: 'Lowest team score of the week.',
+  top: 'Highest-scoring player in a starting lineup.',
+  bench: 'Biggest gap between the best legal lineup and the lineup actually started.',
+  perfect: 'Started the best legal lineup possible from the roster that week.',
+  benchmvp: 'Most points by a player who sat on the bench.',
+  dud: 'Lowest score by a started QB, RB, WR or TE.',
+  close: 'Smallest winning margin of the week.',
+  blowout: 'Largest winning margin of the week.',
+  lucky: 'Won while scoring below the league’s median for the week.',
+  unlucky: 'Lost while scoring above the league’s median for the week.',
+};
 
 /** Weekly awards from final Sleeper player scores. */
 export function weeklySuperlatives(season: SeasonData, matchups: SMatchup[], players: Record<string, SPlayer> | undefined): Superlative[] {
@@ -47,6 +62,24 @@ export function weeklySuperlatives(season: SeasonData, matchups: SMatchup[], pla
     return { m, opt, act: m.custom_points ?? m.points ?? 0, bench, starters };
   });
   const allStarters = rows.flatMap((r) => r.starters.map((s) => ({ ...s, r })));
+  // team-level awards from the pairings
+  const byMid = new Map<number, Row[]>();
+  for (const r of rows) if (r.m.matchup_id != null) byMid.set(r.m.matchup_id, [...(byMid.get(r.m.matchup_id) ?? []), r]);
+  const pairs = [...byMid.values()].filter((p) => p.length === 2).map(([x, y]) => (x.act >= y.act ? { w: x, l: y } : { w: y, l: x }));
+  const scores = rows.map((r) => r.act).sort((a, b) => a - b);
+  const median = scores.length ? (scores[Math.floor((scores.length - 1) / 2)] + scores[Math.ceil((scores.length - 1) / 2)]) / 2 : 0;
+  const hi = [...rows].sort((a, b) => b.act - a.act)[0], lo = [...rows].sort((a, b) => a.act - b.act)[0];
+  if (hi) { const t = team(hi.m.roster_id); out.push({ key: 'high', title: 'High score', who: t?.people ?? [], text: `${t?.teamName ?? 'Top team'} led the league.`, value: hi.act.toFixed(2), rosterId: hi.m.roster_id, matchupId: hi.m.matchup_id }); }
+  if (lo && lo !== hi) { const t = team(lo.m.roster_id); out.push({ key: 'low', title: 'Low score', who: t?.people ?? [], text: `${t?.teamName ?? 'This team'} had the quietest week.`, value: lo.act.toFixed(2), rosterId: lo.m.roster_id, matchupId: lo.m.matchup_id }); }
+  const decided = pairs.filter((p) => Math.round(p.w.act * 100) !== Math.round(p.l.act * 100));
+  const close = [...decided].sort((a, b) => (a.w.act - a.l.act) - (b.w.act - b.l.act))[0];
+  if (close) { const t = team(close.w.m.roster_id), o = team(close.l.m.roster_id); out.push({ key: 'close', title: 'Closest win', who: t?.people ?? [], text: `Beat ${o?.teamName ?? 'their opponent'} ${close.w.act.toFixed(2)}–${close.l.act.toFixed(2)}.`, value: `+${(close.w.act - close.l.act).toFixed(2)}`, rosterId: close.w.m.roster_id, matchupId: close.w.m.matchup_id }); }
+  const blow = [...decided].sort((a, b) => (b.w.act - b.l.act) - (a.w.act - a.l.act))[0];
+  if (blow && blow !== close) { const t = team(blow.w.m.roster_id), o = team(blow.l.m.roster_id); out.push({ key: 'blowout', title: 'Biggest blowout', who: t?.people ?? [], text: `Beat ${o?.teamName ?? 'their opponent'} ${blow.w.act.toFixed(2)}–${blow.l.act.toFixed(2)}.`, value: `+${(blow.w.act - blow.l.act).toFixed(2)}`, rosterId: blow.w.m.roster_id, matchupId: blow.w.m.matchup_id }); }
+  const lucky = decided.filter((p) => p.w.act < median).sort((a, b) => a.w.act - b.w.act)[0];
+  if (lucky) { const t = team(lucky.w.m.roster_id); out.push({ key: 'lucky', title: 'Luckiest win', who: t?.people ?? [], text: `Won with ${lucky.w.act.toFixed(2)}, below the ${median.toFixed(2)} median.`, value: lucky.w.act.toFixed(2), rosterId: lucky.w.m.roster_id, matchupId: lucky.w.m.matchup_id }); }
+  const unlucky = decided.filter((p) => p.l.act > median).sort((a, b) => b.l.act - a.l.act)[0];
+  if (unlucky) { const t = team(unlucky.l.m.roster_id); out.push({ key: 'unlucky', title: 'Toughest loss', who: t?.people ?? [], text: `Lost with ${unlucky.l.act.toFixed(2)}, above the ${median.toFixed(2)} median.`, value: unlucky.l.act.toFixed(2), rosterId: unlucky.l.m.roster_id, matchupId: unlucky.l.m.matchup_id }); }
   const top = [...allStarters].sort((a, b) => b.pts - a.pts)[0];
   if (top) { const t = team(top.r.m.roster_id); out.push({ key: 'top', title: 'Player of the week', who: t?.people ?? [], text: `${nm(top.pid)} put up ${top.pts.toFixed(2)} for ${t?.teamName ?? 'his team'}.`, value: top.pts.toFixed(2), rosterId: top.r.m.roster_id, matchupId: top.r.m.matchup_id }); }
   if (players) {
@@ -65,5 +98,5 @@ export function weeklySuperlatives(season: SeasonData, matchups: SMatchup[], pla
   const skill = allStarters.filter((s) => s.pos.some((p) => ['QB', 'RB', 'WR', 'TE'].includes(p)));
   const dud = [...skill].sort((a, b) => a.pts - b.pts)[0];
   if (dud) { const t = team(dud.r.m.roster_id); out.push({ key: 'dud', title: 'Biggest dud', who: t?.people ?? [], text: `${nm(dud.pid)} started and scored ${dud.pts.toFixed(2)}.`, value: dud.pts.toFixed(2), rosterId: dud.r.m.roster_id, matchupId: dud.r.m.matchup_id }); }
-  return out;
+  return out.map((a) => ({ ...a, how: AWARD_HOW[a.key] }));
 }

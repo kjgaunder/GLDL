@@ -41,7 +41,7 @@ export function SignIn() {
           <h3>{member.display_name}</h3><div className="muted">{member.official_rank ? OFFICE[member.official_rank] : 'Owner'} · {member.email}</div>
           <Err e={error} />
           <div className="chips" style={{ marginTop: 12 }}>
-            <Link className="chip" to="/">Home</Link><Link className="chip" to="/proposals">Proposals</Link><Link className="chip" to="/vote">Vote</Link><Link className="chip" to="/meeting">Meeting</Link>
+            <Link className="chip" to="/">Home</Link><Link className="chip" to="/account">My account</Link><Link className="chip" to="/keepers">Keepers</Link><Link className="chip" to="/proposals">Proposals</Link><Link className="chip" to="/vote">Vote</Link><Link className="chip" to="/meeting">Meeting</Link>
             {member.official_rank && <Link className="chip on" to="/official">Official panel</Link>}
             <button className="chip" onClick={signOut}>Sign out</button>
           </div>
@@ -74,8 +74,36 @@ function SignInForm({ onJoin }: { onJoin: () => void }) {
       <label className="fld">Password<input type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} required /></label>
       <div className="chips" style={{ marginTop: 10 }}><button className="chip on" type="submit" disabled={busy || !email.includes('@') || !pw}>{busy ? 'Signing in…' : 'Sign in'}</button><button type="button" className="linkbtn" onClick={onJoin}>Create an account</button></div>
       <Err e={err} />
-      <p className="muted" style={{ fontSize: 12.5, marginBottom: 0 }}>Forgot your password? Ask a League Official to reset your account, then create it again with the league code.</p>
+      <ForgotPassword initialEmail={email} />
     </form>
+  );
+}
+
+/** Use a one-time code from a League Official to choose a new password. */
+function ForgotPassword({ initialEmail }: { initialEmail: string }) {
+  const [open, setOpen] = useState(false);
+  const [email, setEmail] = useState(initialEmail), [code, setCode] = useState(''), [pw, setPw] = useState(''), [pw2, setPw2] = useState('');
+  const [msg, setMsg] = useState<{ ok?: string; err?: string }>({}), [busy, setBusy] = useState(false);
+  if (!open) return <p className="muted" style={{ fontSize: 12.5, marginBottom: 0 }}>Forgot your password? <button type="button" className="linkbtn" onClick={() => { setEmail(initialEmail); setOpen(true); }}>Use a reset code</button>. Ask a League Official for one first.</p>;
+  const go = async () => {
+    setBusy(true); setMsg({});
+    try {
+      const ok = await api.redeemReset(email.trim(), code.trim(), pw);
+      if (!ok) throw new Error('That email or code isn’t right.');
+      setMsg({ ok: 'Password changed. Sign in with your new password above.' }); setCode(''); setPw(''); setPw2('');
+    } catch (e) { setMsg({ err: (e as Error).message }); } finally { setBusy(false); }
+  };
+  return (
+    <div className="notice info" style={{ marginTop: 12 }}>
+      <b>Reset your password</b>
+      <label className="fld">Email<input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+      <label className="fld">Reset code from an official<input type="text" autoComplete="one-time-code" autoCapitalize="characters" value={code} onChange={(e) => setCode(e.target.value)} /></label>
+      <label className="fld">New password <span className="muted">(8+ characters)</span><input type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></label>
+      <label className="fld">Type it again<input type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />{pw2 && pw !== pw2 && <span className="bad" style={{ fontSize: 12 }}>Passwords don’t match</span>}</label>
+      <div className="chips" style={{ marginTop: 8 }}><button type="button" className="chip on" disabled={busy || !email.includes('@') || code.trim().length < 6 || pw.length < 8 || pw !== pw2} onClick={go}>{busy ? 'Saving…' : 'Set new password'}</button><button type="button" className="chip" onClick={() => setOpen(false)}>Cancel</button></div>
+      {msg.ok && <div className="notice info" role="status" style={{ marginTop: 6 }}>{msg.ok}</div>}
+      {msg.err && <div className="notice" role="alert" style={{ marginTop: 6 }}>{msg.err}</div>}
+    </div>
   );
 }
 
@@ -244,7 +272,7 @@ export function Vote() {
             <div key={x.id} className="card pad" style={{ marginBottom: 10 }}>
               <div className="what">{x.title}{x.status === 'advance' && <span className="tag tent">advance voting</span>}</div>
               {x.description && <p style={{ fontSize: 14, margin: '6px 0' }}>{x.description}</p>}
-              {x.text_vote ? <div className="muted" style={{ fontSize: 13 }}>Text vote: reply in the League Group Chat; an official records it.</div>
+              {x.text_vote ? <div className="muted" style={{ fontSize: 13 }}>An official records this vote.</div>
                 : x.my_team_voted ? <div className="notice info" style={{ marginTop: 6 }}>Your team has voted. Totals stay hidden until the vote closes.</div>
                 : <div className="chips" style={{ marginTop: 8 }}><Busy cls="chip on" onClick={() => cast(x.id, 'a')}>{x.option_a}</Busy><Busy cls="chip" onClick={() => cast(x.id, 'b')}>{x.option_b}</Busy></div>}
               <div className="status" style={{ marginTop: 6 }}>{x.teams_voted} of 10 teams have voted</div>
@@ -262,7 +290,7 @@ export function Vote() {
           <li>Who voted and what they chose are stored in separate tables with no shared team, member or timestamp. Officials can see which teams have voted, never their choices.</li>
           <li>Totals are hidden until an official closes the vote; then only the aggregate is shown.</li>
           <li>A rule passes with six of ten Pass votes. A 5–5 tie between two options is settled by a coin flip drawn on the server and recorded with the result.</li>
-          <li>Limits: someone with full database administrator access could, in principle, infer order from storage internals or logs. Text votes and in-person votes recorded by an official are known to that official.</li>
+          <li>Limits: someone with full database administrator access could, in principle, infer order from storage internals or logs. Votes handed to an official in person and recorded by them are known to that official.</li>
         </ul>
       </details>
     </>

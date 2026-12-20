@@ -13,12 +13,25 @@ export const cmpStamp = (a: Stamp, b: Stamp) => a.season.localeCompare(b.season)
 
 export interface Leg { asset: AssetId; from: number | null; to: number | null }
 export interface MoveEvent extends Stamp {
-  id: string; kind: 'trade' | 'waiver' | 'free_agent' | 'commissioner' | 'draft';
+  id: string; kind: 'trade' | 'waiver' | 'free_agent' | 'commissioner' | 'draft' | 'import' | 'admin_pick';
+  /** Sleeper's own transaction type, kept so reclassified events can always be traced back to the source. */
+  sourceType?: string;
   legs: Leg[]; // for adds: from null; for drops: to null
-  bid?: number; draft?: { round: number; pickNo: number; slot: number; pick: AssetId };
+  draft?: { round: number; pickNo: number; slot: number; pick: AssetId };
 }
 
 export interface SeasonMoves { season: string; transactions: STransaction[]; drafts: { draft: SDraft; picks: SDraftPick[] }[] }
+
+/**
+ * July 5, 2022: the commissioner moved the original (2021) rosters into Sleeper with 168 commissioner
+ * transactions (verified against Sleeper, Dec 2026). They are roster imports, not acquisitions, and are
+ * left out of waiver, free-agent and transaction analytics. The source events are kept.
+ */
+export const ROSTER_IMPORT = { season: '2022', from: Date.UTC(2022, 6, 5, 0, 0), to: Date.UTC(2022, 6, 6, 6, 0) };
+export const isRosterImport = (season: string, type: string, ts: number) => season === ROSTER_IMPORT.season && type === 'commissioner' && ts >= ROSTER_IMPORT.from && ts < ROSTER_IMPORT.to;
+
+/** Activity that counts as a manager's own move (excludes imports, administrative pick edits and the draft). */
+export const isManagerMove = (e: MoveEvent) => e.kind === 'trade' || e.kind === 'waiver' || e.kind === 'free_agent' || e.kind === 'commissioner';
 
 export function normalize(seasons: SeasonMoves[]): MoveEvent[] {
   const ev: MoveEvent[] = [];
@@ -29,7 +42,11 @@ export function normalize(seasons: SeasonMoves[]): MoveEvent[] {
       for (const [pid, to] of Object.entries(t.adds ?? {})) legs.push({ asset: playerAsset(pid), from: t.type === 'trade' ? (t.drops?.[pid] ?? null) : null, to });
       for (const [pid, from] of Object.entries(t.drops ?? {})) if (!(t.adds && pid in t.adds && t.type === 'trade')) legs.push({ asset: playerAsset(pid), from, to: null });
       for (const d of t.draft_picks ?? []) legs.push({ asset: pickAsset(d.season, d.round, d.roster_id), from: d.previous_owner_id, to: d.owner_id });
-      ev.push({ id: t.transaction_id, kind: t.type, season: s.season, leg: t.leg ?? 0, ts: t.status_updated ?? t.created, legs, bid: t.settings?.waiver_bid ?? undefined });
+      const ts = t.status_updated ?? t.created;
+      // Commissioner edits that only move draft picks are administrative (e.g. making room for supplemental picks), not trades.
+      const adminPick = t.type === 'commissioner' && (t.draft_picks ?? []).length > 0 && !Object.keys(t.adds ?? {}).length && !Object.keys(t.drops ?? {}).length;
+      const kind: MoveEvent['kind'] = isRosterImport(s.season, t.type, t.created ?? ts) ? 'import' : adminPick ? 'admin_pick' : t.type;
+      ev.push({ id: t.transaction_id, kind, sourceType: t.type, season: s.season, leg: t.leg ?? 0, ts, legs });
     }
     for (const { draft, picks } of s.drafts) {
       const slotMap = draft.slot_to_roster_id ?? {};

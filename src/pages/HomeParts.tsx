@@ -113,10 +113,12 @@ export function WeeklyAwards({ cur, sg, week }: { cur: SeasonData; sg: SeasonGam
               <div className="award-val mono">{a.value}</div>
               <div style={{ fontSize: 13.5 }}><People ids={a.who} plain /></div>
               <div className="muted" style={{ fontSize: 12.5 }}>{a.text}</div>
+              {a.how && <div className="aw-how">{a.how}</div>}
             </Link>
           ))}
         </div>
       ) : <div className="muted">Awards post once the week’s scores are in.</div>}
+      <p className="muted" style={{ fontSize: 11.5, margin: '6px 0 0' }}>Worked out from Sleeper’s final player scores. Lineup awards use the best legal lineup from each roster. Unofficial and for fun; season awards are voted at the meeting.</p>
     </section>
   );
 }
