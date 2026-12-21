@@ -1,6 +1,6 @@
 // Big quick-jump tiles at the top of Home: the places people actually go.
 import { Link } from 'react-router-dom';
-import { ArrowsLeftRight, Calculator, ChartBar, ClockCounterClockwise, Football, ListNumbers, Scales, Ticket, UserCircle } from '@phosphor-icons/react';
+import { ArrowsLeftRight, CalendarCheck, Calculator, Gift, ChartBar, ClockCounterClockwise, Football, ListNumbers, Scales, Ticket, UserCircle } from '@phosphor-icons/react';
 import type { SeasonData } from '../lib/model';
 import { useMyPerson } from '../lib/gameday';
 
@@ -15,6 +15,8 @@ export function HomeTiles({ cur }: { cur?: SeasonData }) {
     ['/explore/trades', 'Trades', 'Every deal and who won', ArrowsLeftRight],
     ['/trade-lab', 'Trade calculator', 'Test a deal', Calculator],
     ['/draft', 'Draft center', 'Lottery, order, picks owned', Ticket],
+    ['/next-season', 'Next season', 'Schedule and opponents', CalendarCheck],
+    ...(cur ? [[`/wrapped/${cur.season}/${(mine ?? cur.teams[0])?.rosterId}`, 'Season Wrapped', mine ? 'Your season in cards' : 'Every team’s season in cards', Gift] as [string, string, string, typeof Football]] : []),
     ['/explore', 'History', 'Champions and records', ClockCounterClockwise],
     ['/rules', 'Rulebook', 'Every rule', Scales],
   ];

@@ -49,6 +49,7 @@ const TeamsIndex = lazy(() => import('./components/TeamOutlook').then((m) => ({ 
 const RivalryWeek = lazy(() => import('./pages/RivalryWeek'));
 const More = lazy(() => import('./pages/More'));
 const H2HLeague = lazy(() => import('./pages/H2HLeague'));
+const NextSeason = lazy(() => import('./pages/NextSeason'));
 const DailySnapshot = lazy(() => import('./pages/DailySnapshot'));
 import { HubBar } from './components/hubs';
 
@@ -132,6 +133,7 @@ function Shell() {
           <Route path="/free-agents" element={<FreeAgents />} />
           <Route path="/explore/usage" element={<UsagePage />} />
           <Route path="/scores" element={<Scores />} />
+          <Route path="/next-season" element={<NextSeason />} />
           <Route path="/keepers" element={<Keepers />} />
           <Route path="/explore/score-records" element={<ScoreRecords />} />
           <Route path="/brackets" element={<Brackets />} />

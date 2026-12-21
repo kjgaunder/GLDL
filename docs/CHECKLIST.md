@@ -202,3 +202,4 @@ Status: [x] done and verified · [~] partly done (see note) · [ ] not started �
 - [x] Team page: gold band with team name, navy stat strip. Player page: header band in the player's position color.
 - [x] Missing data never shows as 0: Free agents season points show — when Sleeper's stats fail; manager trades/adds/draft picks show — until transactions load.
 - [x] Checked: 250 tests, build, every route at 390 px and 1366 px in snapshot mode (no script errors, no horizontal overflow, no NaN/undefined), dark mode on Home and Team.
+- [x] Hidden features surfaced: new Next season page (League → Scores → Next season, /next-season) shows the official schedule once published (only weeks already revealed; your games in bold), and until then the expected opponents from Week 14 standings plus rivals. Before, both were only in Meeting mode and the officials' Schedule tab. Home tiles for Next season and Season Wrapped; both added to search.

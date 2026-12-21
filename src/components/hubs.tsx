@@ -16,7 +16,7 @@ const starts = (p: string) => (path: string) => path === p || path.startsWith(`$
 export const HUBS: Hub[] = [
   { key: 'league', title: 'League', tab: 'league', tabs: [
     { to: '/league', label: 'Standings', match: (p) => p === '/league' },
-    { to: '/scores', label: 'Scores', match: (p) => p === '/scores' || p.startsWith('/matchup/') },
+    { to: '/scores', label: 'Scores', match: (p) => p === '/scores' || p === '/next-season' || p.startsWith('/matchup/'), views: [['/scores', 'This season'], ['/next-season', 'Next season']] },
     { to: '/brackets', label: 'Playoffs' },
     { to: '/teams', label: 'Teams', match: (p) => p === '/teams' || starts('/team')(p) },
     { to: '/explore/power', label: 'Power & odds', match: (p) => p === '/explore/power' || p === '/explore/odds' },

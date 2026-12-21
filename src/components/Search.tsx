@@ -9,7 +9,7 @@ import { HUBS } from './hubs';
 import { teamPeopleLabel } from '../lib/model';
 
 interface Hit { kind: string; label: string; sub?: string; to: string; score: number }
-const EXTRA: [string, string][] = [['/draft', 'Draft center'], ['/rules', 'Rulebook'], ['/meeting', 'Annual meeting'], ['/vote', 'Votes'], ['/proposals', 'Proposals'], ['/keepers', 'Keeper tracker'], ['/account', 'My account'], ['/official', 'Official panel'], ['/explore/h2h/all', 'Every matchup (head-to-head grid)'], ['/calendar', 'Calendar'], ['/trade-finder', 'Trade finder'], ['/teams', 'Teams'], ['/rivals', 'Rivalry Week'], ['/players/stats', 'Player stats'], ['/players/compare', 'Compare players'], ['/explore/whatif-rosters?tab=random', 'Random timeline']];
+const EXTRA: [string, string][] = [['/draft', 'Draft center'], ['/rules', 'Rulebook'], ['/meeting', 'Annual meeting'], ['/vote', 'Votes'], ['/proposals', 'Proposals'], ['/keepers', 'Keeper tracker'], ['/account', 'My account'], ['/official', 'Official panel'], ['/explore/h2h/all', 'Every matchup (head-to-head grid)'], ['/calendar', 'Calendar'], ['/trade-finder', 'Trade finder'], ['/teams', 'Teams'], ['/rivals', 'Rivalry Week'], ['/players/stats', 'Player stats'], ['/players/compare', 'Compare players'], ['/explore/whatif-rosters?tab=random', 'Random timeline'], ['/next-season', 'Next season schedule and opponents'], ['/league/around', 'Season Wrapped']];
 
 export default function SearchOverlay({ onClose }: { onClose: () => void }) {
   const [q, setQ] = useState('');
