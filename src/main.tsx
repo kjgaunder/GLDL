@@ -1,12 +1,13 @@
 import { installAutoSort } from './lib/autoSort';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import '@fontsource/barlow-condensed/700.css';
-import '@fontsource/barlow-condensed/700-italic.css';
-import '@fontsource/lato/400.css';
-import '@fontsource/lato/700.css';
-import '@fontsource/dm-mono/400.css';
-import '@fontsource/dm-mono/500.css';
+import '@fontsource/big-shoulders-display/latin-600';
+import '@fontsource/big-shoulders-display/latin-800';
+import '@fontsource/big-shoulders-display/latin-900';
+import '@fontsource/public-sans/latin-400';
+import '@fontsource/public-sans/latin-600';
+import '@fontsource/public-sans/latin-700';
+import '@fontsource/public-sans/latin-800';
 import './styles.css';
 import App from './App';
 

@@ -470,7 +470,11 @@ export function PlayerPage() {
   const owner = cur?.teams.find((t) => cur.rosters.find((r) => r.roster_id === t.rosterId && [...(r.players ?? []), ...(r.reserve ?? []), ...(r.taxi ?? [])].includes(pid)));
   return (
     <>
-      <Head crumb="Player" title={name}>{p && <span className="mono muted">{[p.position, p.team].filter(Boolean).join(' · ')}</span>}</Head>
+      <section className={`player-band ${p?.position ? `pb-${p.position}` : ''}`}>
+        <div className="pb-top">{p?.position && <span className="pb-pos">{p.position}</span>}<span>{p?.team ? `NFL: ${p.team}` : p ? 'No NFL team' : 'Player'}</span></div>
+        <h1>{name}</h1>
+        {owner && <div className="pb-own">On <Link to={`/team/${owner.season}/${owner.rosterId}`}>{owner.teamName}</Link> ({teamPeopleLabel(owner.people)})</div>}
+      </section>
       {tabBar}
       {tab === 'overview' && <>
         <PlayerBio pid={pid} />

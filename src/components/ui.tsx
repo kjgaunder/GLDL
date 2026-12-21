@@ -21,11 +21,13 @@ const NAV: { to: string; tab: Tab; label: string; icon: ReactNode }[] = [
   { to: '/', tab: 'home', label: 'Home', icon: <path d="M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6h-6v6H4a1 1 0 01-1-1z" /> },
   { to: '/league', tab: 'league', label: 'League', icon: <path d="M4 20V10h4v10M10 20V4h4v16M16 20v-7h4v7" /> },
   { to: '/players', tab: 'players', label: 'Players', icon: <><circle cx="12" cy="7" r="4" /><path d="M4 21v-1a6 6 0 0112 0v1M17 11l2 2 3-4" /></> },
+  { to: '/explore/trades', tab: 'trades', label: 'Trades', icon: <path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7" /> },
   { to: '/explore', tab: 'history', label: 'History', icon: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></> },
-  { to: '/more', tab: 'more', label: 'More', icon: <><circle cx="5" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="19" cy="12" r="1.5" /></> },
 ];
 
 export function Masthead({ seasonLabel }: { seasonLabel?: string }) {
+  const { pathname } = useLocation();
+  const tab = tabFor(pathname);
   return (
     <header className="mast">
       <div className="mast-in">
@@ -34,13 +36,16 @@ export function Masthead({ seasonLabel }: { seasonLabel?: string }) {
           <span><b>GLDL</b><small>Great Lakes Dynasty League</small></span>
         </Link>
         <nav className="mast-nav" aria-label="Main">
-          {NAV.map((n) => <NavLink key={n.to} to={n.to} end={n.to === '/'} className={({ isActive }) => (isActive ? 'on' : '')}>{n.label}</NavLink>)}
+          {NAV.map((n) => <NavLink key={n.to} to={n.to} end={n.to === '/'} className={() => (n.tab === tab ? 'on' : '')}>{n.tab === 'trades' ? 'Trades & Draft' : n.label}</NavLink>)}
         </nav>
         <div className="mast-tools">
           <SearchButton />
           <button className="theme-btn dec-btn" aria-pressed={decMode() > 0} aria-label={`Numbers: ${DEC_LABELS[decMode()]}. Tap to change.`} title={`${DEC_LABELS[decMode()]}: tap to change`} onClick={() => setDecMode(((decMode() + 1) % 3) as 0 | 1 | 2)}>{DEC_SHORT[decMode()]}</button>
           {seasonLabel && <span className="season-pill" aria-label="Current season">{seasonLabel}</span>}
           <ThemeToggle />
+          <Link to="/more" className={`theme-btn office-btn ${tab === 'office' ? 'on' : ''}`} aria-label="League office: rules, calendar, votes, meeting, account" title="League office" aria-current={tab === 'office' ? 'page' : undefined}>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+          </Link>
         </div>
       </div>
       <div className="stripe" aria-hidden="true" />

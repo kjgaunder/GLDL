@@ -8,16 +8,17 @@ import { useNow } from '../lib/hooks';
 
 type Item = { to: string; title: string; sub: string; icon: Icon; event?: string };
 const MAIN: Item[] = [
+  { to: '/rules', title: 'Rulebook', sub: 'Quick answers and every rule', icon: BookOpen },
+  { to: '/calendar', title: 'Calendar', sub: 'Every date in one place', icon: CalendarBlank },
+  { to: '/vote', title: 'Votes & proposals', sub: 'Ballots, results, suggest a change', icon: Gavel },
+  { to: '/meeting', title: 'Annual meeting', sub: 'Step by step on meeting night', icon: Handshake, event: 'meeting' },
   { to: '/draft', title: 'Draft center', sub: 'Lottery, order, pick values', icon: Ticket, event: 'lottery' },
   { to: '/keepers', title: 'Keepers', sub: 'Plan your 20, see likely cuts', icon: CheckSquare, event: 'keepers' },
-  { to: '/rules', title: 'Rulebook', sub: 'Quick answers and every rule', icon: BookOpen },
-  { to: '/meeting', title: 'Annual meeting', sub: 'Step by step on meeting night', icon: Handshake, event: 'meeting' },
-  { to: '/vote', title: 'Votes & proposals', sub: 'Ballots, results, suggest a change', icon: Gavel },
-  { to: '/calendar', title: 'Calendar', sub: 'Every date in one place', icon: CalendarBlank },
 ];
 const SMALL: Item[] = [
   { to: '/account', title: 'My account', sub: 'Name, password, leaving', icon: UserCircle },
   { to: '/status', title: 'Connection check', sub: 'Is Sleeper reachable?', icon: WifiHigh },
+  { to: '/signin', title: 'Sign in or join', sub: 'Owner sign-in with the league code', icon: UserCircle },
 ];
 
 export default function More() {
@@ -28,7 +29,7 @@ export default function More() {
   const when = (k?: string) => { if (!k) return null; const e = evs.find((x) => x.id.includes(k) || x.focus === k); if (!e?.at) return null; const d = Math.ceil((e.at.getTime() - now.getTime()) / 86400000); return `${e.title.split(' and ')[0]} in ${d} day${d === 1 ? '' : 's'}`; };
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow">GLDL</div><h1>More</h1></div></div>
+      <div className="pagehead"><div><div className="eyebrow">GLDL</div><h1>League office</h1></div></div>
       <div className="menu-grid">
         {MAIN.map((it) => { const w = when(it.event); const I = it.icon; return (
           <Link key={it.to} to={it.to} className="card menu-card"><I size={28} weight="duotone" aria-hidden="true" /><b>{it.title}</b><span className="small muted">{it.sub}</span>{w && <span className="tag">{w}</span>}</Link>

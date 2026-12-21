@@ -3,7 +3,7 @@ import { Suspense, lazy, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLeague } from '../lib/context';
 import { useAuth } from '../lib/auth';
-import { divisionalBracket, standings, DIVISIONAL_FROM, teamPeopleLabel, type Game, type SeasonData, type SeasonGames } from '../lib/model';
+import { divisionalBracket, pairWeek, standings, DIVISIONAL_FROM, teamPeopleLabel, type Game, type SeasonData, type SeasonGames } from '../lib/model';
 import { upcoming } from '../lib/calendar';
 import { useAsync, useNow } from '../lib/hooks';
 import { HISTORY } from '../data/history';
@@ -18,6 +18,7 @@ import { SeasonReview } from './SeasonReview';
 import { StandingsTables } from './League';
 import { api, backendReady } from '../lib/backend';
 import { payouts, rulesForSeason, ruleHref } from '../data/seasonRules';
+import { useMyPerson } from '../lib/gameday';
 
 const roundName = (w: number, start: number) => (w === start ? 'Wild Card & opening round' : w === start + 1 ? 'Semifinals & placement games' : w === start + 2 ? 'Championship week' : '');
 
@@ -36,12 +37,12 @@ export default function Home() {
 
   return (
     <>
-      <div className="pagehead home-head">
-        <div>
-          <div className="eyebrow">{cur ? `${cur.season} season · ${phaseLabel(phase, week, cur)}` : 'Great Lakes Dynasty League'}</div>
-          <h1>{greeting(now, auth.member?.display_name)}</h1>
-        </div>
-      </div>
+      <section className="band gold home-band">
+        <div className="home-band-top">{live && <span className="livedot" aria-hidden="true" />}{greeting(now, auth.member?.display_name)}</div>
+        <h1>{cur ? bandTitle(phase, week, cur) : 'Great Lakes Dynasty League'}</h1>
+        <div className="home-band-sub">{cur ? `${cur.season} season${phase === 'offseason' ? ' · complete' : ` · Week ${Math.min(week, 17)}`}` : 'Est. 2021'}</div>
+      </section>
+      {cur && sg && (phase === 'regular' || phase === 'playoffs') && <YourTeam cur={cur} sg={sg} week={week} phase={phase} />}
       {/* Scores first during the season: your matchup sorts to the top */}
       {cur && (phase === 'regular' || phase === 'playoffs') && <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, margin: '0 0 8px', flexWrap: 'wrap' }}><MyTeamPicker cur={cur} /><Link to="/scores" className="eyebrow">All weeks & scores ›</Link></div>}
       {cur && sg && phase === 'playoffs' && week <= 17 && <WeekGames cur={cur} sg={sg} week={week} sel={week} title={`Week ${week} games`} labels={sg.games} />}
@@ -87,12 +88,35 @@ function greeting(now: Date, name?: string | null) {
   return first ? `${part}, ${first}` : `Welcome to the GLDL`;
 }
 
-function phaseLabel(phase: string, week: number, cur: SeasonData) {
+function bandTitle(phase: string, week: number, cur: SeasonData) {
   const start = cur.league.settings.playoff_week_start || 15;
-  if (phase === 'playoffs') return `Week ${Math.min(week, 17)} · ${roundName(Math.min(week, 17), start)}`;
-  if (phase === 'regular') return `Regular season · Week ${week} of ${start - 1}`;
-  return 'Season complete';
+  if (phase === 'playoffs') return roundName(Math.min(week, 17), start) || 'Playoffs';
+  if (phase === 'regular') return `Week ${week}`;
+  return 'Offseason';
 }
+
+/** Your team at a glance: record and whether you play this week. Hidden until you pick your team. */
+function YourTeam({ cur, sg, week, phase }: { cur: SeasonData; sg: SeasonGames; week: number; phase: string }) {
+  const [me] = useMyPerson();
+  const t = cur.teams.find((x) => me && x.people.includes(me as never));
+  if (!t) return null;
+  const start = cur.league.settings.playoff_week_start || 15;
+  const playing = pairWeek(cur, week, sg.raw[week] ?? []).some((p) => p.a.rosterId === t.rosterId || p.b.rosterId === t.rosterId);
+  const reg = sg.games.filter((g) => g.type === 'regular');
+  const bye = phase === 'playoffs' && week === start && Number(cur.season) >= DIVISIONAL_FROM && standings(cur.teams, reg).divs.some((d) => d[0]?.team.rosterId === t.rosterId);
+  const rec = `${t.wins}–${t.losses}${t.ties ? `–${t.ties}` : ''}`;
+  return (
+    <Link to={`/team/${cur.season}/${t.rosterId}`} className="your-team">
+      <span className="yt-main">
+        <span className="yt-lab">Your team · {rec}</span>
+        <span className="yt-name">{t.teamName}</span>
+        <span className="yt-sub">{playing ? 'Your game is first in the list below' : bye ? 'First-round bye as division winner' : 'No game this week'}</span>
+      </span>
+      <span className={`yt-badge ${playing ? 'on' : ''}`}>{playing ? `Wk ${week}` : bye ? 'BYE' : 'Off'}</span>
+    </Link>
+  );
+}
+
 
 
 export function PlayoffBrackets({ cur, sg, week, noScores }: { cur: SeasonData; sg: SeasonGames; week: number; noScores?: boolean }) {

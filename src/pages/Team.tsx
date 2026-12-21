@@ -56,22 +56,18 @@ export default function TeamPage() {
   const divRank = st.divs.find((d) => d.some((r) => r.team.key === t.key))?.findIndex((r) => r.team.key === t.key);
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow">{season}</div><h1>{t.teamName}</h1></div><div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><a className="btn ghost" href="#season-report" onClick={(e) => { e.preventDefault(); document.getElementById('season-report')?.scrollIntoView({ behavior: 'smooth' }); }}>Season report</a><DataStatus states={[current, all]} /></div></div>
-      <section className="hero rise">
-        <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
-          <TeamBadge people={t.people} size="lg" />
-          <div style={{ minWidth: 0 }}>
-            <div className="eyebrow">{teamPeopleLabel(t.people)}{t.assumedOwner ? ' (assumed)' : ''}{t.division ? ` · Division ${t.division}` : ''}</div>
-            <div className="mono" style={{ fontSize: 'clamp(28px,6vw,42px)', lineHeight: 1.1 }}>{t.wins}–{t.losses}{t.ties ? `–${t.ties}` : ''}</div>
-          </div>
-        </div>
-        <div className="statstrip" style={{ marginTop: 14 }}>
-          <div><b>{rank || '—'}</b><span>Overall</span></div>
-          {divRank != null && divRank >= 0 && <div><b>{divRank + 1}</b><span>Division</span></div>}
-          <div><b><Num value={t.pf} /></b><span>Points for</span></div>
-          <div><b><Num value={t.pa} /></b><span>Points against</span></div>
-        </div>
+      <section className="team-band">
+        <div className="team-band-top"><span>{teamPeopleLabel(t.people)}{t.assumedOwner ? ' (assumed)' : ''}{t.division ? ` · Division ${t.division}` : ''} · {season}</span><DataStatus states={[current, all]} /></div>
+        <div className="team-band-name"><TeamBadge people={t.people} size="lg" /><h1>{t.teamName}</h1></div>
+        <a className="team-band-link" href="#season-report" onClick={(e) => { e.preventDefault(); document.getElementById('season-report')?.scrollIntoView({ behavior: 'smooth' }); }}>Season report ›</a>
       </section>
+      <div className="team-strip">
+        <div><b>{t.wins}–{t.losses}{t.ties ? `–${t.ties}` : ''}</b><span>record</span></div>
+        <div><b>{rank || '—'}</b><span>overall</span></div>
+        {divRank != null && divRank >= 0 && <div><b>{divRank + 1}</b><span>in division</span></div>}
+        <div><b><Num value={t.pf} /></b><span>points for</span></div>
+        <div><b><Num value={t.pa} /></b><span>points against</span></div>
+      </div>
       {tabBar}
       {tab === 'overview' && <>
         <WeeklyTrend t={t} games={reg} />

@@ -101,7 +101,7 @@ export default function League() {
   return (
     <>
       <div className="pagehead">
-        <div><div className="eyebrow">{cur ? `${cur.season} · ${cur.teams.length} teams` : 'League'}</div><h1>League</h1></div>
+        <div><div className="eyebrow">{cur ? `${cur.season} · ${cur.teams.length} teams` : 'League'}</div><h1>Standings</h1></div>
         <DataStatus states={[current, games]} onRefresh={() => current.refresh(true)} />
       </div>
       {err && !cur && <ErrorPanel error={err} />}

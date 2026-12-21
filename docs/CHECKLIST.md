@@ -193,3 +193,12 @@ Status: [x] done and verified · [~] partly done (see note) · [ ] not started �
 - [x] Phone polish: power rankings table readable (notes hidden on phones), Rulebook quick answers show 6 with "Show all"
 - [x] Pre-upload checks: 250 tests, build, every page at phone and laptop sizes (no errors, overflow, NaN/undefined), internal links, no secret keys, no phone numbers in hosted PDFs
 - [x] public/_redirects: the RosterAudit proxy file must live in public/ so Netlify deploys it
+
+## Redesign (Dec 20, 2026, evening) — style C "Big Shoulders", confirmed by Kyle
+- [x] Look: navy header with big wordmark and stripe, square corners, no shadows, color-block bands from the shield's stripe colors. Fonts: Big Shoulders Display (headings, big numbers) + Public Sans (text), replacing Barlow Condensed, Lato and DM Mono (package.json). Dark mode kept.
+- [x] Shared pieces in one place (end of src/styles.css, "Style C layer"): tokens, masthead, bottom tabs (current tab = gold block), section heads, page tabs, cards, chips, tables, team color squares, player rows, chart bars.
+- [x] New site map (src/components/hubs.tsx): Home · League (Standings, Scores, Playoffs, Teams, Power & odds, Stories) · Players (Search & news, Values, Stats & compare, Free agents, Rosters) · Trades & Draft (Trades, Calculator, Trade finder, Draft center + Draft classes, Keepers, All moves) · History (Seasons, Records, Managers, Head-to-head, What if) · League office from the header menu button (Office, Rules, Calendar, Votes, Meeting, Account). No row has more than six tabs. No page removed; every old address still works.
+- [x] Home: gold band (greeting + round), navy "Your team" strip (record, BYE/Off/week; shows once a team is picked), color-block quick tiles, orange Next up bar.
+- [x] Team page: gold band with team name, navy stat strip. Player page: header band in the player's position color.
+- [x] Missing data never shows as 0: Free agents season points show — when Sleeper's stats fail; manager trades/adds/draft picks show — until transactions load.
+- [x] Checked: 250 tests, build, every route at 390 px and 1366 px in snapshot mode (no script errors, no horizontal overflow, no NaN/undefined), dark mode on Home and Team.

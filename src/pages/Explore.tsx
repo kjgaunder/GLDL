@@ -29,7 +29,7 @@ export function ExploreHub() {
   const titles = HISTORY.flatMap((h) => h.champions.map((c) => ({ season: h.season, ...c })));
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow">Since 2021</div><h1>History</h1></div><DataStatus states={[all]} /></div>
+      <div className="pagehead"><div><div className="eyebrow">Since 2021</div><h1>Champions &amp; seasons</h1></div><DataStatus states={[all]} /></div>
       {coverageNote(all.data, realError(all))}
       <section>
         <div className="sechead"><h2>Trophy room</h2></div>
@@ -352,10 +352,12 @@ function ManagerDepth({ id, season, all }: { id: PersonId; season: string; all?:
   const nemesis = [...h2h].sort((a, b) => (b.h.reg[1] - b.h.reg[0]) - (a.h.reg[1] - a.h.reg[0]))[0];
   const victim = [...h2h].sort((a, b) => (b.h.reg[0] - b.h.reg[1]) - (a.h.reg[0] - a.h.reg[1]))[0];
   const gl = (g: Game) => (g.type === 'regular' ? matchupLink(g.season, g.weeks[0], g.id.split('-').pop()!) : h2hLink(g.a.people, g.b.people));
+  // Moves only count once Sleeper's transactions have loaded; until then show a dash, never 0.
+  const n = (x: number) => (moves.data ? x : '—');
   const cards: [string, React.ReactNode, string?][] = [
-    ['Trades', <><b>{trades.length}</b>{topPartner ? <span className="small muted"> · most with {personName(topPartner[0] as PersonId)}</span> : null}</>, `/explore/trades?owner=${id}`],
-    ['Waiver & free-agent adds', <b>{adds}</b>, `/explore/moves`],
-    ['Draft picks made', <><b>{picks.length}</b>{picks[0] && <span className="small muted"> · latest: {playerName(players.data, picks[picks.length - 1].legs[0].asset.slice(7))}</span>}</>, '/explore/drafts'],
+    ['Trades', <><b>{n(trades.length)}</b>{topPartner ? <span className="small muted"> · most with {personName(topPartner[0] as PersonId)}</span> : null}</>, `/explore/trades?owner=${id}`],
+    ['Waiver & free-agent adds', <b>{n(adds)}</b>, `/explore/moves`],
+    ['Draft picks made', <><b>{n(picks.length)}</b>{picks[0] && <span className="small muted"> · latest: {playerName(players.data, picks[picks.length - 1].legs[0].asset.slice(7))}</span>}</>, '/explore/drafts'],
     ...(best ? [['Best week', <><b>{me(best).points.toFixed(dp())}</b><span className="small muted"> · {best.season} Wk {best.weeks.join('–')}</span></>, gl(best)] as [string, React.ReactNode, string]] : []),
     ...(bigWin ? [['Biggest win', <><b>+{(me(bigWin).points - op(bigWin).points).toFixed(dp())}</b><span className="small muted"> vs {teamPeopleLabel(op(bigWin).people)}, {bigWin.season}</span></>, gl(bigWin)] as [string, React.ReactNode, string]] : []),
     ...(worstLoss ? [['Worst loss', <><b>−{(op(worstLoss).points - me(worstLoss).points).toFixed(dp())}</b><span className="small muted"> vs {teamPeopleLabel(op(worstLoss).people)}, {worstLoss.season}</span></>, gl(worstLoss)] as [string, React.ReactNode, string]] : []),

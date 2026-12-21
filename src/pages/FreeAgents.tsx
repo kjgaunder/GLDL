@@ -96,12 +96,12 @@ export default function FreeAgents() {
         </div>
         <p className="muted small" style={{ margin: '6px 0 0' }}>FLEX = RB, WR, TE; SUPERFLEX adds QB. Trend = adds and drops across all Sleeper leagues in the last 24 hours. Points use GLDL scoring, so they can differ from the Sleeper app by a decimal.</p>
       </details>
-      {statsMissing && <div className="notice">Sleeper’s season stats didn’t load, so points show as 0. Projections and names still work.</div>}
+      {statsMissing && <div className="notice">Sleeper’s season stats didn’t load, so season points show as — until they do. Projections and names still work.</div>}
       {!players.data || stats.loading ? <Skeleton rows={8} /> : (
         <DataTable rows={shown} rowKey={(r) => r.pid} initial={{ key: 'season', dir: 'desc' }} legend={<>Showing {shown.length} of {rows.length} available</>} cols={[
           { key: 'name', label: 'Player', value: (r) => r.name, render: (r) => <span><span className={`pos ${r.pos}`}>{r.pos}</span> <Link to={`/explore/player/${r.pid}`}>{r.name}</Link>{r.rookie && <span className="tag rookie">ROOKIE</span>}{r.inj && <span className="tag tent" style={{ marginLeft: 6 }}>{r.inj}</span>}</span> },
           { key: 'nfl', label: 'NFL', value: (r) => r.nfl, info: 'NFL team per Sleeper. FA means he isn’t on an NFL roster.' },
-          { key: 'season', label: `${season} pts`, num: true, value: (r) => r.season, render: (r) => r.season.toFixed(dp()), info: `Total ${season} regular-season fantasy points in GLDL scoring.` },
+          { key: 'season', label: `${season} pts`, num: true, value: (r) => r.season, render: (r) => (statsMissing ? '—' : r.season.toFixed(dp())), info: `Total ${season} regular-season fantasy points in GLDL scoring.` },
           { key: 'ppg', label: 'Per game', num: true, value: (r) => (r.games ? r.season / r.games : null), render: (r) => (r.games ? (r.season / r.games).toFixed(dp()) : '—'), hideMobile: true, info: 'Season points divided by NFL games played.' },
           { key: 'recent', label: `Last ${recentWeeks.length || span}`, num: true, value: (r) => r.recent, render: (r) => (r.recent == null ? '—' : <span>{r.recent.toFixed(dp())}<span className="muted" style={{ fontSize: 11, display: 'block' }}>{(r.recent / Math.max(1, r.recentGames)).toFixed(dp())}/g</span></span>), info: `Points over the last ${span} NFL weeks that have stats, with points per game played.` },
           { key: 'value', label: 'Value', num: true, value: (r) => r.value, render: (r) => (r.value == null ? '—' : Math.round(r.value)), hideMobile: true, info: 'Trade value on the 0–10,000 scale (Players → Player values explains it).' },

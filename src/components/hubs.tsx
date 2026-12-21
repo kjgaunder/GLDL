@@ -5,51 +5,52 @@ import { HubArt } from './art';
 import { useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 
-export type Tab = 'home' | 'league' | 'players' | 'history' | 'more';
+export type Tab = 'home' | 'league' | 'players' | 'trades' | 'history' | 'office';
 export interface HubTab { to: string; label: string; match?: (path: string) => boolean; views?: [string, string][] }
 export interface Hub { key: string; title: string; tab: Tab; tabs: HubTab[] }
 
 const starts = (p: string) => (path: string) => path === p || path.startsWith(`${p}/`);
 
+// Five bottom tabs (Home, League, Players, Trades & Draft, History) plus the League office,
+// which opens from the header. No row has more than six pages; related pages share a row as views.
 export const HUBS: Hub[] = [
-  // One row of pages per bottom tab (no section layer on top).
   { key: 'league', title: 'League', tab: 'league', tabs: [
     { to: '/league', label: 'Standings', match: (p) => p === '/league' },
-    { to: '/teams', label: 'Teams', match: (p) => p === '/teams' || starts('/team')(p) },
     { to: '/scores', label: 'Scores', match: (p) => p === '/scores' || p.startsWith('/matchup/') },
     { to: '/brackets', label: 'Playoffs' },
+    { to: '/teams', label: 'Teams', match: (p) => p === '/teams' || starts('/team')(p) },
     { to: '/explore/power', label: 'Power & odds', match: (p) => p === '/explore/power' || p === '/explore/odds' },
-    { to: '/explore/recap', label: 'Recaps' },
-    { to: '/league/around', label: 'Around the League', match: (p) => p === '/league/around' || p.startsWith('/wrapped/') },
-    { to: '/calendar', label: 'Calendar' },
+    { to: '/league/around', label: 'Stories', match: (p) => p === '/league/around' || p === '/explore/recap' || p.startsWith('/wrapped/'), views: [['/league/around', 'Around the League'], ['/explore/recap', 'Weekly recap']] },
   ] },
   { key: 'players', title: 'Players', tab: 'players', tabs: [
     { to: '/players', label: 'Search & news', match: (p) => p === '/players' || p === '/news' || p.startsWith('/explore/player/'), views: [['/players', 'Search'], ['/news', 'News']] },
-    { to: '/players/stats', label: 'Stats' },
     { to: '/players/values', label: 'Values' },
-    { to: '/players/compare', label: 'Compare' },
-    { to: '/explore/trades', label: 'Trades', match: (p) => p === '/explore/trades' || p.startsWith('/explore/trade/') },
-    { to: '/trade-lab', label: 'Trade calculator' },
-    { to: '/trade-finder', label: 'Trade finder' },
+    { to: '/players/stats', label: 'Stats & compare', match: (p) => p === '/players/stats' || p === '/players/compare', views: [['/players/stats', 'Stats'], ['/players/compare', 'Compare']] },
     { to: '/free-agents', label: 'Free agents' },
     { to: '/rosters', label: 'Rosters', match: (p) => p === '/rosters' || p === '/explore/usage', views: [['/rosters', 'Rosters & strength'], ['/explore/usage', 'Started vs. bench']] },
+  ] },
+  { key: 'trades', title: 'Trades & Draft', tab: 'trades', tabs: [
+    { to: '/explore/trades', label: 'Trades', match: (p) => p === '/explore/trades' || p.startsWith('/explore/trade/') },
+    { to: '/trade-lab', label: 'Calculator' },
+    { to: '/trade-finder', label: 'Trade finder' },
+    { to: '/draft', label: 'Draft center', match: (p) => p === '/draft' || p === '/explore/drafts', views: [['/draft', 'Draft center'], ['/explore/drafts', 'Draft classes']] },
+    { to: '/keepers', label: 'Keepers' },
     { to: '/explore/moves', label: 'All moves' },
   ] },
   { key: 'history', title: 'History', tab: 'history', tabs: [
     { to: '/explore', label: 'Seasons', match: (p) => p === '/explore' || p.startsWith('/explore/season/') },
     { to: '/explore/records', label: 'Records', match: (p) => p === '/explore/records' || p === '/explore/score-records', views: [['/explore/records', 'Record book'], ['/explore/score-records', 'Score records']] },
     { to: '/explore/managers', label: 'Managers', match: (p) => p === '/explore/managers' || p === '/explore/alltime' || p.startsWith('/explore/manager/'), views: [['/explore/managers', 'Managers'], ['/explore/alltime', 'All-time table']] },
-    { to: '/explore/h2h', label: 'Head-to-head', match: (p) => starts('/explore/h2h')(p) || p === '/rivals', views: [['/explore/h2h', 'Head-to-head'], ['/rivals', 'Rivalry Week']] },
-    { to: '/explore/drafts', label: 'Draft classes' },
+    { to: '/explore/h2h', label: 'Head-to-head', match: (p) => starts('/explore/h2h')(p) || p === '/rivals', views: [['/explore/h2h', 'Head-to-head'], ['/explore/h2h/all', 'All teams'], ['/rivals', 'Rivalry Week']] },
     { to: '/explore/whatif-rosters', label: 'What if', match: (p) => p === '/explore/whatif-rosters' || p === '/explore/whatif', views: [['/explore/whatif-rosters', 'What could have been'], ['/explore/whatif', 'Schedule & lineup what-ifs']] },
   ] },
-  { key: 'more', title: 'More', tab: 'more', tabs: [
-    { to: '/more', label: 'Menu' },
-    { to: '/draft', label: 'Draft' },
-    { to: '/keepers', label: 'Keepers' },
+  { key: 'office', title: 'League office', tab: 'office', tabs: [
+    { to: '/more', label: 'Office' },
     { to: '/rules', label: 'Rules', match: starts('/rules') },
-    { to: '/meeting', label: 'Meeting' },
+    { to: '/calendar', label: 'Calendar' },
     { to: '/vote', label: 'Votes', match: (p) => p === '/vote' || p === '/proposals', views: [['/vote', 'Ballots & results'], ['/proposals', 'Suggest a change']] },
+    { to: '/meeting', label: 'Meeting' },
+    { to: '/account', label: 'Account', match: (p) => p === '/account' || p === '/official' || p === '/status' || p === '/signin' },
   ] },
 ];
 
@@ -61,7 +62,6 @@ export function hubFor(path: string): { hub: Hub; active: HubTab } | null {
 export function tabFor(path: string): Tab {
   if (path === '/') return 'home';
   const h = hubFor(path); if (h) return h.hub.tab;
-  if (['/official', '/account', '/status', '/signin'].some((p) => path.startsWith(p))) return 'more';
   return 'home';
 }
 
