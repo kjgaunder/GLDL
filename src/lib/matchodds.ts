@@ -4,7 +4,26 @@ import { personName } from './model';
 import type { PersonId } from '../data/league';
 
 export interface OddsSide { id: string; people: PersonId[]; points?: number; proj?: number }
-export interface SideOdds { id: string; pct: number | null; outcome: 'won' | 'lost' | 'tied' | null }
+export interface SideOdds { id: string; pct: number | null; outcome: 'won' | 'lost' | 'tied' | 'clinched' | 'eliminated' | null }
+
+/** A team that is done can only be caught if the leader loses this many points (negative plays) on top. */
+export const CLINCH_CUSHION = 10;
+
+/**
+ * Live win chance that shrinks the uncertainty as players finish. Each team's spread comes from the points
+ * it still has to score (projection minus points so far): about 25 points either way at kickoff, none once
+ * everyone has played. A team with nobody left that trails by more than the cushion is eliminated.
+ */
+export function liveOdds(pointsA: number, projA: number, pointsB: number, projB: number): { pctA: number; decided: 'a' | 'b' | null } {
+  const remA = Math.max(0, projA - pointsA), remB = Math.max(0, projB - pointsB);
+  const margin = pointsA - pointsB;
+  if (remB === 0 && margin > CLINCH_CUSHION) return { pctA: 1, decided: 'a' };
+  if (remA === 0 && -margin > CLINCH_CUSHION) return { pctA: 0, decided: 'b' };
+  const k = 25 / Math.sqrt(140); // typical full lineup projection ≈ 140 points → 25-point spread
+  const sd = Math.sqrt(k * k * (remA + remB)); // combined spread of the two teams' remaining points
+  if (sd === 0) return { pctA: margin > 0 ? 1 : margin < 0 ? 0 : 0.5, decided: margin > 0 ? 'a' : margin < 0 ? 'b' : null };
+  return { pctA: winChance(Math.max(projA, pointsA), Math.max(projB, pointsB), sd / Math.SQRT2), decided: null };
+}
 
 /**
  * Returns one entry per team id. Live/upcoming games use projections; final games report the result.
@@ -21,8 +40,15 @@ export function gameOdds(a: OddsSide, b: OddsSide, status: 'live' | 'final' | 's
   }
   const ok = a.proj != null && b.proj != null && Number.isFinite(a.proj) && Number.isFinite(b.proj) && (a.proj! > 0 || b.proj! > 0);
   if (!ok) return { [a.id]: { id: a.id, pct: null, outcome: null }, [b.id]: { id: b.id, pct: null, outcome: null } };
-  const pa = winChance(a.proj!, b.proj!);
-  return { [a.id]: { id: a.id, pct: pa, outcome: null }, [b.id]: { id: b.id, pct: 1 - pa, outcome: null } };
+  if (status === 'scheduled' || a.points == null || b.points == null) {
+    const pa = winChance(a.proj!, b.proj!);
+    return { [a.id]: { id: a.id, pct: pa, outcome: null }, [b.id]: { id: b.id, pct: 1 - pa, outcome: null } };
+  }
+  const { pctA, decided } = liveOdds(a.points, a.proj!, b.points, b.proj!);
+  return {
+    [a.id]: { id: a.id, pct: pctA, outcome: decided === 'a' ? 'clinched' : decided === 'b' ? 'eliminated' : null },
+    [b.id]: { id: b.id, pct: 1 - pctA, outcome: decided === 'b' ? 'clinched' : decided === 'a' ? 'eliminated' : null },
+  };
 }
 
 /** Whole-number percentages that always add to 100. */

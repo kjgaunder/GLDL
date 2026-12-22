@@ -1,5 +1,5 @@
 // Season model: walks linked Sleeper seasons, maps owners to people, builds teams and game logs.
-import { OWNER_MAP, SEASON_OWNER_OVERRIDES, ROOT_LEAGUE_ID, personById, type PersonId } from '../data/league';
+import { OWNER_MAP, SEASON_OWNER_OVERRIDES, ROOT_LEAGUE_ID, PEOPLE, personById, type PersonId } from '../data/league';
 import { sleeper, TTL, pts, type SLeague, type SUser, type SRoster, type SMatchup, type SBracket } from './sleeper';
 import { rankC4, type H2HGame } from './standings';
 import { rulesForSeason } from '../data/seasonRules';
@@ -258,3 +258,12 @@ export function divisionalBracket(season: SeasonData, regularGames: Game[], curr
     },
   });
 }
+
+/** A short name: the first name, or first name and last initial when another GLDL manager shares it (Kyle G. / Kyle K.). */
+export function shortName(id: PersonId) {
+  const full = personName(id); const [f, ...rest] = full.split(' ');
+  const clash = PEOPLE_FIRST.get(f) ?? 0;
+  return clash > 1 && rest.length ? `${f} ${rest[rest.length - 1][0]}.` : f;
+}
+export const shortTeam = (people: PersonId[]) => people.map(shortName).join(' & ');
+const PEOPLE_FIRST = (() => { const m = new Map<string, number>(); for (const p of PEOPLE) { const f = p.name.split(' ')[0]; m.set(f, (m.get(f) ?? 0) + 1); } return m; })();

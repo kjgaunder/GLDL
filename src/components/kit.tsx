@@ -94,6 +94,8 @@ export interface Col<T> {
   num?: boolean; hideMobile?: boolean; sortable?: boolean; desc?: boolean; // desc: sort high→low first
   className?: string;
 }
+// a leading rank column: on phones the name column next to it stays visible too
+const isRank = (c: { key: string; label: ReactNode }) => c.label === '#' || c.key === 'rank' || c.key === 'rk';
 export function DataTable<T>({ rows, cols, rowKey, initial, rowClass, caption, legend }: {
   rows: T[]; cols: Col<T>[]; rowKey: (r: T) => string; initial?: { key: string; dir: 'asc' | 'desc' };
   rowClass?: (r: T, i: number, sorted: boolean) => string | undefined; caption?: string; legend?: ReactNode;
@@ -122,7 +124,7 @@ export function DataTable<T>({ rows, cols, rowKey, initial, rowClass, caption, l
         <table className="tbl dt">
           {caption && <caption className="sr-only">{caption}</caption>}
           <thead><tr>{cols.map((c) => (
-            <th key={c.key} scope="col" className={`${c.num ? 'num' : ''} ${c.hideMobile ? 'hide-m' : ''}`} aria-sort={sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+            <th key={c.key} scope="col" className={`${c.num ? 'num' : ''} ${c.hideMobile ? 'hide-m' : ''} ${isRank(c) ? 'rk' : ''}`} aria-sort={sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
               {c.sortable !== false && c.value
                 ? <button className="thbtn" onClick={() => click(c)} aria-sort={sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>{c.label}<span className="arr">{sort?.key === c.key ? (sort.dir === 'asc' ? '▲' : '▼') : '↕'}</span></button>
                 : c.label}
@@ -131,7 +133,7 @@ export function DataTable<T>({ rows, cols, rowKey, initial, rowClass, caption, l
           ))}</tr></thead>
           <tbody>{sorted.map((r, i) => (
             <tr key={rowKey(r)} className={rowClass?.(r, i, !isDefault)}>
-              {cols.map((c) => <td key={c.key} className={`${c.num ? 'num' : ''} ${c.hideMobile ? 'hide-m' : ''} ${c.className ?? ''}`}>{c.render ? c.render(r, i) : String(c.value?.(r) ?? '—')}</td>)}
+              {cols.map((c) => <td key={c.key} className={`${c.num ? 'num' : ''} ${c.hideMobile ? 'hide-m' : ''} ${isRank(c) ? 'rk' : ''} ${c.className ?? ''}`}>{c.render ? c.render(r, i) : String(c.value?.(r) ?? '—')}</td>)}
             </tr>
           ))}</tbody>
         </table>

@@ -1,4 +1,4 @@
-import { dp } from './format';
+import { dp, pairDecimals } from './format';
 // Per-week player context: projections, opponents, live projected finals, and weekly superlatives.
 import type { SMatchup, SPlayer, SStatLine } from './sleeper';
 import { optimalLineup } from './analytics';
@@ -11,10 +11,15 @@ export type LineIndex = Map<string, { pts: number; line: SStatLine }>;
 export const lineIndex = indexLines;
 
 /** Actual points so far plus projections for starters who haven't played yet this week. */
-export function teamProjection(m: SMatchup | undefined, proj: LineIndex | undefined, live: boolean, upcoming: boolean) {
-  if (!m) return { actual: 0, projected: 0 };
+// projected is null when there is nothing to project from (no lineup yet, or no projection for any starter
+// still to play), so pages show "—" instead of a made-up 0 or a 50/50 win chance.
+export function teamProjection(m: SMatchup | undefined, proj: LineIndex | undefined, live: boolean, upcoming: boolean): { actual: number; projected: number | null } {
+  if (!m) return { actual: 0, projected: null };
   const actual = m.custom_points ?? m.points ?? 0;
-  if (!proj) return { actual, projected: upcoming ? 0 : actual };
+  const starters = (m.starters ?? []).filter((pid) => pid && pid !== '0');
+  if (!proj) return { actual, projected: upcoming || !starters.length ? null : actual };
+  if (!starters.length) return { actual, projected: null };
+  if (upcoming && !starters.some((pid) => proj.has(pid))) return { actual, projected: null };
   const today = ymdET(new Date());
   let projected = 0;
   (m.starters ?? []).forEach((pid, i) => {
@@ -30,7 +35,8 @@ export function teamProjection(m: SMatchup | undefined, proj: LineIndex | undefi
   return { actual, projected: Math.round(projected * 100) / 100 };
 }
 
-export interface Superlative { key: string; title: string; who: string[]; text: string; value: string; rosterId?: number; matchupId?: number | null; how?: string }
+export interface Runner { rank: number; who: string[]; value: string; note?: string; matchupId?: number | null }
+export interface Superlative { key: string; title: string; who: string[]; text: string; value: string; rosterId?: number; matchupId?: number | null; how?: string; /** 2nd and 3rd place */ runners?: Runner[] }
 
 /** How each weekly award is decided, shown next to it. */
 export const AWARD_HOW: Record<string, string> = {
@@ -99,5 +105,28 @@ export function weeklySuperlatives(season: SeasonData, matchups: SMatchup[], pla
   const skill = allStarters.filter((s) => s.pos.some((p) => ['QB', 'RB', 'WR', 'TE'].includes(p)));
   const dud = [...skill].sort((a, b) => a.pts - b.pts)[0];
   if (dud) { const t = team(dud.r.m.roster_id); out.push({ key: 'dud', title: 'Biggest dud', who: t?.people ?? [], text: `${nm(dud.pid)} started and scored ${dud.pts.toFixed(dp())}.`, value: dud.pts.toFixed(dp()), rosterId: dud.r.m.roster_id, matchupId: dud.r.m.matchup_id }); }
-  return out.map((a) => ({ ...a, how: AWARD_HOW[a.key] }));
+  // 2nd and 3rd place for each award (Perfect lineup is a yes/no, so it has none). A number gets one more decimal
+  // only when it would otherwise look the same as the place above it.
+  const fmtNext = (vals: number[]) => vals.map((v, i) => v.toFixed(Math.max(dp(), i ? pairDecimals(v, vals[i - 1]) : 0, i < vals.length - 1 ? pairDecimals(v, vals[i + 1]) : 0)));
+  const people = (rid: number) => team(rid)?.people ?? [];
+  const more: Record<string, Runner[]> = {}; const leadVal: Record<string, string> = {};
+  const take = <T,>(key: string, sorted: T[], val: (x: T) => number, who: (x: T) => number, note?: (x: T) => string | undefined, sign = '', mid?: (x: T) => number | null | undefined) => {
+    const top3 = sorted.slice(0, 3); const f = fmtNext(top3.map(val));
+    if (top3.length) leadVal[key] = sign + f[0];
+    const v = top3.map(val); const rk: number[] = []; v.forEach((x, i) => rk.push(i && Math.abs(x - v[i - 1]) < 0.005 ? rk[i - 1] : i + 1));
+    more[key] = top3.slice(1).map((x, i) => ({ rank: rk[i + 1], who: people(who(x)), value: sign + f[i + 1], note: note?.(x), matchupId: mid?.(x) }));
+  };
+  const byAct = [...rows].sort((a, b) => b.act - a.act);
+  take('high', byAct, (r) => r.act, (r) => r.m.roster_id, undefined, '', (r) => r.m.matchup_id);
+  take('low', [...byAct].reverse(), (r) => r.act, (r) => r.m.roster_id, undefined, '', (r) => r.m.matchup_id);
+  const gap = (p: { w: Row; l: Row }) => p.w.act - p.l.act;
+  take('close', [...decided].sort((a, b) => gap(a) - gap(b)), gap, (p) => p.w.m.roster_id, (p) => `vs ${team(p.l.m.roster_id)?.teamName ?? 'opponent'}`, '+', (p) => p.w.m.matchup_id);
+  take('blowout', [...decided].sort((a, b) => gap(b) - gap(a)), gap, (p) => p.w.m.roster_id, (p) => `vs ${team(p.l.m.roster_id)?.teamName ?? 'opponent'}`, '+', (p) => p.w.m.matchup_id);
+  take('lucky', decided.filter((p) => p.w.act < median).sort((a, b) => a.w.act - b.w.act), (p) => p.w.act, (p) => p.w.m.roster_id, undefined, '', (p) => p.w.m.matchup_id);
+  take('unlucky', decided.filter((p) => p.l.act > median).sort((a, b) => b.l.act - a.l.act), (p) => p.l.act, (p) => p.l.m.roster_id, undefined, '', (p) => p.l.m.matchup_id);
+  take('top', [...allStarters].sort((a, b) => b.pts - a.pts), (x) => x.pts, (x) => x.r.m.roster_id, (x) => nm(x.pid), '', (x) => x.r.m.matchup_id);
+  if (players) take('bench', [...rows].filter((r) => r.opt - r.act > 0.5).sort((a, b) => (b.opt - b.act) - (a.opt - a.act)), (r) => r.opt - r.act, (r) => r.m.roster_id, undefined, '−', (r) => r.m.matchup_id);
+  take('benchmvp', [...benchAll].filter((b) => b.pts > 0).sort((a, b) => b.pts - a.pts), (x) => x.pts, (x) => x.r.m.roster_id, (x) => nm(x.pid), '', (x) => x.r.m.matchup_id);
+  take('dud', [...skill].sort((a, b) => a.pts - b.pts), (x) => x.pts, (x) => x.r.m.roster_id, (x) => nm(x.pid), '', (x) => x.r.m.matchup_id);
+  return out.map((a) => ({ ...a, value: leadVal[a.key] ?? a.value, how: AWARD_HOW[a.key], runners: more[a.key]?.length ? more[a.key] : undefined }));
 }

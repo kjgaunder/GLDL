@@ -76,7 +76,7 @@ export function seasonAnalytics(games: Game[], keys: string[], remaining: { a: s
 
 // ---------- optimal lineups ----------
 
-const SLOT_ELIGIBLE: Record<string, string[]> = {
+export const SLOT_ELIGIBLE: Record<string, string[]> = {
   QB: ['QB'], RB: ['RB'], WR: ['WR'], TE: ['TE'], K: ['K'], DEF: ['DEF'],
   FLEX: ['RB', 'WR', 'TE'], WRRB_FLEX: ['RB', 'WR'], REC_FLEX: ['WR', 'TE'], SUPER_FLEX: ['QB', 'RB', 'WR', 'TE'],
   IDP_FLEX: ['DL', 'LB', 'DB'], DL: ['DL'], LB: ['LB'], DB: ['DB'],

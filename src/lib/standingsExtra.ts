@@ -4,7 +4,8 @@ import type { SMatchup, SPlayer } from './sleeper';
 import type { Game, Team } from './model';
 import { benchFor } from './scoreRecords';
 
-export interface TeamMax { maxPf: number; maxPa: number; bench: number; weeks: number; missingWeeks: number[] }
+/** pf: the points actually scored in the same weeks maxPf covers, so efficiency compares like with like. */
+export interface TeamMax { maxPf: number; maxPa: number; bench: number; pf: number; weeks: number; missingWeeks: number[] }
 
 /**
  * Weeks are regular-season weeks that are final. Max PA is the sum of each opponent's best legal lineup in the
@@ -12,7 +13,7 @@ export interface TeamMax { maxPf: number; maxPa: number; bench: number; weeks: n
  */
 export function maxPoints(raw: Record<number, SMatchup[]>, weeks: number[], slots: string[], players: Record<string, SPlayer> | undefined): Map<number, TeamMax> {
   const out = new Map<number, TeamMax>();
-  const get = (rid: number) => { let x = out.get(rid); if (!x) { x = { maxPf: 0, maxPa: 0, bench: 0, weeks: 0, missingWeeks: [] }; out.set(rid, x); } return x; };
+  const get = (rid: number) => { let x = out.get(rid); if (!x) { x = { maxPf: 0, maxPa: 0, bench: 0, pf: 0, weeks: 0, missingWeeks: [] }; out.set(rid, x); } return x; };
   for (const w of weeks) {
     const list = raw[w] ?? [];
     const byMid = new Map<number, SMatchup[]>();
@@ -24,7 +25,7 @@ export function maxPoints(raw: Record<number, SMatchup[]>, weeks: number[], slot
       for (const [me, mb, ob] of [[x, bx, by], [y, by, bx]] as const) {
         const t = get(me.roster_id);
         if (!mb || !ob) { t.missingWeeks.push(w); continue; }
-        t.maxPf += mb.optimal; t.maxPa += ob.optimal; t.weeks++;
+        t.maxPf += mb.optimal; t.maxPa += ob.optimal; t.pf += me.custom_points ?? me.points ?? 0; t.weeks++;
         const starters = new Set(me.starters ?? []);
         t.bench += (me.players ?? []).filter((p) => !starters.has(p)).reduce((s, p) => s + (me.players_points?.[p] ?? 0), 0);
       }

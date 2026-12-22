@@ -2,7 +2,7 @@
 // and a Sleeper-style player row.
 import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight } from '@phosphor-icons/react';
+import { ArrowRight } from './icons';
 import { playerName } from '../lib/allData';
 
 export interface TabDef { key: string; label: string; count?: number }

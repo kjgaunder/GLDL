@@ -1,6 +1,6 @@
 // Section icons, trophies and award badges from Phosphor Icons (MIT license, phosphoricons.com).
 // Everything visual lives here, so any piece can be swapped for custom art later.
-import { ArrowsLeftRight, ChartBar, ClockCounterClockwise, Crown, Fire, Football, Lightning, ListBullets, ShieldCheck, Star, TShirt, Trophy as PhTrophy, type Icon } from '@phosphor-icons/react';
+import { ArrowsLeftRight, ChartBar, ClockCounterClockwise, Crown, Fire, Football, Lightning, ListBullets, ShieldCheck, Star, TShirt, Trophy as PhTrophy, type Icon } from './icons';
 
 export function Trophy({ size = 36 }: { size?: number }) {
   return <PhTrophy size={size} weight="fill" color="var(--gold, #d49b00)" className="art-trophy" aria-hidden="true" />;

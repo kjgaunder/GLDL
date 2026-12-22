@@ -5,7 +5,7 @@ import { useFinder } from '../pages/TradeFinder';
 import { needsOf, NEED_SLOTS } from '../lib/tradeFinder';
 import { teamPeopleLabel, type Team } from '../lib/model';
 import { whole } from '../lib/format';
-import { Skeleton } from './kit';
+import { Skeleton, TeamBadge } from './kit';
 
 const rankOf = (vals: number[], v: number) => vals.filter((x) => x > v).length + 1;
 const AGES: [string, (a: number) => boolean][] = [['24 & under', (a) => a <= 24], ['25–27', (a) => a >= 25 && a <= 27], ['28–30', (a) => a >= 28 && a <= 30], ['31+', (a) => a >= 31]];
@@ -125,6 +125,37 @@ export function TeamsIndex() {
           </Link>
         );
       })}</div>
+      <div className="sechead"><h2>The three rankings</h2><span className="eyebrow">Best to worst</span></div>
+      <div className="rank3">
+        {([
+          ['wn', 'Win now', 'Best starting lineup this season (11 players)', 'wnR'],
+          ['lt', 'Long term', 'Best 20 players by dynasty value', 'ltR'],
+          ['pv', 'Draft picks', 'Value of every pick the team owns', 'pvR'],
+        ] as const).map(([k, title, sub, rkKey]) => {
+          const list = [...ranked].sort((a, b) => a[rkKey] - b[rkKey]);
+          const max = Math.max(1, ...list.map((r) => r[k]));
+          return (
+            <section key={k} className="rank3-col">
+              <h3>{title}</h3>
+              <p className="muted small">{sub}</p>
+              <ol>
+                {list.map((r) => (
+                  <li key={r.t.rosterId}>
+                    <Link to={`/team/${cur.season}/${r.t.rosterId}?tab=outlook`}>
+                      <span className="r3-rk">{r[rkKey]}</span>
+                      <TeamBadge people={r.t.people} size="sm" />
+                      <span className="r3-nm">{teamPeopleLabel(r.t.people)}</span>
+                      <span className="r3-v">{r[k] > 0 ? Math.round(r[k]).toLocaleString() : '—'}</span>
+                      <span className="r3-bar" aria-hidden="true"><i style={{ width: `${Math.round((r[k] / max) * 100)}%` }} /></span>
+                    </Link>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          );
+        })}
+      </div>
+      <p className="muted small">Values come from the GLDL model blended with the superflex market from <a href="https://rosteraudit.com" target="_blank" rel="noreferrer">RosterAudit.com</a>. Estimates, not official.</p>
     </>
   );
 }

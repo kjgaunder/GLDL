@@ -29,7 +29,7 @@ export interface EspnArticle { headline: string; description?: string; published
 export interface SGame { status: 'complete' | 'pre_game' | 'in_game' | string; date: string; home: string; away: string; week: number; game_id: string }
 export interface SStatLine { player_id: string; week?: number; season?: string; team?: string; opponent?: string; date?: string; game_id?: string; stats: Record<string, number>; player?: { first_name?: string; last_name?: string; position?: string; team?: string; injury_status?: string | null } }
 export interface SNflState { week: number; season: string; season_type: string; league_season?: string; display_week?: number; leg?: number; previous_season?: string; season_start_date?: string }
-export interface SPlayer { player_id: string; full_name?: string; first_name?: string; last_name?: string; position?: string; team?: string | null; fantasy_positions?: string[]; age?: number; years_exp?: number; college?: string; height?: string; weight?: string; number?: number; active?: boolean; status?: string; injury_status?: string | null; injury_body_part?: string | null; injury_notes?: string | null; depth_chart_position?: string | null; depth_chart_order?: number | null; search_rank?: number; news_updated?: number | null; birth_date?: string; metadata?: Record<string, string> | null }
+export interface SPlayer { player_id: string; full_name?: string; first_name?: string; last_name?: string; position?: string; team?: string | null; fantasy_positions?: string[]; age?: number; years_exp?: number; college?: string; height?: string; weight?: string; number?: number; active?: boolean; status?: string; injury_status?: string | null; injury_body_part?: string | null; injury_notes?: string | null; depth_chart_position?: string | null; depth_chart_order?: number | null; search_rank?: number; news_updated?: number | null; birth_date?: string; gsis_id?: string | null; metadata?: Record<string, string> | null }
 
 export type ApiErrorKind = 'network' | 'http' | 'parse';
 export class ApiError extends Error {
@@ -41,6 +41,8 @@ const inflight = new Map<string, Promise<unknown>>();
 
 async function rawGet<T>(path: string): Promise<T> {
   if (isFixtureMode()) {
+    // fixture mode only: a request log the QA scripts read to find duplicate or wasted requests
+    try { ((globalThis as { __gldlReq?: string[] }).__gldlReq ??= []).push(path); } catch { /* ignore */ }
     await new Promise((r) => setTimeout(r, 60));
     if (path in FIXTURES) return FIXTURES[path] as T;
     if (/\/matchups\/|\/rosters$|\/users$/.test(path)) return [] as T; // uncaptured weeks/seasons are empty, never invented
@@ -55,16 +57,33 @@ async function rawGet<T>(path: string): Promise<T> {
 
 export interface Fetched<T> { data: T; fetchedAt: number; fromCache: boolean; stale: boolean }
 
+// A request that just failed isn't retried by every page that asks for it for a short while (Sleeper down, a
+// 404 for data that doesn't exist yet): the same error comes back at once. A Refresh (force) always retries.
+const failed = new Map<string, { t: number; e: unknown }>();
+const FAIL_HOLD = 45_000;
+
 /** Cached GET. Shares in-flight requests. Returns cached data when fresh unless force. */
 export async function get<T>(path: string, ttlMs: number, force = false): Promise<Fetched<T>> {
   const key = (isFixtureMode() ? 'fx:' : 'sl:') + path;
   const hit = await cacheGet(key);
   if (hit && !force && Date.now() - hit.t < ttlMs) return { data: hit.v as T, fetchedAt: hit.t, fromCache: true, stale: false };
-  let p = inflight.get(key) as Promise<T> | undefined;
-  if (!p) {
-    p = rawGet<T>(path).then(async (d) => { await cacheSet(key, d); return d; }).finally(() => inflight.delete(key));
-    inflight.set(key, p);
+  const f = failed.get(key);
+  if (f && !force && !hit && Date.now() - f.t < FAIL_HOLD) throw f.e;
+  const fetchIt = () => {
+    let p = inflight.get(key) as Promise<T> | undefined;
+    if (!p) {
+      p = rawGet<T>(path).then(async (d) => { failed.delete(key); await cacheSet(key, d); return d; }, (e) => { failed.set(key, { t: Date.now(), e }); throw e; }).finally(() => inflight.delete(key));
+      inflight.set(key, p);
+    }
+    return p;
+  };
+  // Slow-changing data (an hour or longer between refreshes): show what we have at once and refresh it in the
+  // background for next time, as long as it isn't more than a week past due. Live and short-lived data always waits.
+  if (hit && !force && ttlMs >= HOUR && Date.now() - hit.t < ttlMs + 7 * DAY) {
+    fetchIt().catch(() => { /* keep the cached copy */ });
+    return { data: hit.v as T, fetchedAt: hit.t, fromCache: true, stale: true };
   }
+  const p = fetchIt();
   try {
     const data = await p;
     return { data, fetchedAt: Date.now(), fromCache: false, stale: false };
@@ -94,7 +113,9 @@ export const sleeper = {
   userLeagues: (userId: string, season: string) => get<SLeague[]>(`/user/${userId}/leagues/nfl/${season}`, TTL.hour),
   projections: (season: string, week: number) => get<SStatLine[]>(`${ROOT}/projections/nfl/${season}/${week}?season_type=regular${POS_Q}`, 30 * MIN),
   weekStats: (season: string, week: number, ttl = TTL.short) => get<SStatLine[]>(`${ROOT}/stats/nfl/${season}/${week}?season_type=regular${POS_Q}`, ttl),
+  seasonProjections: (season: string, ttl = TTL.hour) => get<SStatLine[]>(`${ROOT}/projections/nfl/${season}?season_type=regular${POS_Q}`, ttl),
   seasonStats: (season: string, ttl = TTL.hour) => get<SStatLine[]>(`${ROOT}/stats/nfl/${season}?season_type=regular${POS_Q}`, ttl),
+  playerWeeklyProj: (pid: string, season: string) => get<Record<string, SStatLine | null>>(`${ROOT}/projections/nfl/player/${pid}?season_type=regular&season=${season}&grouping=week`, TTL.hour),
   playerWeekly: (pid: string, season: string) => get<Record<string, SStatLine | null>>(`${ROOT}/stats/nfl/player/${pid}?season_type=regular&season=${season}&grouping=week`, TTL.hour),
   schedule: (season: string, ttl = 10 * MIN) => get<SGame[]>(`${ROOT}/schedule/nfl/regular/${season}`, ttl),
   trending: (kind: 'add' | 'drop', limit = 15) => get<{ player_id: string; count: number }[]>(`/players/nfl/trending/${kind}?lookback_hours=24&limit=${limit}`, 30 * MIN),

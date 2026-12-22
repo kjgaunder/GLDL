@@ -8,7 +8,7 @@ import { playerName } from '../lib/allData';
 import { parsePick } from '../lib/moves';
 import { pickValue } from '../lib/values';
 import { useAssets } from '../pages/TradeLab';
-import { whole } from '../lib/format';
+import { whole, plural } from '../lib/format';
 
 const SLOT_COLORS = ['var(--gold)', 'var(--blue-2)', '#7a8fa3', '#b9c4cf'];
 const ord = (r: number) => ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th'][r - 1] ?? `${r}th`;
@@ -72,7 +72,7 @@ export function DraftCapital({ cur }: { cur: SeasonData }) {
         <div key={r.t.rosterId}>
           <button className="cap-row" onClick={() => setOpen(open === r.t.rosterId ? null : r.t.rosterId)} aria-expanded={open === r.t.rosterId}>
             <span className="rk mono">{i + 1}</span>
-            <span className="cap-name"><b>{teamPeopleLabel(r.t.people)}</b><span className="muted small">{r.count} picks · {r.firsts} firsts{r.acquired ? ` · ${r.acquired} from others` : ''}</span></span>
+            <span className="cap-name"><b>{teamPeopleLabel(r.t.people)}</b><span className="muted small">{plural(r.count, 'pick')} · {r.firsts} firsts{r.acquired ? ` · ${r.acquired} from others` : ''}</span></span>
             <span className="cap-bar">{r.byYear.map((v, k) => <i key={k} style={{ width: `${(v / max) * 100}%`, background: SLOT_COLORS[k] }} />)}<span className="cap-avg" style={{ left: `${(avg / max) * 100}%` }} /></span>
             <b className="mono">{whole(r.total)}</b>
           </button>
