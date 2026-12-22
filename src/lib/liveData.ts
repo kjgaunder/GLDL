@@ -7,13 +7,18 @@ import { useEffect, useRef, useState } from 'react';
 import { sb } from './backend';
 import { sleeper } from './sleeper';
 import { snapFrom, type LTeam, type Snap } from './live';
+import type { Replay } from './liveReplay';
 
-export type LiveSource = 'collector' | 'browser' | 'none';
+export type LiveSource = 'collector' | 'browser' | 'replay' | 'none';
 
 interface Row { taken_at: string; body: { r: number; m: number | null; p: number; s: string[]; pp: Record<string, number> }[] }
 const fromRow = (x: Row): Snap => ({ ts: Date.parse(x.taken_at), teams: x.body.map((t) => ({ r: t.r, m: t.m, p: Number(t.p) || 0, s: t.s ?? [], pp: t.pp ?? {} }) as LTeam) });
 
-export function useLiveSnaps(leagueId: string | undefined, week: number, live: boolean, enabled: boolean) {
+/** `replay`: for a finished week the collector never recorded, rebuild the week from Sleeper's final points (see liveReplay). */
+export function useLiveSnaps(leagueId: string | undefined, week: number, live: boolean, enabled: boolean, replay?: () => Promise<Replay | null>) {
+  const [labels, setLabels] = useState<Map<number, string> | null>(null);
+  const replayRef = useRef(replay); replayRef.current = replay;
+  const useReplay = !!replay;
   const [snaps, setSnaps] = useState<Snap[]>([]);
   const [source, setSource] = useState<LiveSource>('none');
   const [error, setError] = useState<string | null>(null);
@@ -23,7 +28,7 @@ export function useLiveSnaps(leagueId: string | undefined, week: number, live: b
   useEffect(() => {
     if (!enabled || !leagueId || !week) return;
     let stop = false; let timer: ReturnType<typeof setInterval> | undefined;
-    setSnaps([]); lastDigest.current = ''; setSource('none');
+    setSnaps([]); lastDigest.current = ''; setSource('none'); setLabels(null);
     const push = (s: Snap) => { const dig = JSON.stringify(s.teams); if (dig === lastDigest.current) return; lastDigest.current = dig; lastTsRef.current = s.ts; setSnaps((x) => [...x, s]); setUpdated(Date.now()); };
     const poll = async () => {
       if (document.visibilityState !== 'visible') return;
@@ -46,9 +51,13 @@ export function useLiveSnaps(leagueId: string | undefined, week: number, live: b
           return;
         }
       }
+      if (replayRef.current) {
+        try { const r = await replayRef.current(); if (stop) return; if (r && r.snaps.length) { setSnaps(r.snaps); setLabels(r.labels); setSource('replay'); setUpdated(null); setError(null); return; } } catch (e) { if (!stop) setError(String((e as Error).message ?? e)); }
+        if (stop) return;
+      }
       startBrowser();
     })();
     return () => { stop = true; if (timer) clearInterval(timer); if (channel) void sb?.removeChannel(channel); };
-  }, [leagueId, week, live, enabled]);
-  return { snaps, source, error, updated };
+  }, [leagueId, week, live, enabled, useReplay, replay]); // a new replay builder (e.g. once player teams load) rebuilds
+  return { snaps, source, error, updated, labels };
 }

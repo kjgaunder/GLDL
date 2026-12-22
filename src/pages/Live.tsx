@@ -14,6 +14,8 @@ import { matchupLink } from '../components/ui';
 import { buildEvents, inLiveWindow, LABEL, oppOf, pairs, WEIGHT, type LiveEvent, type LTeam, type Snap } from '../lib/live';
 import { demoAction, demoStart, demoStep, sampleTeams, seeded, type DemoAction, type DemoTeam } from '../lib/liveDemo';
 import { useLiveSnaps } from '../lib/liveData';
+import { buildReplay, slotLabel } from '../lib/liveReplay';
+import { fixTeam, parseBoard } from '../lib/liveEspn';
 import { delayed, getDelay, placesIfHold, setDelay as saveDelay, teamProjection, type GState, type Stake, type TeamProj } from '../lib/liveMore';
 import { DelayControl, Leaders, Momentum, Stakes, TvScreen, TV_MODES, WinBar, type TvMode } from './LiveMore';
 import { lineIndex } from '../lib/weekdata';
@@ -36,7 +38,27 @@ async function syncCollector(leagueId?: string) {
 
 export const f2 = (x: number) => whole(x);
 export const sgn = (x: number) => `${x >= 0 ? '+' : '−'}${margin(Math.abs(x))}`;
-export const clock = (ts: number) => new Date(ts).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit', timeZone: LEAGUE_TZ });
+/** Replay weeks have no real update times: each step and play carries a label instead ("Sun 1:00 PM games final"). */
+const TIME_LABELS = new Map<number, string>();
+export const clock = (ts: number) => TIME_LABELS.get(ts) ?? new Date(ts).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit', timeZone: LEAGUE_TZ });
+
+/** Rebuild a finished week from Sleeper's final player points, added in as each NFL game ended. */
+async function loadReplay(leagueId: string, season: string, week: number, nowTeam: (pid: string) => string | undefined) {
+  const [ms, stats] = await Promise.all([sleeper.matchups(leagueId, week, 60 * 60_000).then((r) => r.data ?? []), sleeper.weekStats(season, week, 60 * 60_000).then((r) => r.data ?? []).catch(() => [])]);
+  if (!ms.length || !ms.some((m) => (m.points ?? 0) > 0)) return null;
+  const teamAt = new Map(stats.filter((x) => x.team).map((x) => [x.player_id, fixTeam(x.team)]));
+  const kick = new Map<string, number>(); let dayOnly = false;
+  try {
+    const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?dates=${season}&seasontype=2&week=${week}`);
+    if (r.ok) for (const g of parseBoard(await r.json())) if (g.kickoff) { const k = Date.parse(g.kickoff); kick.set(g.home, k); kick.set(g.away, k); }
+  } catch { /* ESPN unavailable: use Sleeper's schedule dates */ }
+  if (!kick.size) {
+    dayOnly = true;
+    const sch = await sleeper.schedule(season, 60 * 60_000).then((r) => r.data ?? []).catch(() => []);
+    for (const g of sch) if (g.week === week && g.date) { const k = Date.parse(`${g.date}T17:00:00Z`); kick.set(g.home, k); kick.set(g.away, k); }
+  }
+  return buildReplay(ms, (pid) => teamAt.get(pid) ?? nowTeam(pid), kick, dayOnly); // the week's own team from Sleeper's stats; today's team if that's missing
+}
 const TABS = [['feed', 'Live Feed'], ['board', 'Scoreboard'], ['mine', 'My Matchup'], ['nfl', 'NFL Games'], ['leaders', 'Leaders'], ['momentum', 'Momentum'], ['recap', 'Recap']] as const;
 type Tab = (typeof TABS)[number][0];
 
@@ -78,12 +100,17 @@ export default function Live() {
   const demo = sp.get('demo') === '1';
   const tab = (TABS.find(([k]) => k === sp.get('tab'))?.[0] ?? 'feed') as Tab;
   const setTab = (t: Tab) => { const n = new URLSearchParams(sp); n.set('tab', t); setSp(n, { replace: true }); };
-  const week = Math.max(1, Math.min(curWeek || 1, 18));
-  const live = inLiveWindow();
+  const lastWeek = Math.max(1, Math.min(curWeek || 1, 18));
+  const week = Math.max(1, Math.min(Number(sp.get('week')) || lastWeek, lastWeek));
+  const past = week < lastWeek || curWeek === 99; // finished weeks can be replayed when the collector has nothing
+  const live = inLiveWindow() && !past;
   const players = usePlayers();
   const [me] = useMyPerson();
   const [pickR, setPickR] = useState<number | null>(null);
-  const real = useLiveSnaps(cur?.leagueId, week, live, !demo);
+  const playersRef = useRef(players.data); playersRef.current = players.data;
+  const replayFn = useMemo(() => (past && cur && players.data ? () => loadReplay(cur.leagueId, cur.season, week, (pid) => fixTeam(playersRef.current?.[pid]?.team ?? undefined) || undefined) : undefined), [past, cur?.leagueId, cur?.season, week, !!players.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const real = useLiveSnaps(cur?.leagueId, week, live, !demo && (!past || !!players.data), replayFn);
+  const replay = !demo && real.source === 'replay';
   useEffect(() => { void syncCollector(cur?.leagueId); }, [cur?.leagueId]);
   // demo teams: this week's real lineups when Sleeper has them, otherwise sample teams
   const demoTeams: DemoTeam[] = useMemo(() => {
@@ -101,7 +128,13 @@ export default function Live() {
   const tv = sp.get('tv') === '1';
   const tvMode = (TV_MODES.find(([k]) => k === sp.get('tvm'))?.[0] ?? 'board') as TvMode;
   const last = snaps[snaps.length - 1];
-  const espn = useEspn(cur?.season, week, !demo && (live || tab === 'nfl'), real.snaps[real.snaps.length - 1], players.data);
+  const espn = useEspn(cur?.season, week, !demo && (live || replay || tab === 'nfl'), real.snaps[real.snaps.length - 1], players.data, replay);
+  TIME_LABELS.clear();
+  if (replay) {
+    for (const [ts, l] of real.labels ?? []) TIME_LABELS.set(ts, l);
+    const kickOf = new Map(espn.games.map((g) => [g.id, g.kickoff ? Date.parse(g.kickoff) : NaN]));
+    for (const e of espn.events) { const pl = espn.plays.find((p) => e.id.startsWith(`espn|${p.id}|`)); const k = pl ? kickOf.get(pl.game) : undefined; if (k != null && Number.isFinite(k) && !TIME_LABELS.has(e.ts)) TIME_LABELS.set(e.ts, slotLabel(k).replace(' games final', ' game')); }
+  }
   const events = useMemo(() => {
     const e = buildEvents(snaps);
     if (demo) e.push(...D.notes);
@@ -120,8 +153,8 @@ export default function Live() {
   const projIdx = useMemo(() => (projRaw.data && cur ? lineIndex(projRaw.data, cur.league.scoring_settings ?? {}) : null), [projRaw.data, cur]);
   const T = (r: number) => cur?.teams.find((t) => t.rosterId === r);
   const myR = pickR ?? cur?.teams.find((t) => me && t.people.includes(me))?.rosterId ?? cur?.teams[0]?.rosterId ?? 0;
-  const ctx: Ctx = { T, players: players.data, status, demo };
-  useAlerts(events, myR, last, ctx);
+  const ctx: Ctx = { T, players: players.data, status, demo, replay };
+  useAlerts(replay ? [] : events, myR, last, ctx);
   if (!cur) return <div className="lv"><div className="lv-head"><h1>GLDL LIVE</h1></div><div className="lv-empty">Loading the league…</div></div>;
   const projOf = (pid: string) => projIdx?.get(pid)?.pts ?? (demo ? demoProj(pid, pInfo(ctx, pid).pos) : undefined);
   const proj = new Map<number, TeamProj>((last?.teams ?? []).map((t) => [t.r, teamProjection(t, projOf, (p) => gameState(ctx, p) as GState)]));
@@ -148,10 +181,10 @@ export default function Live() {
     <div className="lv">
       <header className="lv-head">
         <div><div className="lv-brand"><span className="lv-dot" />GLDL LIVE</div><h1>Fantasy RedZone</h1></div>
-        <div className="lv-meta"><b>Week {week}</b><span>{cur.season}</span>{demo ? <span className="lv-demo-tag">DEMO</span> : live ? <span className="lv-on">● Live window</span> : <span className="lv-off">No games right now</span>}</div>
+        <div className="lv-meta"><label className="lv-week"><span className="sr-only">Week</span><select aria-label="Week" value={week} disabled={demo} onChange={(e) => setQ('week', Number(e.target.value) === lastWeek ? null : e.target.value)}>{Array.from({ length: lastWeek }, (_, k) => lastWeek - k).map((w) => <option key={w} value={w}>Week {w}{w === lastWeek && curWeek !== 99 ? ' (this week)' : ''}</option>)}</select></label><span>{cur.season}</span>{demo ? <span className="lv-demo-tag">DEMO</span> : replay ? <span className="lv-off">Replay</span> : live ? <span className="lv-on">● Live window</span> : <span className="lv-off">No games right now</span>}</div>
       </header>
-      {demo ? <DemoBar D={D} onExit={() => { const n = new URLSearchParams(sp); n.delete('demo'); setSp(n); }} /> : <SourceBar source={real.source} updated={real.updated} error={real.error} live={live} onDemo={() => { const n = new URLSearchParams(sp); n.set('demo', '1'); setSp(n); }} />}
-      <div className="lv-opts">{!demo && espn.ok != null && <span className={espn.ok ? '' : 'err'}>{espn.ok ? 'Plays and red zone: ESPN (unofficial)' : 'ESPN plays unavailable; Sleeper scores still update.'}</span>}<DelayControl delay={delay} setDelay={(n) => { saveDelay(n); setDelayS(n); setNow(Date.now()); }} demo={demo} />{!demo && delay > 0 && <span className="lv-delay-on">Showing scores from {delay} s ago</span>}</div>
+      {demo ? <DemoBar D={D} onExit={() => { const n = new URLSearchParams(sp); n.delete('demo'); setSp(n); }} /> : <SourceBar source={real.source} updated={real.updated} error={real.error} live={live || past} onDemo={() => { const n = new URLSearchParams(sp); n.set('demo', '1'); setSp(n); }} />}
+      <div className="lv-opts">{!demo && espn.ok != null && <span className={espn.ok ? '' : 'err'}>{espn.ok ? 'Plays and red zone: ESPN (unofficial)' : 'ESPN plays unavailable; Sleeper scores still update.'}</span>}{!replay && <DelayControl delay={delay} setDelay={(n) => { saveDelay(n); setDelayS(n); setNow(Date.now()); }} demo={demo} />}{!demo && !replay && delay > 0 && <span className="lv-delay-on">Showing scores from {delay} s ago</span>}</div>
       <div className="lv-tabs" role="tablist">{TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
         <button className="lv-btn tvb" onClick={() => setQ('tv', '1')}>📺 TV Mode</button>
         <label className="lv-team">Team <select value={myR} onChange={(e) => setPickR(Number(e.target.value))}>{cur.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select></label></div>
@@ -166,7 +199,7 @@ export default function Live() {
         {tab === 'momentum' && <Momentum snaps={snaps} events={events} ctx={ctx} myR={myR} />}
         {tab === 'leaders' && <Leaders snaps={snaps} events={events} ctx={ctx} slotsBest={(t) => bestTotal(ctx, t, cur.league.roster_positions)} />}
       </>}
-      <p className="lv-foot">Official scores come from Sleeper. {demo ? 'Demo Mode is simulated and never saved.' : 'Scoring updates show what changed between Sleeper updates; several changes in one update share one time and aren’t put in an order.'} Times: Eastern.</p>
+      <p className="lv-foot">Official scores come from Sleeper. {demo ? 'Demo Mode is simulated and never saved.' : replay ? 'Replay: points between steps leave out later stat corrections; ESPN plays are placed by quarter and clock.' : 'Scoring updates show what changed between Sleeper updates; several changes in one update share one time and aren’t put in an order.'} Times: Eastern.</p>
     </div>
   );
 }
@@ -179,7 +212,7 @@ function demoName(pid: string) {
   if (!n) { const i = demoNames.size; n = `${'ABCDJKLMRST'[(i * 7) % 11]}. ${DEMO_NAMES[i % DEMO_NAMES.length]}${i >= DEMO_NAMES.length * 11 ? ` ${Math.floor(i / 330) + 1}` : ''}`; demoNames.set(pid, n); }
   return n;
 }
-export type Ctx = { T: (r: number) => Team | undefined; players?: Record<string, SPlayer>; status: Map<string, string>; demo: boolean };
+export type Ctx = { T: (r: number) => Team | undefined; players?: Record<string, SPlayer>; status: Map<string, string>; demo: boolean; replay?: boolean };
 export const tName = (c: Ctx, r: number | null) => { const t = r == null ? undefined : c.T(r); return t ? teamPeopleLabel(t.people) : r == null ? '—' : `Team ${r}`; };
 export function pInfo(c: Ctx, pid: string) {
   if (pid.startsWith('demo-')) { const pos = pid.split('-')[2].replace(/^B/, '').replace(/\d+$/, ''); return { name: demoName(pid), pos, team: 'DEMO' }; }
@@ -343,6 +376,7 @@ function MyMatchup({ snap, events, ctx, myR, slots, proj, stake, projOf, scoring
 }
 
 function SourceBar({ source, updated, error, live, onDemo }: { source: string; updated: number | null; error: string | null; live: boolean; onDemo: () => void }) {
+  if (source === 'replay') return <div className="lv-src"><span>Replay: rebuilt from Sleeper’s final points. Each player’s points land when his NFL game ended, and the last step is the official result.</span><button className="lv-btn" onClick={onDemo}>Try Demo Mode</button></div>;
   return <div className="lv-src"><span>{source === 'collector' ? 'League collector (shared, every 30 s)' : source === 'browser' ? 'Live from Sleeper in this browser (every 30 s while open)' : 'Connecting…'}</span>{updated && <span>Updated {clock(updated)}</span>}{error && <span className="err">Sleeper didn’t answer; retrying.</span>}{!live && <span>Updates every 30 s during game windows.</span>}<button className="lv-btn" onClick={onDemo}>Try Demo Mode</button></div>;
 }
 function DemoBar({ D, onExit }: { D: ReturnType<typeof useDemo>; onExit: () => void }) {

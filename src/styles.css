@@ -2531,3 +2531,5 @@ select { max-width: 100%; min-width: 0; }
 .wr2-fine { font-size: 12px; opacity: .7; margin-top: 14px; }
 @media (min-width: 760px) { .wr2-slide { padding-top: 6vh; } .wr2-body { max-height: 40vh; } }
 @media (prefers-reduced-motion: reduce) { .wr2-slide { animation: none; } .wr2 { transition: none; } }
+.lv-week select { font-family: var(--head); font-size: 20px; font-weight: 800; background: transparent; color: inherit; border: 2px solid currentColor; padding: 2px 6px; min-height: 40px; }
+.lv-week select option { color: #10243a; }

@@ -104,9 +104,18 @@ export function redZoneEvents(games: NflGame[], snap: Snap | undefined, players:
 
 export interface EspnState { games: NflGame[]; plays: EspnPlay[]; events: LiveEvent[]; ok: boolean | null; updated: number | null }
 
+/** Replay only: where a finished play sits on the week's timeline, from its game's kickoff, quarter and clock.
+ *  Used to put plays in order between the "games final" steps; the card shows the quarter and clock, not this time. */
+export function playTime(kick: number, period: number | null, clock: string | null) {
+  const q = Math.max(1, period ?? 1);
+  const [m, s] = (clock ?? '0:00').split(':').map(Number);
+  const left = (Number.isFinite(m) ? m : 0) + (Number.isFinite(s) ? s : 0) / 60;
+  return kick + (q - 1) * 48 * 60_000 + Math.round((15 - Math.min(15, left)) * 3.2 * 60_000);
+}
+
 /** Polls ESPN while the page is visible: the scoreboard every 30 s, scoring plays of live/finished games
  *  with GLDL starters every 60 s. */
-export function useEspn(season: string | undefined, week: number, enabled: boolean, snap: Snap | undefined, players: Record<string, SPlayer> | undefined): EspnState {
+export function useEspn(season: string | undefined, week: number, enabled: boolean, snap: Snap | undefined, players: Record<string, SPlayer> | undefined, replay = false): EspnState {
   const [st, setSt] = useState<EspnState>({ games: [], plays: [], events: [], ok: null, updated: null });
   const seen = useRef(new Map<string, { ts: number; earlier: boolean }>());
   const rz = useRef(new Map<string, { on: boolean; n: number }>());
@@ -133,15 +142,20 @@ export function useEspn(season: string | undefined, week: number, enabled: boole
           const want = games.filter((g) => g.state !== 'pre' && (teams.has(g.home) || teams.has(g.away)));
           const res = await Promise.all(want.map((g) => fetch(`${BASE}/summary?event=${g.id}`).then((x) => (x.ok ? x.json() : null)).then((j) => (j ? parseScoring(j, g.id) : [])).catch(() => [] as EspnPlay[])));
           plays = res.flat();
-          for (const p of plays) if (!seen.current.has(p.id)) seen.current.set(p.id, { ts: now, earlier: first.current });
+          const kickOf = new Map(games.map((g) => [g.id, g.kickoff ? Date.parse(g.kickoff) : NaN]));
+          for (const p of plays) if (!seen.current.has(p.id)) {
+            const k = kickOf.get(p.game);
+            seen.current.set(p.id, replay && k != null && Number.isFinite(k) ? { ts: playTime(k, p.period, p.clock), earlier: false } : { ts: now, earlier: first.current });
+          }
           first.current = false;
         }
         if (!stop) setSt((s) => { const pl = plays ?? s.plays; return { games, plays: pl, events: [...playEvents(pl, snapRef.current, plRef.current, seen.current), ...rzEvents.current], ok: true, updated: now }; });
       } catch { if (!stop) setSt((s) => ({ ...s, ok: false })); }
-      if (!stop) timer = setTimeout(tick, 30_000);
+      if (!stop && !replay) timer = setTimeout(tick, 30_000); // a finished week only needs one read
     };
+    seen.current = new Map(); rz.current = new Map(); rzEvents.current = []; first.current = true;
     void tick();
     return () => { stop = true; if (timer) clearTimeout(timer); };
-  }, [enabled, season, week]);
+  }, [enabled, season, week, replay, !!snap]); // eslint-disable-line react-hooks/exhaustive-deps
   return st;
 }

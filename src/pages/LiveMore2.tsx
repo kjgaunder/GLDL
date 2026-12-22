@@ -87,7 +87,7 @@ export function Recap({ snaps, events, ctx, myR, slotsBest, season, week }: { sn
   const mine = stories.find((s) => s.a.r === myR || s.b.r === myR);
   return (
     <section className="lv-recap">
-      <p className="lv-note">Built from what LIVE saw since {clock(snaps[0].ts)}. Scores are Sleeper’s; games still in progress can change. The full weekly recap is on <Link to={`/explore/recap?season=${season}&week=${week}`}>the Recap page</Link>.</p>
+      <p className="lv-note">{clock(snaps[0].ts) === 'Before kickoff' ? 'Built from the replay of this week.' : `Built from what LIVE saw since ${clock(snaps[0].ts)}.`} Scores are Sleeper’s; games still in progress can change. The full weekly recap is on <Link to={`/explore/recap?season=${season}&week=${week}`}>the Recap page</Link>.</p>
       <div className="lv-lcard"><h3>Day in review</h3><dl className="rc-list">{lines.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></div>
       {mine && (() => { const [me, op] = mine.a.r === myR ? [mine.a, mine.b] : [mine.b, mine.a]; const myWorst = Math.min(0, ...marginSeries(snaps, me.r, op.r, 10_000).map((x) => x.m)); const myBest = Math.max(0, ...marginSeries(snaps, me.r, op.r, 10_000).map((x) => x.m)); return (
         <div className="lv-lcard"><h3>Your game</h3><p className="rc-big">{tName(ctx, me.r)} {vsScore(me.p, op.p)} – {vsScore(op.p, me.p)} {tName(ctx, op.r)}</p>

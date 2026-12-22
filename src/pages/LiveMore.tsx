@@ -29,14 +29,15 @@ export function Momentum({ snaps, events, ctx, myR }: { snaps: Snap[]; events: L
   if (snaps.length < 2) return <div className="lv-empty">Momentum shows once LIVE has seen at least two Sleeper updates.</div>;
   return (
     <section className="lv-mom">
-      <p className="lv-note">Each bar is the score difference at that moment: bars up mean the team on the left leads, down means the team on the right leads. Since LIVE started watching at {new Date(snaps[0].ts).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Detroit' })}.</p>
+      <p className="lv-note">{ctx.replay ? 'Each bar is the score difference after one set of NFL games ended (replay): bars up mean the team on the left leads, down means the team on the right leads.' : `Each bar is the score difference at that moment: bars up mean the team on the left leads, down means the team on the right leads. Since LIVE started watching at ${new Date(snaps[0].ts).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Detroit' })}.`}</p>
       {ps.map(([a, b]) => {
         const ser = marginSeries(snaps, a.r, b.r);
         const max = Math.max(5, ...ser.map((x) => Math.abs(x.m)));
         const l15a = pointsSince(snaps, a.r, now - 15 * 60_000), l15b = pointsSince(snaps, b.r, now - 15 * 60_000);
         const l30a = pointsSince(snaps, a.r, now - 30 * 60_000), l30b = pointsSince(snaps, b.r, now - 30 * 60_000);
         const lc = leadChanges(events, a.r, b.r);
-        const hot = l15a != null && l15b != null && Math.abs(l15a - l15b) >= 5 ? (l15a > l15b ? a : b) : null;
+        const big = (side: 1 | -1) => Math.max(0, ...ser.map((x) => side * x.m));
+        const hot = !ctx.replay && l15a != null && l15b != null && Math.abs(l15a - l15b) >= 5 ? (l15a > l15b ? a : b) : null;
         const W = ser.length * 8;
         return (
           <article key={a.r} className={`lv-card mom ${a.r === myR ? 'mine' : ''}`}>
@@ -46,8 +47,9 @@ export function Momentum({ snaps, events, ctx, myR }: { snaps: Snap[]; events: L
               {ser.map((x, i) => { const h = (Math.abs(x.m) / max) * 38; return <rect key={i} x={i * 8 + 1} width="6" y={x.m >= 0 ? 40 - h : 40} height={Math.max(h, x.m === 0 ? 0 : 1)} className={x.m >= 0 ? 'up' : 'dn'} />; })}
             </svg>
             <div className="mom-stats">
+              {ctx.replay ? <span>Biggest lead: <b>{margin(big(1))}</b> / <b>{margin(big(-1))}</b></span> : <>
               <span>Last 15 min: <b>{l15a != null ? sgn(l15a) : '—'}</b> / <b>{l15b != null ? sgn(l15b) : '—'}</b></span>
-              <span>Last 30 min: <b>{l30a != null ? sgn(l30a) : '—'}</b> / <b>{l30b != null ? sgn(l30b) : '—'}</b></span>
+              <span>Last 30 min: <b>{l30a != null ? sgn(l30a) : '—'}</b> / <b>{l30b != null ? sgn(l30b) : '—'}</b></span></>}
               <span>Lead changes: <b>{lc}</b></span>
             </div>
             {hot && <div className="mom-hot">🔥 {tName(ctx, hot.r)} is on a run: {margin(Math.abs((l15a ?? 0) - (l15b ?? 0)))} more points than the other side in the last 15 minutes.</div>}
@@ -72,13 +74,13 @@ export function Leaders({ snaps, events, ctx, slotsBest }: { snaps: Snap[]; even
   return (
     <section className="lv-leaders">
       <div className="lv-lcard"><h3>Top scorers this week</h3><p className="lv-note">GLDL starters, points so far.</p>{P(L.week)}</div>
-      <div className="lv-lcard"><h3>Most points since LIVE started</h3><p className="lv-note">Points gained since the first update LIVE saw ({new Date(snaps[0].ts).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Detroit' })}).</p>{P(L.gained)}</div>
-      <div className="lv-lcard"><h3>Hottest teams</h3><p className="lv-note">Starter points in the last 30 minutes.</p>{hot.length ? <ol className="lv-lead t">{hot.map((x) => <li key={x.t.r}><span><b>{tName(ctx, x.t.r)}</b></span><em>{sgn(x.v)}</em></li>)}</ol> : <div className="lv-empty sm">No team has scored in the last 30 minutes.</div>}</div>
+      {!ctx.replay && <div className="lv-lcard"><h3>Most points since LIVE started</h3><p className="lv-note">Points gained since the first update LIVE saw ({new Date(snaps[0].ts).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Detroit' })}).</p>{P(L.gained)}</div>}
+      {!ctx.replay && <div className="lv-lcard"><h3>Hottest teams</h3><p className="lv-note">Starter points in the last 30 minutes.</p>{hot.length ? <ol className="lv-lead t">{hot.map((x) => <li key={x.t.r}><span><b>{tName(ctx, x.t.r)}</b></span><em>{sgn(x.v)}</em></li>)}</ol> : <div className="lv-empty sm">No team has scored in the last 30 minutes.</div>}</div>}
       <div className="lv-lcard"><h3>Highest team scores</h3>{high.length ? <ol className="lv-lead t">{high.map((t) => <li key={t.r}><span><b>{tName(ctx, t.r)}</b><small>{teamCounts(ctx, t).left + teamCounts(ctx, t).playing} starters still playing or to play</small></span><em>{whole(t.p)}</em></li>)}</ol> : null}</div>
       <div className="lv-lcard"><h3>Points left on the bench</h3><p className="lv-note">How many more points the best legal lineup would have right now.</p>{bench.length ? <ol className="lv-lead t">{bench.map((x) => <li key={x.t.r}><span><b>{tName(ctx, x.t.r)}</b></span><em>{margin(x.v)}</em></li>)}</ol> : <div className="lv-empty sm">Every lineup is the best possible one so far.</div>}</div>
       <div className="lv-lcard"><h3>Wildest moments</h3><ul className="lv-moments">
         {wild ? <li><b>Most lead changes:</b> {tName(ctx, wild.a.r)} vs {tName(ctx, wild.b.r)} ({wild.n})</li> : <li>No lead changes yet.</li>}
-        {big && big.pid ? <li><b>Biggest single update:</b> {pInfo(ctx, big.pid).name} {sgn(big.d ?? 0)} for {tName(ctx, big.r)}</li> : null}
+        {big && big.pid ? <li><b>{ctx.replay ? 'Biggest single step:' : 'Biggest single update:'}</b> {pInfo(ctx, big.pid).name} {sgn(big.d ?? 0)} for {tName(ctx, big.r)}</li> : null}
       </ul></div>
     </section>
   );
