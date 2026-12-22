@@ -553,3 +553,23 @@ describe('bye weeks', () => {
     expect(m.get('DET')!.size).toBe(0);
   });
 });
+
+describe('live win chance narrows as players finish (Dec 20 report)', () => {
+  it('a team with nobody left that trails by a lot is eliminated, not 3%', () => {
+    const o = gameOdds({ id: 'j', people: ['john-baird'] as never, points: 140.68, proj: 140.68 }, { id: 'c', people: ['colin-brushwyler'] as never, points: 193.73, proj: 205.40 }, 'live');
+    expect(o.j.pct).toBe(0); expect(o.j.outcome).toBe('eliminated');
+    expect(o.c.pct).toBe(1); expect(o.c.outcome).toBe('clinched');
+  });
+  it('needing 55 from one defense is under 1%, not 5%', () => {
+    const o = gameOdds({ id: 'jt', people: ['jake-taylor'] as never, points: 78.8, proj: 92.62 }, { id: 'cj', people: ['curtis-elliot'] as never, points: 133.47, proj: 151.51 }, 'live');
+    expect(o.jt.pct!).toBeLessThan(0.01); expect(o.jt.outcome).toBeNull();
+  });
+  it('a close game with players left stays undecided', () => {
+    const o = gameOdds({ id: 'a', people: ['kyle-gaunder'] as never, points: 100, proj: 100 }, { id: 'b', people: ['ryan-gaunder'] as never, points: 95, proj: 112 }, 'live');
+    expect(o.a.outcome).toBeNull(); expect(o.a.pct!).toBeGreaterThan(0.05); expect(o.a.pct!).toBeLessThan(0.95);
+  });
+  it('at kickoff it matches the old 25-point spread', () => {
+    const o = gameOdds({ id: 'a', people: ['kyle-gaunder'] as never, points: 0, proj: 140 }, { id: 'b', people: ['ryan-gaunder'] as never, points: 0, proj: 140 }, 'live');
+    expect(o.a.pct!).toBeCloseTo(0.5, 5);
+  });
+});

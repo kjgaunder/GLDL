@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Smoke tests: stage 3 screens render for an official with realistic server responses (isolated test data).
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { FIXTURES } from '../lib/fixtures';
 import { buildTeams, pairWeek, type SeasonData, type Game } from '../lib/model';
@@ -72,6 +72,8 @@ describe('stage 3 screens (isolated test data)', () => {
     expect(await screen.findByText(/Add a second superflex/)).toBeTruthy();
     cleanup();
     wrap(<Draft />);
+    expect(await screen.findAllByText(/Your draft/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Lottery' }));
     expect(await screen.findAllByText(/Lottery odds/)).toBeTruthy();
   });
 });
