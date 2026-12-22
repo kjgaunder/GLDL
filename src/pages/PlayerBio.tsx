@@ -1,4 +1,5 @@
 import { dp } from '../lib/format';
+import { colsFor, liveCols, showStat } from '../lib/posStats';
 import { Link } from 'react-router-dom';
 import { useLeague } from '../lib/context';
 import { useAsync } from '../lib/hooks';
@@ -12,13 +13,15 @@ import { useState } from 'react';
 import { useAll } from './exploreData';
 import type { SStatLine } from '../lib/sleeper';
 import { useByes, isBye } from '../lib/byes';
+import { useContractNote } from '../lib/contracts';
 
-/** Bio, injury, current GLDL owner and this season's weekly points. No photos. */
-export function PlayerBio({ pid }: { pid: string }) {
+/** Bio, injury, current GLDL owner and (optionally) this season's weekly points. The photo is in the page header. */
+export function PlayerBio({ pid, withWeeks = true }: { pid: string; withWeeks?: boolean }) {
   const { current } = useLeague();
   const players = usePlayers();
   const cur = current.data;
   const p = players.data?.[pid];
+  const contract = useContractNote(p);
   if (!players.data) return <Skeleton rows={2} h={60} />;
   const owner = cur?.teams.find((t) => cur.rosters.find((r) => r.roster_id === t.rosterId && [...(r.players ?? []), ...(r.reserve ?? []), ...(r.taxi ?? [])].includes(pid)));
   const facts: [string, string | number | undefined | null][] = [
@@ -26,16 +29,17 @@ export function PlayerBio({ pid }: { pid: string }) {
     ['College', p?.college], ['Size', p?.height && p?.weight ? `${Math.floor(Number(p.height) / 12)}′${Number(p.height) % 12}″ · ${p.weight} lb` : null], ['Depth chart', p?.depth_chart_position ? `${p.depth_chart_position}${p.depth_chart_order ?? ''}` : null],
   ];
   return (
-    <div className="grid g2e" style={{ marginBottom: 14 }}>
+    <div className={withWeeks ? 'grid g2e' : ''} style={{ marginBottom: 14 }}>
       <section className="card pad">
         <div className="sechead" style={{ margin: '0 0 6px' }}><h3>Profile</h3>{p?.number != null && <span className="mono muted">#{p.number}</span>}</div>
         {p?.injury_status && <div className="notice" style={{ margin: '6px 0' }}><b>{p.injury_status}</b>{p.injury_body_part ? ` · ${p.injury_body_part}` : ''}{p.injury_notes ? `. ${p.injury_notes}` : ''}</div>}
+        {contract?.contractYear && <div className="notice cy-note" style={{ margin: '6px 0' }}><b>Contract year.</b> {contract.season} is the last season of his NFL contract, so he can become a free agent after it unless his team re-signs him, tags him or picks up an option. <span className="muted">From {contract.source}, checked {contract.fetched}. Deals change; it may be behind the news.</span></div>}
         <dl className="facts">{facts.filter(([, v]) => v != null && v !== '').map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
         <div className="ev" style={{ marginTop: 6 }}>
           {owner ? <span className="who"><TeamBadge people={owner.people} size="sm" /> On <Link to={`/team/${owner.season}/${owner.rosterId}`}><b>{owner.teamName}</b></Link> ({teamPeopleLabel(owner.people)})</span> : <span>Not on a GLDL roster. <Link to="/free-agents">Free agents ›</Link></span>}
         </div>
       </section>
-      <WeekByWeek pid={pid} />
+      {withWeeks && <WeekByWeek pid={pid} />}
     </div>
   );
 }
@@ -69,13 +73,8 @@ export function WeekByWeek({ pid }: { pid: string }) {
   const tot = (xs: typeof A) => played(xs).reduce((t, x) => t + (x.pts ?? 0), 0);
   const max = Math.max(10, ...A.map((x) => x.pts ?? 0), ...B.map((x) => x.pts ?? 0));
   const reg = games.data?.regularWeeks ?? 14;
-  const st = (x: typeof A[number], k: string) => x.line?.stats?.[k];
-  const n0 = (v?: number) => (v == null ? '—' : String(Math.round(v)));
-  const logCols: [string, (x: typeof A[number]) => string][] = pos === 'QB' ? [['Pass yds', (x) => n0(st(x, 'pass_yd'))], ['TD', (x) => n0(st(x, 'pass_td'))], ['INT', (x) => n0(st(x, 'pass_int'))], ['Rush yds', (x) => n0(st(x, 'rush_yd'))]]
-    : pos === 'RB' ? [['Car', (x) => n0(st(x, 'rush_att'))], ['Rush yds', (x) => n0(st(x, 'rush_yd'))], ['Rec', (x) => n0(st(x, 'rec'))], ['Rec yds', (x) => n0(st(x, 'rec_yd'))], ['TD', (x) => n0((st(x, 'rush_td') ?? 0) + (st(x, 'rec_td') ?? 0))]]
-    : pos === 'K' ? [['FG', (x) => `${n0(st(x, 'fgm'))}/${n0(st(x, 'fga'))}`], ['XP', (x) => n0(st(x, 'xpm'))]]
-    : pos === 'DEF' ? [['Sacks', (x) => n0(st(x, 'sack'))], ['INT', (x) => n0(st(x, 'int'))], ['Pts allowed', (x) => n0(st(x, 'pts_allow'))]]
-    : [['Tgt', (x) => n0(st(x, 'rec_tgt'))], ['Rec', (x) => n0(st(x, 'rec'))], ['Rec yds', (x) => n0(st(x, 'rec_yd'))], ['TD', (x) => n0(st(x, 'rec_td'))]];
+  // the position's own stats, plus any other kind of work he did (a back's catches, a QB's runs)
+  const logCols = liveCols(colsFor(pos).filter((c) => c.fmt !== 'pct'), played(A).map((x) => x.line?.stats));
   return (
     <section className="card pad">
       <div className="sechead" style={{ margin: '0 0 6px' }}><h3>Week by week</h3>{played(A).length > 0 && <span className="mono muted">{tot(A).toFixed(dp())} pts · {(tot(A) / played(A).length).toFixed(dp())}/g</span>}</div>
@@ -101,8 +100,8 @@ export function WeekByWeek({ pid }: { pid: string }) {
             <details style={{ marginTop: 8 }}>
               <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 14 }}>Game log</summary>
               <div className="tbl-wrap" style={{ marginTop: 6 }}><table className="tbl">
-                <thead><tr><th>Wk</th><th>Opp</th><th className="num">Pts</th>{logCols.map(([k]) => <th key={k} className="num">{k}</th>)}</tr></thead>
-                <tbody>{played(A).map((x) => <tr key={x.w}><td className="mono">{x.w}</td><td>{x.line?.opponent ?? '—'}</td><td className="num"><b>{(x.pts ?? 0).toFixed(dp())}</b></td>{logCols.map(([k, f]) => <td key={k} className="num">{f(x)}</td>)}</tr>)}</tbody>
+                <thead><tr><th>Wk</th><th>Opp</th><th className="num">Pts</th>{logCols.map((c) => <th key={c.key} className="num" title={c.info}>{c.label}</th>)}</tr></thead>
+                <tbody>{played(A).map((x) => <tr key={x.w}><td className="mono">{x.w}</td><td>{x.line?.opponent ?? '—'}</td><td className="num"><b>{(x.pts ?? 0).toFixed(dp())}</b></td>{logCols.map((c) => <td key={c.key} className="num">{showStat(c, x.line?.stats)}</td>)}</tr>)}</tbody>
               </table></div>
             </details>
           )}

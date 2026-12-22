@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useByes } from '../lib/byes';
 import { dp } from '../lib/format';
 import { useMemo } from 'react';
@@ -10,13 +10,18 @@ import { useAll, useMoves, usePlayers } from './exploreData';
 import { playerName, playerPositions } from '../lib/allData';
 import { lineIndex, teamProjection, type LineIndex } from '../lib/weekdata';
 import { optimalLineup } from '../lib/analytics';
-import { headToHead } from '../lib/history';
 import { teamPeopleLabel, type SeasonData, type Team } from '../lib/model';
 import { winChance } from '../lib/scoring';
-import { leftToPlay, teamStatus } from '../lib/gameday';
+import { liveOdds } from '../lib/matchodds';
+import { leftToPlay, playerState, teamStatus, useMyPerson, type NflState } from '../lib/gameday';
+import { NeedToWin } from '../components/NeedToWin';
+import { NemesisWatch } from '../components/NemesisWatch';
+import type { SideStarter } from '../lib/needToWin';
 import { isFixtureMode } from '../lib/fixtures';
 import { Num, Skeleton, TeamBadge } from '../components/kit';
-import { DataStatus, People, h2hLink, matchupLink } from '../components/ui';
+import { DataStatus, People, ProjToggle } from '../components/ui';
+import { showProj } from '../components/prefs';
+import { Decisions, WhatIf, MatchupTabBar, Momentum, Performance, SeriesHistory, PositionScoring, ScoringDepth, leadLine, sides, useMatchupTab } from './MatchupTabs';
 
 const SLOT_LABEL: Record<string, string> = { SUPER_FLEX: 'WRTQ', FLEX: 'WRT', REC_FLEX: 'WT', WRRB_FLEX: 'WR' };
 
@@ -31,6 +36,24 @@ export function useSeasonWeek(season: string, week: number) {
   return { sd, raw, live, upcoming, all, loading: !sd || !raw, isCurrent, states: [current, games, all] };
 }
 
+function NeedFor({ ma, mb, ta, tb, idx, players, nfl, live, scoring }: { ma: SMatchup; mb: SMatchup; ta: Team; tb: Team; idx: LineIndex; players?: Record<string, SPlayer>; nfl: Map<string, NflState>; live: boolean; scoring: Record<string, number> }) {
+  const [me] = useMyPerson();
+  const [flip, setFlip] = useState<boolean | null>(null);
+  const bFirst = flip ?? (!!me && tb.people.includes(me as never) && !ta.people.includes(me as never));
+  const side = (m: SMatchup): SideStarter[] => (m.starters ?? []).filter((p) => p && p !== '0').map((pid) => {
+    const isDef = /^[A-Z]{2,3}$/.test(pid); const team = isDef ? pid : players?.[pid]?.team ?? '';
+    return { pid, pos: isDef ? 'DEF' : playerPositions(players, pid)[0] ?? '', pts: live ? m.players_points?.[pid] ?? 0 : 0, proj: idx.get(pid)?.pts ?? null, done: live && nfl.get(team) === 'done' };
+  });
+  const [x, y, tx, ty] = bFirst ? [mb, ma, tb, ta] : [ma, mb, ta, tb];
+  return (
+    <div>
+      <NeedToWin mine={side(x)} theirs={side(y)} myName={teamPeopleLabel(tx.people)} theirName={teamPeopleLabel(ty.people)} scoring={scoring} name={(pid) => playerName(players, pid)} />
+      <button className="chip" style={{ margin: '0 0 10px' }} onClick={() => setFlip(!bFirst)}>Show it for {teamPeopleLabel(ty.people)}</button>
+      <Link className="chip" style={{ margin: '0 0 10px 6px' }} to={`/players/boom?p=${(x.starters ?? []).filter((p) => p && p !== '0').slice(0, 2).join(',')}`}>Boom or bust for starters ›</Link>
+    </div>
+  );
+}
+
 export default function Matchup() {
   const { season = '', week: w = '1', mid = '' } = useParams();
   const week = Number(w);
@@ -42,8 +65,12 @@ export default function Matchup() {
   const wantProj = live || upcoming;
   const lines = useAsync(() => (wantProj ? sleeper.projections(season, week) : sleeper.weekStats(season, week, 6 * 3600_000)).then((r) => r.data), [season, week, wantProj], live ? { visibleMs: 5 * 60_000 } : undefined);
   const idx: LineIndex | undefined = useMemo(() => (sd && lines.data ? lineIndex(lines.data, sd.league.scoring_settings ?? {}) : undefined), [lines.data, sd]);
+  // projections for finished weeks too, so Overview can compare points with what was expected
+  const projLines = useAsync(() => (wantProj ? Promise.resolve(null) : sleeper.projections(season, week).then((r) => r.data).catch(() => null)), [season, week, wantProj]);
+  const projIdx: LineIndex | undefined = useMemo(() => (wantProj ? idx : sd && projLines.data?.length ? lineIndex(projLines.data, sd.league.scoring_settings ?? {}) : undefined), [wantProj, idx, projLines.data, sd]);
   const pair = raw?.filter((m) => String(m.matchup_id) === mid) ?? [];
-  const sched = useAsync(() => (live ? sleeper.schedule(season).then((r) => r.data) : Promise.resolve(null)), [season, live], live ? { visibleMs: 5 * 60_000 } : undefined);
+  const [tab, setTab] = useMatchupTab();
+  const sched = useAsync(() => (live || tab === 'momentum' ? sleeper.schedule(season).then((r) => r.data) : Promise.resolve(null)), [season, live, tab === 'momentum'], live ? { visibleMs: 5 * 60_000 } : undefined);
   const nfl = useMemo(() => teamStatus(sched.data ?? undefined, week), [sched.data, week]);
   if (!sd || !raw) return <><Head season={season} week={week} /><DataStatus states={states} /><Skeleton rows={6} /></>;
   if (pair.length !== 2) return <><Head season={season} week={week} /><div className="card empty">This matchup isn’t in Sleeper’s data for that week.</div></>;
@@ -51,7 +78,8 @@ export default function Matchup() {
   const ta = sd.teams.find((t) => t.rosterId === ma.roster_id)!, tb = sd.teams.find((t) => t.rosterId === mb.roster_id)!;
   const pa = teamProjection(ma, idx, live, upcoming), pb = teamProjection(mb, idx, live, upcoming);
   const done = !live && !upcoming;
-  const wa = done ? (pa.actual > pb.actual ? 1 : pa.actual < pb.actual ? 0 : 0.5) : winChance(pa.projected, pb.projected);
+  // win chance only when both sides have a projection; otherwise the bar and percent are hidden
+  const wa: number | null = done ? (pa.actual > pb.actual ? 1 : pa.actual < pb.actual ? 0 : 0.5) : pa.projected == null || pb.projected == null ? null : upcoming ? winChance(pa.projected, pb.projected) : liveOdds(pa.actual, pa.projected, pb.actual, pb.projected).pctA;
   const slots = sd.league.roster_positions.filter((p) => p !== 'BN');
   // each starter's GLDL average before this week, to show whether this week was above or below his norm
   const avg = new Map<string, number>();
@@ -66,40 +94,173 @@ export default function Matchup() {
           <div className="mono" style={{ opacity: .7 }}>vs</div>
           <TeamHead t={tb} pts={pb} live={live} upcoming={upcoming} right />
         </div>
-        <div className="wbar" style={{ height: 8, marginTop: 14 }}><i style={{ width: `${wa * 100}%` }} /><i style={{ width: `${(1 - wa) * 100}%` }} /></div>
-        <div className="wlab" style={{ color: '#fffcf1', opacity: .8 }}><span>{done ? (wa === 1 ? 'Won' : wa === 0 ? 'Lost' : 'Tied') : `${Math.round(wa * 100)}% win chance`}</span><span>{done ? (wa === 0 ? 'Won' : wa === 1 ? 'Lost' : 'Tied') : `${Math.round((1 - wa) * 100)}%`}</span></div>
+        {(() => { const [A, B] = sides(ta, tb, ma, mb); const l = leadLine(A, B, pa, pb, done, upcoming); return l ? <div className="hero-lead">{l}</div> : null; })()}
+        {wa != null && (done || showProj()) && <><div className="wbar" style={{ height: 8, marginTop: 14 }}><i style={{ width: `${wa * 100}%` }} /><i style={{ width: `${(1 - wa) * 100}%` }} /></div>
+        <div className="wlab" style={{ color: '#fffcf1', opacity: .8 }}><span>{done ? (wa === 1 ? 'Won' : wa === 0 ? 'Lost' : 'Tied') : `${Math.round(wa * 100)}% win chance`}</span><span>{done ? (wa === 0 ? 'Won' : wa === 1 ? 'Lost' : 'Tied') : `${Math.round((1 - wa) * 100)}%`}</span></div></>}
         {live && (() => { const la = leftToPlay(ma, players.data, nfl), lb = leftToPlay(mb, players.data, nfl); return la && lb ? (
           <div className="ltp hero-ltp">{[la, lb].map((x, i) => <span key={i} className={i ? 'r' : ''}><b>{x.left}</b> yet to play{x.live ? <> · <b>{x.live}</b> playing</> : null}<span className="ltp-pos">{Object.entries(x.byPos).map(([p, n]) => <span key={p} className={`pos ${p}`}>{n > 1 ? `${n} ` : ''}{p}</span>)}</span></span>)}</div>
         ) : null; })()}
-        {!done && <div className="mono" style={{ fontSize: 11, opacity: .7, marginTop: 6 }}>Projections: RotoWire via Sleeper, scored with GLDL settings. Win chance assumes about a 25-point swing either way.</div>}
+        {!done && <div style={{ marginTop: 8 }}><ProjToggle /></div>}
+        {!done && showProj() && <div className="mono" style={{ fontSize: 11, opacity: .7, marginTop: 6 }}>Projections: RotoWire via Sleeper, scored with GLDL settings. Win chance allows about a 25-point swing at kickoff and narrows as players finish.</div>}
       </section>
 
-      {(ma.starters?.length || mb.starters?.length) ? <KeyMoments ta={ta} tb={tb} ma={ma} mb={mb} players={players.data} idx={idx} slots={slots} all={sd.league.roster_positions} done={done} /> : null}
-      <div className="grid g2" style={{ marginTop: 16 }}>
-        <section>
-          <div className="sechead"><h2>Starting lineups</h2><span className="eyebrow">{done ? 'Final points' : 'Points · projection'}</span></div>
+      <MatchupTabBar tab={tab} setTab={setTab} />
+      {tab === 'overview' && (() => { const [A, B] = sides(ta, tb, ma, mb); const has = A.starters.length || B.starters.length; return (
+        <div className="m-pane">
+          {!done && has && all.data ? <NemesisWatch games={all.data.games} raw={all.data.raw} a={{ people: ta.people, starters: ma.starters ?? [] }} b={{ people: tb.people, starters: mb.starters ?? [] }} before={{ season: sd.season, week }} players={players.data} /> : null}
+          {!done && has && idx ? <NeedFor ma={ma} mb={mb} ta={ta} tb={tb} idx={idx} players={players.data} nfl={nfl} live={live} scoring={sd.league.scoring_settings ?? {}} /> : null}
+          {has ? <div className="grid g2">
+            <PositionScoring A={A} B={B} players={players.data} proj={projIdx} upcoming={upcoming} />
+            <div>
+              {!upcoming && <ScoringDepth A={A} B={B} proj={projIdx} />}
+              <Notes sd={sd} ta={ta} tb={tb} ma={ma} mb={mb} week={week} players={players.data} idx={idx} byeTeams={byeTeams} done={done} />
+            </div>
+          </div> : <div className="card empty">Sleeper didn’t send lineups for this week{isFixtureMode() ? ' (the offline preview only has team totals)' : ''}, so there’s no position breakdown.</div>}
+          {has ? <KeyMoments ta={ta} tb={tb} ma={ma} mb={mb} players={players.data} idx={idx} slots={slots} all={sd.league.roster_positions} done={done} /> : null}
+        </div>
+      ); })()}
+      {tab === 'lineups' && <section className="m-pane">
+          {(ma.starters?.length || mb.starters?.length) ? <Formations ta={ta} tb={tb} ma={ma} mb={mb} slots={slots} allSlots={sd.league.roster_positions} players={players.data} idx={idx} upcoming={upcoming} done={done} nfl={nfl} byeTeams={byeTeams} irFor={(rid) => (live || upcoming ? sd.rosters.find((r) => r.roster_id === rid)?.reserve ?? [] : null)} /> : null}
+          <div className="sechead"><h2>{(ma.starters?.length || mb.starters?.length) ? 'Slot by slot' : 'Starting lineups'}</h2><span className="eyebrow">{done ? 'Final points' : 'Points · projection'}</span></div>
           {!(ma.starters?.length || mb.starters?.length) ? <div className="card empty">Sleeper didn’t send lineups for this week{isFixtureMode() ? ' (the offline preview only has team totals)' : ''}.</div> : <div className="card" style={{ overflow: 'hidden' }}>
             <div className="lineups">
               {slots.map((slot, i) => (
-                <LineRow key={i} slot={slot} a={ma.starters?.[i]} b={mb.starters?.[i]} pa={ma.starters_points?.[i]} pb={mb.starters_points?.[i]} players={players.data} idx={idx} showProj={!done} byeTeams={byeTeams} avg={avg} />
+                <LineRow key={i} slot={slot} a={ma.starters?.[i]} b={mb.starters?.[i]} pa={ma.starters_points?.[i]} pb={mb.starters_points?.[i]} players={players.data} idx={idx} showProj={!done && showProj()} byeTeams={byeTeams} avg={avg} />
               ))}
               <div className="lu-row" style={{ background: 'var(--tint)' }}><span className="pn">Total</span><span className="pp"><Num value={pa.actual} /></span></div>
               <div className="lu-slot" style={{ background: 'var(--tint)' }} />
               <div className="lu-row right" style={{ background: 'var(--tint)' }}><span className="pp"><Num value={pb.actual} /></span><span className="pn">Total</span></div>
             </div>
           </div>}
-          <div className="sechead"><h3>Bench</h3>{done && players.data && <span className="eyebrow">Points left on bench</span>}</div>
-          <div className="grid g2e">
-            <Bench m={ma} t={ta} players={players.data} idx={idx} slots={sd.league.roster_positions} done={done} />
-            <Bench m={mb} t={tb} players={players.data} idx={idx} slots={sd.league.roster_positions} done={done} />
-          </div>
-        </section>
-        <aside className="grid" style={{ alignContent: 'start' }}>
-          <Notes sd={sd} ta={ta} tb={tb} ma={ma} mb={mb} week={week} players={players.data} idx={idx} byeTeams={byeTeams} done={done} />
-          <History ta={ta} tb={tb} />
-          <Trades ta={ta} tb={tb} sd={sd} events={moves.data?.events} players={players.data} seasons={all.data?.seasons ?? [sd]} />
-        </aside>
+          {!(ma.starters?.length || mb.starters?.length) && <>
+            <div className="sechead"><h3>Bench</h3>{done && players.data && <span className="eyebrow">Points left on bench</span>}</div>
+            <div className="grid g2e">
+              <Bench m={ma} t={ta} players={players.data} idx={idx} slots={sd.league.roster_positions} done={done} />
+              <Bench m={mb} t={tb} players={players.data} idx={idx} slots={sd.league.roster_positions} done={done} />
+            </div>
+          </>}
+      </section>}
+      {tab === 'performance' && (() => { const [A, B] = sides(ta, tb, ma, mb); return <div className="m-pane"><Performance A={A} B={B} players={players.data} proj={projIdx} upcoming={upcoming} /></div>; })()}
+      {tab === 'decisions' && (() => { const [A, B] = sides(ta, tb, ma, mb); return <div className="m-pane"><Decisions A={A} B={B} players={players.data} slots={slots} allSlots={sd.league.roster_positions} upcoming={upcoming} done={done} /></div>; })()}
+      {tab === 'momentum' && (() => { const [A, B] = sides(ta, tb, ma, mb); return <div className="m-pane"><Momentum A={A} B={B} players={players.data} idx={idx} games={sched.data} week={week} upcoming={upcoming} loading={sched.loading} /></div>; })()}
+      {tab === 'whatif' && (() => { const [A, B] = sides(ta, tb, ma, mb); return <div className="m-pane"><WhatIf A={A} B={B} players={players.data} proj={projIdx} slots={slots} allSlots={sd.league.roster_positions} upcoming={upcoming} done={done} /></div>; })()}
+      {tab === 'history' && <div className="m-pane">
+        {(() => { const [A, B] = sides(ta, tb, ma, mb); return <SeriesHistory A={A} B={B} games={all.data?.games} season={season} week={week} loading={!all.data} />; })()}
+        <Trades ta={ta} tb={tb} sd={sd} events={moves.data?.events} players={players.data} seasons={all.data?.seasons ?? [sd]} />
+      </div>}
+    </>
+  );
+}
+
+// ---- Lineups as an NFL formation: receivers and tight ends on the line, quarterbacks in the backfield,
+// running backs behind them, kicker and defense below. Flex players line up by their real position.
+interface FCard { key: string; slot: string; pos: string; pid?: string; name: string; nfl: string; flag: string; pts: number | null; proj: number | null; bye: boolean }
+
+function shortName(players: Record<string, SPlayer> | undefined, pid: string, pos: string) {
+  const full = playerName(players, pid);
+  if (pos === 'DEF') return full.split(' ').slice(-1)[0];
+  const parts = full.split(' ');
+  return parts.length > 1 ? `${parts[0][0]}. ${parts.slice(1).join(' ')}` : full;
+}
+
+function formationCards(m: SMatchup, slots: string[], players: Record<string, SPlayer> | undefined, idx: LineIndex | undefined, upcoming: boolean, done: boolean, nfl: Map<string, NflState>, byeTeams: Set<string>, irIds: string[]) {
+  const make = (pid: string, slot: string, i: number, raw: number | undefined): FCard => {
+    const pos = playerPositions(players, pid)[0] ?? slot;
+    const l = idx?.get(pid);
+    const team = players?.[pid]?.team ?? l?.line.team;
+    const bye = !!team && byeTeams.has(team) && !raw;
+    const notYet = upcoming || (!done && !raw && playerState(pid, players, nfl) === 'pre');
+    const inj = (players?.[pid] as { injury_status?: string } | undefined)?.injury_status;
+    return {
+      key: `${pid}-${i}`, slot, pos, pid, name: shortName(players, pid, pos),
+      nfl: [team, l?.line.opponent ? `vs ${l.line.opponent}` : null].filter(Boolean).join(' '),
+      flag: inj ? (inj === 'Questionable' ? 'Q' : inj === 'Doubtful' ? 'D' : inj === 'Out' ? 'OUT' : inj === 'IR' ? 'IR' : '') : '',
+      pts: bye || notYet ? null : raw ?? 0, proj: l ? l.pts : null, bye,
+    };
+  };
+  const cards: FCard[] = slots.map((slot, i) => {
+    const pid = m.starters?.[i];
+    if (!pid || pid === '0') return { key: `e${i}`, slot, pos: slot, name: 'Empty', nfl: '', flag: '', pts: null, proj: null, bye: false };
+    return make(pid, slot, i, m.starters_points?.[i]);
+  });
+  const ir = new Set(irIds);
+  const starters = new Set(m.starters ?? []);
+  const benchIds = (m.players ?? []).filter((pid) => !starters.has(pid) && !ir.has(pid));
+  const rank = (c: FCard) => c.pts ?? c.proj ?? -1;
+  const bench = benchIds.map((pid, i) => make(pid, 'BN', 100 + i, m.players_points?.[pid])).sort((x, y) => rank(y) - rank(x));
+  const irCards = irIds.map((pid, i) => ({ ...make(pid, 'IR', 200 + i, undefined), pts: null, proj: null }));
+  const special = cards.filter((c) => c.slot === 'K' || c.slot === 'DEF' || c.pos === 'K' || c.pos === 'DEF');
+  const field = cards.filter((c) => !special.includes(c));
+  const qbs = field.filter((c) => c.pos === 'QB');
+  const backs = field.filter((c) => c.pos === 'RB');
+  const tes = field.filter((c) => c.pos === 'TE');
+  const wrs = field.filter((c) => c.pos === 'WR');
+  const other = field.filter((c) => !qbs.includes(c) && !backs.includes(c) && !tes.includes(c) && !wrs.includes(c));
+  const lineWr = wrs.slice(0, Math.max(0, 4 - tes.length));
+  const line = lineWr.length ? [lineWr[0], ...tes, ...lineWr.slice(1)] : [...tes];
+  const slotWr = wrs.slice(lineWr.length);
+  const left = slotWr.filter((_, i) => i % 2 === 0), right = slotWr.filter((_, i) => i % 2 === 1);
+  return { rows: [line, [...left, ...qbs, ...right], [...backs, ...other]].filter((r) => r.length), special, bench, ir: irCards };
+}
+
+function FieldCard({ c, showProj: lineProj }: { c: FCard; showProj: boolean }) {
+  const projOk = showProj();
+  const over = c.pts != null && c.proj != null && c.pts >= c.proj;
+  const bar = c.pts == null || c.proj == null ? 0 : Math.min(100, Math.round((c.pts / Math.max(c.pts, c.proj, 0.01)) * 100));
+  const body = (
+    <>
+      <span className={`fc-top pos-bg-${c.pos} ${c.slot === 'IR' ? 'is-ir' : ''}`}><span>{SLOT_LABEL[c.slot] ?? c.slot}</span>{c.pos !== c.slot && c.pid && <span>{c.pos}</span>}</span>
+      <span className="fc-body">
+        <span className="fc-pts">{c.bye ? 'BYE' : c.slot === 'IR' ? 'IR' : c.pts == null ? '—' : <Num value={c.pts} decimals={0} />}</span>
+        <span className="fc-name">{c.name}</span>
+        <span className="fc-nfl">{c.nfl}{c.flag && <b className="fc-flag"> {c.flag}</b>}</span>
+        {c.proj != null && projOk && <span className="fc-bar"><i style={{ width: `${bar}%` }} className={over ? 'up' : ''} /></span>}
+        {c.slot === 'IR' ? <span className="fc-proj">On IR</span>
+          : c.bye ? null
+          : c.pts == null && c.pid ? <span className="fc-proj">yet to play{projOk && c.proj != null ? ` · proj ${c.proj.toFixed(0)}` : ''}</span>
+          : lineProj && projOk && c.proj != null ? <span className="fc-proj">proj {c.proj.toFixed(0)}</span> : null}
+      </span>
+    </>
+  );
+  return c.pid ? <Link to={`/explore/player/${c.pid}`} className="fcard">{body}</Link> : <span className="fcard empty">{body}</span>;
+}
+
+function Formations({ ta, tb, ma, mb, slots, allSlots, players, idx, upcoming, done, nfl, byeTeams, irFor }: { ta: Team; tb: Team; ma: SMatchup; mb: SMatchup; slots: string[]; allSlots: string[]; players?: Record<string, SPlayer>; idx?: LineIndex; upcoming: boolean; done: boolean; nfl: Map<string, NflState>; byeTeams: Set<string>; irFor: (rosterId: number) => string[] | null }) {
+  const [pick, setPick] = useState<0 | 1>(0);
+  const sides = [[ta, ma], [tb, mb]] as const;
+  return (
+    <>
+      <div className="sechead"><h2>Lineups</h2><span className="eyebrow">{done ? 'Final' : upcoming ? 'Projected' : 'Live'}</span></div>
+      <div className="form-pick" role="tablist" aria-label="Pick a lineup">
+        {sides.map(([t], i) => <button key={i} role="tab" aria-selected={pick === i} className={pick === i ? 'on' : ''} onClick={() => setPick(i as 0 | 1)}>{t.teamName}</button>)}
       </div>
+      <div className="form-grid">
+        {sides.map(([t, m], i) => {
+          const irIds = irFor(t.rosterId);
+          const f = formationCards(m, slots, players, idx, upcoming, done, nfl, byeTeams, irIds ?? []);
+          const opt = done && players && m.players_points ? optimalLineup((m.players ?? []).filter((id) => !(irIds ?? []).includes(id)).map((id) => ({ id, positions: playerPositions(players, id), points: m.players_points![id] ?? 0 })), allSlots).total : null;
+          const left = opt != null ? opt - (m.points ?? 0) : null;
+          return (
+            <section key={i} className={`formation ${pick === i ? 'shown' : ''}`} aria-label={`${t.teamName} lineup`}>
+              <div className="form-title"><b>{t.teamName}</b><span>{teamPeopleLabel(t.people)}</span></div>
+              <div className="field">
+                <div className="field-los">Line of scrimmage</div>
+                {f.rows.map((r, j) => <div key={j} className={`field-row ${j === 0 ? 'line' : ''}`}>{r.map((c) => <FieldCard key={c.key} c={c} showProj={!done} />)}</div>)}
+              </div>
+              {f.special.length > 0 && <div className="field-special"><span>Kicker and defense</span><div className="field-row">{f.special.map((c) => <FieldCard key={c.key} c={c} showProj={!done} />)}</div></div>}
+              <div className="sideline">
+                <div className="sideline-h"><b>Bench · {f.bench.length}</b>{left != null && <span>{left < 0.01 ? 'Perfect lineup' : <>Left <Num value={left} /> points on the bench</>}</span>}{left == null && !done && <span>Bench points don’t count</span>}</div>
+                {f.bench.length ? <div className="sideline-row">{f.bench.map((c) => <FieldCard key={c.key} c={c} showProj={!done} />)}</div> : <div className="muted small">No bench data.</div>}
+              </div>
+              {irIds && <div className="sideline ir">
+                <div className="sideline-h"><b>Injured reserve · {f.ir.length} of 4</b><span>Doesn’t count toward roster limits</span></div>
+                {f.ir.length ? <div className="sideline-row">{f.ir.map((c) => <FieldCard key={c.key} c={c} showProj={false} />)}</div> : <div className="muted small">Empty</div>}
+              </div>}
+            </section>
+          );
+        })}
+      </div>
+      <div className="form-key"><span><i className="up" /> beat projection</span><span><i /> under projection</span><span>— yet to play</span><span><b className="fc-flag">Q</b> questionable</span></div>
     </>
   );
 }
@@ -108,14 +269,14 @@ function Head({ season, week }: { season: string; week: number }) {
   return <div className="pagehead"><div><div className="eyebrow"><Link to="/">Home</Link> / <Link to={`/explore/season/${season}`}>{season}</Link> / Week {week}</div><h1>Matchup</h1></div></div>;
 }
 
-function TeamHead({ t, pts, live, upcoming, right }: { t: Team; pts: { actual: number; projected: number }; live: boolean; upcoming: boolean; right?: boolean }) {
+function TeamHead({ t, pts, live, upcoming, right }: { t: Team; pts: { actual: number; projected: number | null }; live: boolean; upcoming: boolean; right?: boolean }) {
   return (
     <Link to={`/team/${t.season}/${t.rosterId}`} style={{ color: 'inherit', textAlign: right ? 'right' : 'left', textDecoration: 'none', minWidth: 0 }}>
       <div style={{ display: 'flex', flexDirection: right ? 'row-reverse' : 'row', alignItems: 'center', gap: 10 }}><TeamBadge people={t.people} size="lg" /></div>
-      <div style={{ fontFamily: 'var(--head)', fontStyle: 'italic', fontWeight: 700, fontSize: 22, marginTop: 8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.teamName}</div>
+      <div className="mh-name">{t.teamName}</div>
       <div style={{ fontSize: 13, opacity: .8 }}>{teamPeopleLabel(t.people)} · {t.wins}–{t.losses}{t.ties ? `–${t.ties}` : ''}</div>
-      <div className="mono" style={{ fontSize: 'clamp(30px, 7vw, 48px)', lineHeight: 1.1, marginTop: 4 }}><Num value={upcoming ? pts.projected : pts.actual} /></div>
-      {(live || upcoming) && <div className="mono" style={{ fontSize: 12, opacity: .75 }}>{upcoming ? 'projected' : `proj. final ${pts.projected.toFixed(dp())}`}</div>}
+      <div className="mono" style={{ fontSize: 'clamp(30px, 7vw, 48px)', lineHeight: 1.1, marginTop: 4 }}>{upcoming && (!showProj() || pts.projected == null) ? '—' : <Num value={upcoming ? pts.projected! : pts.actual} />}</div>
+      {(live || upcoming) && showProj() && pts.projected != null && <div className="mono" style={{ fontSize: 12, opacity: .75 }}>{upcoming ? 'projected' : `proj. final ${pts.projected.toFixed(dp())}`}</div>}
     </Link>
   );
 }
@@ -213,12 +374,9 @@ function KeyMoments({ ta, tb, ma, mb, players, idx, slots, all, done }: { ta: Te
   const [A, B] = sides; const lead = A.total >= B.total ? A : B, trail = lead === A ? B : A; const marginPts = lead.total - trail.total;
   const swing = done && marginPts > 0 ? lead.top.find((p) => pts(lead.m, p) > marginPts) : undefined;
   const flip = done ? sides.find((x) => x !== lead && x.opt != null && x.opt > lead.total) : undefined;
-  const groups = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'];
-  const byPos = (x: typeof A) => Object.fromEntries(groups.map((g) => [g, x.st.filter((p) => playerPositions(players, p)[0] === g).reduce((t, p) => t + pts(x.m, p), 0)]));
-  const pa = byPos(A), pb = byPos(B);
   return (
     <section style={{ marginTop: 14 }}>
-      <div className="sechead"><h2>{done ? 'Key moments' : 'What to watch'}</h2></div>
+      <div className="sechead"><h2>{done ? 'Matchup insights' : 'What to watch'}</h2></div>
       <div className="km-grid">
         {sides.map((x) => x.top[0] && (
           <div key={x.t.key} className="card pad km"><div className="eyebrow">{done ? 'Carried' : 'Projected leader'} · {teamPeopleLabel(x.t.people)}</div><div><b>{L(x.top[0])}</b> <span className="mono">{pts(x.m, x.top[0]).toFixed(dp())}</span></div>{x.top[1] && <div className="small muted">then {L(x.top[1])} {pts(x.m, x.top[1]).toFixed(dp())}</div>}</div>
@@ -227,35 +385,6 @@ function KeyMoments({ ta, tb, ma, mb, players, idx, slots, all, done }: { ta: Te
         {done && sides.map((x) => x.swap && <div key={'s' + x.t.key} className="card pad km"><div className="eyebrow">Bench call · {teamPeopleLabel(x.t.people)}</div><div>Starting {L(x.swap.in)} over {L(x.swap.out)} was worth +{x.swap.gain.toFixed(dp())}.{x.opt != null && x.opt - x.total > 0.01 ? ` Best possible lineup: ${x.opt.toFixed(dp())}.` : ''}</div></div>)}
         {flip && <div className="card pad km km-alert"><div className="eyebrow">Should have won</div><div>{teamPeopleLabel(flip.t.people)}’s best lineup ({flip.opt!.toFixed(dp())}) beats the {lead.total.toFixed(dp())} that won it.</div></div>}
       </div>
-      <div className="card pad" style={{ marginTop: 8 }}>
-        <div className="eyebrow" style={{ marginBottom: 6 }}>Position battle{done ? '' : ' (projected)'}</div>
-        {groups.filter((g) => pa[g] || pb[g]).map((g) => { const tot = Math.max(1, pa[g] + pb[g]); return (
-          <div key={g} className="pb-row"><span className="mono">{pa[g].toFixed(dp())}</span><span className="pb-bar"><i style={{ width: `${(pa[g] / tot) * 100}%` }} className={pa[g] >= pb[g] ? 'w' : ''} /><b className={`pos ${g}`}>{g}</b><i style={{ width: `${(pb[g] / tot) * 100}%` }} className={pb[g] > pa[g] ? 'w' : ''} /></span><span className="mono">{pb[g].toFixed(dp())}</span></div>); })}
-        <div className="small muted" style={{ marginTop: 4 }}>Points by position from starters, flex spots counted by each player’s position. Left: {teamPeopleLabel(ta.people)} · right: {teamPeopleLabel(tb.people)}.</div>
-      </div>
-    </section>
-  );
-}
-
-function History({ ta, tb }: { ta: Team; tb: Team }) {
-  const all = useAll();
-  const h = headToHead(ta.people[0], tb.people[0], all.data?.games ?? []);
-  const fin = h.games.filter((g) => g.final);
-  const last = fin[fin.length - 1];
-  const fmt = (x: [number, number, number]) => `${x[0]}–${x[1]}${x[2] ? `–${x[2]}` : ''}`;
-  return (
-    <section className="card pad">
-      <h3>Head-to-head</h3>
-      {all.data ? (
-        <>
-          <div className="stat" style={{ marginTop: 8 }}>
-            <div><b>{fmt(h.reg)}</b><span>{teamPeopleLabel(ta.people)} reg. season</span></div>
-            <div><b>{h.post[0] + h.post[1] + h.post[2] ? fmt(h.post) : '—'}</b><span>Postseason</span></div>
-          </div>
-          {last && <div className="ev" style={{ fontSize: 14 }}><div><div className="what">Last meeting</div><div className="when">{last.season} Week {last.weeks.join('–')}: {last.a.points.toFixed(dp())}–{last.b.points.toFixed(dp())} {last.a.points > last.b.points ? teamPeopleLabel(last.a.people) : teamPeopleLabel(last.b.people)} won</div></div>{last.type === 'regular' && <Link className="mono" to={matchupLink(last.season, last.weeks[0], last.id.split('-').pop()!)} style={{ fontSize: 12 }}>›</Link>}</div>}
-          <Link to={h2hLink(ta.people, tb.people)} className="eyebrow">Full history ›</Link>
-        </>
-      ) : <Skeleton rows={2} h={30} />}
     </section>
   );
 }

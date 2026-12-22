@@ -1,4 +1,4 @@
-import { dp } from '../lib/format';
+import { dp, plural } from '../lib/format';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLeague } from '../lib/context';
@@ -14,6 +14,8 @@ import { useMyPerson } from '../lib/gameday';
 import { teamPeopleLabel } from '../lib/model';
 import type { SPlayer } from '../lib/sleeper';
 import type { PVal } from '../lib/values';
+import { usePageTab } from '../components/nav';
+import { TeamFits, Watchlist, type WRow, type WeekLine } from './FreeAgentsFits';
 
 const POS = ['ALL', 'QB', 'RB', 'WR', 'TE', 'FLEX', 'SUPERFLEX', 'K', 'DEF'];
 const FLEXES: Record<string, string[]> = { FLEX: ['RB', 'WR', 'TE'], SUPERFLEX: ['QB', 'RB', 'WR', 'TE'] };
@@ -21,7 +23,10 @@ const FLEXES: Record<string, string[]> = { FLEX: ['RB', 'WR', 'TE'], SUPERFLEX: 
 interface FRow { pid: string; name: string; pos: string; nfl: string; inj?: string | null; season: number; games: number; last: number | null; proj: number | null; age?: number; recent: number | null; recentGames: number; rookie: boolean; value: number | null; adds: number | null; drops: number | null; opp: string | null }
 
 export default function FreeAgents() {
-  const { current, week, phase } = useLeague();
+  const { current, week, phase, games } = useLeague();
+  const [tab, tabBar] = usePageTab([{ key: 'fits', label: 'Team fits' }, { key: 'all', label: 'All available' }, { key: 'watch', label: 'Watchlist' }]);
+  const [me] = useMyPerson();
+  const [pickR, setPickR] = useState<number | null>(null);
   const players = usePlayers();
   const cur = current.data;
   const season = cur?.season ?? '';
@@ -38,7 +43,7 @@ export default function FreeAgents() {
   }, [season, recentWeeks.join(',')]);
   const adds = useAsync(() => sleeper.trending('add', 100).then((r) => r.data).catch(() => []), []);
   const drops = useAsync(() => sleeper.trending('drop', 100).then((r) => r.data).catch(() => []), []);
-  const sched = useAsync(() => (season && nextWeek ? sleeper.schedule(season).then((r) => r.data).catch(() => []) : Promise.resolve([])), [season, nextWeek]);
+  const sched = useAsync(() => (season ? sleeper.schedule(season).then((r) => r.data).catch(() => []) : Promise.resolve([])), [season]);
   const V = useValues();
   const [rookieOnly, setRookieOnly] = useState(false);
   const [sort, setSort] = useState<'season' | 'recent' | 'value' | 'proj' | 'adds'>('season');
@@ -73,6 +78,24 @@ export default function FreeAgents() {
     return out;
   }, [cur, players.data, stats.data, last.data, proj.data, all, recentIdx, addMap, dropMap, sched.data, nextWeek, V.vals]);
 
+  const weeks: WeekLine[] = useMemo(() => recentWeeks.map((w, i) => ({ week: w, idx: recentIdx[i] ?? new Map() })), [recentWeeks, recentIdx]);
+  const fa: WRow[] = useMemo(() => rows.map((r) => ({ pid: r.pid, name: r.name, pos: r.pos, nfl: r.nfl, inj: r.inj, proj: r.proj, season: r.season, recent: r.recent, value: r.value, opp: r.opp })), [rows]);
+  const mkRow = useMemo(() => {
+    if (!cur || !players.data) return () => null;
+    const sc = cur.league.scoring_settings ?? {};
+    const S = indexLines(stats.data, sc), P = indexLines(proj.data, sc);
+    const ownerOf = new Map<string, string>();
+    for (const r of cur.rosters) { const t = cur.teams.find((x) => x.rosterId === r.roster_id); for (const id of [...(r.players ?? []), ...(r.reserve ?? []), ...(r.taxi ?? [])]) if (t) ownerOf.set(id, teamPeopleLabel(t.people)); }
+    return (pid: string): WRow | null => {
+      const p = players.data![pid]; if (!p && !/^[A-Z]{2,3}$/.test(pid)) return null;
+      let rp = 0, rg = 0; for (const R of recentIdx) { const x = R.get(pid); if (x && (x.line.stats.gp ?? 0) > 0) { rp += x.pts; rg++; } }
+      const tm = p?.team ?? (/^[A-Z]{2,3}$/.test(pid) ? pid : null);
+      const g = sched.data?.find((x) => x.week === nextWeek && (x.home === tm || x.away === tm));
+      return { pid, name: playerName(players.data, pid), pos: playerPositions(players.data, pid)[0] ?? (/^[A-Z]{2,3}$/.test(pid) ? 'DEF' : ''), nfl: tm ?? 'FA', inj: p?.injury_status, proj: P.get(pid)?.pts ?? null, season: S.get(pid)?.pts ?? 0, recent: rg ? rp : null, value: V.vals?.get(pid)?.value ?? null, opp: g ? (g.home === tm ? `vs ${g.away}` : `@ ${g.home}`) : null, owner: ownerOf.get(pid) ?? null };
+    };
+  }, [cur, players.data, stats.data, proj.data, recentIdx, sched.data, nextWeek, V.vals]);
+  const byeTeams = useMemo(() => { const gw = (sched.data ?? []).filter((g) => g.week === nextWeek); if (!gw.length) return null; const playing = new Set(gw.flatMap((g) => [g.home, g.away])); const allT = new Set((sched.data ?? []).flatMap((g) => [g.home, g.away])); return new Set([...allT].filter((t) => !playing.has(t))); }, [sched.data, nextWeek]);
+  const myR = pickR ?? cur?.teams.find((t) => me && t.people.includes(me as never))?.rosterId ?? null;
   const sortKey = (r: FRow) => (sort === 'recent' ? r.recent ?? -1 : sort === 'value' ? r.value ?? -1 : sort === 'proj' ? r.proj ?? -1 : sort === 'adds' ? r.adds ?? -1 : r.season);
   const posOk = (r: FRow) => pos === 'ALL' || r.pos === pos || (FLEXES[pos]?.includes(r.pos) ?? false);
   const shown = rows.filter((r) => posOk(r) && (!rookieOnly || r.rookie) && (!q || r.name.toLowerCase().includes(q.toLowerCase()))).sort((a, b) => sortKey(b) - sortKey(a)).slice(0, 200);
@@ -80,9 +103,12 @@ export default function FreeAgents() {
 
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow">{season} · Not on any GLDL roster</div><h1>Free agents</h1></div><DataStatus states={[current, players, stats]} /></div>
+      <div className="pagehead"><div><div className="eyebrow">{season} · Not on any GLDL roster</div><h1>Waiver wire</h1></div><DataStatus states={[current, players, stats]} /></div>
+      {tabBar}
+      {tab === 'fits' && (cur && players.data ? <TeamFits cur={cur} rows={fa} mkRow={mkRow} weeks={weeks} players={players.data} nextWeek={nextWeek} byeTeams={byeTeams} lastRaw={games.data?.raw[lastWeek] ?? []} mine={myR} setMine={setPickR} smart={V.vals ? <SmartAdds cur={cur} rows={rows} vals={V.vals} players={players.data} rid={myR} /> : null} sched={sched.data ?? undefined} /> : <Skeleton rows={6} h={80} />)}
+      {tab === 'watch' && (players.data ? <Watchlist mkRow={mkRow} weeks={weeks} /> : <Skeleton rows={4} h={80} />)}
+      {tab === 'all' && <>
       <p className="muted small" style={{ margin: '0 0 8px' }}>Claims happen in Sleeper by waiver priority (<RuleLinks text="E1" />). Tap a column header to sort.</p>
-      {cur && V.vals && <SmartAdds cur={cur} rows={rows} vals={V.vals} players={players.data} />}
       <div className="fa-bar">
         <input type="search" placeholder="Search free agents" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search free agents" />
         <div className="weeksel" role="tablist" aria-label="Position">{POS.map((p) => <button key={p} role="tab" aria-selected={pos === p} className={`chip ${pos === p ? 'on' : ''}`} onClick={() => setPos(p)}>{p}</button>)}</div>
@@ -91,7 +117,7 @@ export default function FreeAgents() {
         <div className="chips" style={{ alignItems: 'center', marginTop: 6 }}>
           <label className="small"><input type="checkbox" checked={rookieOnly} onChange={(e) => setRookieOnly(e.target.checked)} /> Rookies only</label>
           <label className="small"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Include deep players</label>
-          <select aria-label="Recent weeks" value={span} onChange={(e) => setSpan(Number(e.target.value))}>{[3, 5, 8].map((n) => <option key={n} value={n}>Recent = last {n} weeks</option>)}</select>
+          <select aria-label="Recent weeks" value={span} onChange={(e) => setSpan(Number(e.target.value))}>{[3, 5, 8].map((n) => <option key={n} value={n}>Recent = last {plural(n, 'week')}</option>)}</select>
           <select aria-label="Top 200 by" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}><option value="season">Top 200 by season points</option><option value="recent">by recent points</option><option value="value">by value</option>{nextWeek > 0 && <option value="proj">by projection</option>}<option value="adds">by Sleeper adds</option></select>
         </div>
         <p className="muted small" style={{ margin: '6px 0 0' }}>FLEX = RB, WR, TE; SUPERFLEX adds QB. Trend = adds and drops across all Sleeper leagues in the last 24 hours. Points use GLDL scoring, so they can differ from the Sleeper app by a decimal.</p>
@@ -112,15 +138,16 @@ export default function FreeAgents() {
           { key: 'age', label: 'Age', num: true, value: (r) => r.age ?? null, render: (r) => r.age ?? '—', hideMobile: true },
         ]} />
       )}
+      </>}
     </>
   );
 }
 
 
 /** Smart adds for your team: free agents who'd beat the weakest player you'd start at that spot, plus who to drop. */
-function SmartAdds({ cur, rows, vals, players }: { cur: NonNullable<ReturnType<typeof useLeague>['current']['data']>; rows: FRow[]; vals: Map<string, PVal>; players?: Record<string, SPlayer> }) {
+function SmartAdds({ cur, rows, vals, players, rid }: { cur: NonNullable<ReturnType<typeof useLeague>['current']['data']>; rows: FRow[]; vals: Map<string, PVal>; players?: Record<string, SPlayer>; rid?: number | null }) {
   const [me, setMe] = useMyPerson();
-  const mine = cur.teams.find((t) => me && t.people.includes(me as never));
+  const mine = rid != null ? cur.teams.find((t) => t.rosterId === rid) : cur.teams.find((t) => me && t.people.includes(me as never));
   if (!mine) return (
     <div className="card pad" style={{ marginBottom: 10 }}><b>Smart adds</b><p className="small muted" style={{ margin: '4px 0 6px' }}>Pick your team to see which free agents would actually help you.</p>
       <select aria-label="Your team" value="" onChange={(e) => setMe(e.target.value)}><option value="">Choose your team…</option>{cur.teams.map((t) => <option key={t.key} value={t.people[0]}>{t.teamName} ({teamPeopleLabel(t.people)})</option>)}</select></div>

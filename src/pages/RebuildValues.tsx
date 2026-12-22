@@ -1,3 +1,4 @@
+import { plural } from '../lib/format';
 // Officials only: rebuild what every player was worth at the end of each regular-season week since 2022, from
 // Sleeper's weekly stats and GLDL scoring (no outside market existed in the data back then). Saved under a
 // separate "rebuilt-" model so it never mixes with the live daily snapshots.
@@ -58,7 +59,7 @@ export default function RebuildValues() {
             { prev2, rostered, ageOffset: +cur.season - +season, seasons: [season, String(+season - 1), String(+season - 2)] });
           const rows = snapshotRows(vals, rostered);
           const n = await api.saveRebuiltSnapshot(day, model, rows);
-          add(`${season} Week ${w} (${day}): ${n} players saved`);
+          add(`${season} Week ${w} (${day}): ${plural(n, 'player')} saved`);
         }
       }
       add('Done.');

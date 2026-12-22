@@ -1,4 +1,4 @@
-import { PlayerRow, usePageTab } from '../components/nav';
+import { PlayerRow, usePageTab, PLink } from '../components/nav';
 import { useMyPerson } from '../lib/gameday';
 import { whole } from '../lib/format';
 import { useEffect, useMemo, useState } from 'react';
@@ -16,8 +16,11 @@ import { useUpcomingSeason } from './Owners';
 import type { SPlayer } from '../lib/sleeper';
 import { useValues } from './valueData';
 
-export const MAX_KEEPERS = 20;
-const POS_LIMIT: Record<string, number> = { QB: 5, K: 3, DEF: 3 };
+import { MAX_KEEPERS } from '../lib/keeperRules';
+import { D1 } from '../lib/rosterAudit';
+export { MAX_KEEPERS };
+// the D1 position limits, from the one place they're defined
+const POS_LIMIT: Record<string, number> = { QB: D1.QB, K: D1.K, DEF: D1.DEF };
 
 /** Warnings for a keeper list, checked against the team's current Sleeper roster. */
 export function keeperWarnings(ids: string[], roster: string[], players: Record<string, SPlayer> | undefined, name: (id: string) => string = (x) => x): string[] {
@@ -130,8 +133,8 @@ function KeeperPlanner({ cur, plans, players, pos, dyn }: { cur: SeasonData; pla
       </div>
       {mix.length > 0 && <div className="kp-mix">{mix.map(([p, n]) => <span key={p} className={`pos ${p}`} style={{ flex: n }}>{p} {n}</span>)}</div>}
       {warn.length > 0 && <div className="notice" style={{ marginTop: 6 }}>{warn.join(' ')}</div>}
-      {lastKeep && firstCut && <p className="small">Toughest call: <b>{playerName(players, lastKeep)}</b> ({whole(dyn(lastKeep))}) is the last one kept and <b>{playerName(players, firstCut)}</b> ({whole(dyn(firstCut))}) the first one out.</p>}
-      <div className="kp-list card">
+      {lastKeep && firstCut && <p className="small">Toughest call: <b><PLink pid={lastKeep} players={players} /></b> ({whole(dyn(lastKeep))}) is the last one kept and <b><PLink pid={firstCut} players={players} /></b> ({whole(dyn(firstCut))}) the first one out.</p>}
+      {!plan.ranked.length ? <div className="card empty">Sleeper shows no players on this roster right now, so there is nothing to plan yet.</div> : <div className="kp-list card">
         {plan.ranked.map((id, i) => {
           const on = over[id] ?? plan.keep.includes(id); const p = pos(id);
           return (
@@ -144,7 +147,7 @@ function KeeperPlanner({ cur, plans, players, pos, dyn }: { cur: SeasonData; pla
             </label>
           );
         })}
-      </div>
+      </div>}
       <p className="muted small">Tick or untick to plan your own list. Changes stay on this device only.</p>
     </section>
   );
@@ -273,7 +276,7 @@ export function KeepersAdmin() {
             const w = k ? keeperWarnings(k.player_ids, rosterOf(cur, t), K.players.data, (id) => playerName(K.players.data, id)) : [];
             return (
               <tr key={t.key}>
-                <td className="mgr">{teamPeopleLabel(t.people)}</td>
+                <td className="mgr"><Link to={`/team/${cur.season}/${t.rosterId}`} style={{ color: 'inherit' }}>{teamPeopleLabel(t.people)}</Link></td>
                 <td>{k ? <span className={`tag ${k.status === 'final' ? 'conf' : k.status === 'submitted' ? '' : 'tent'}`}>{k.status}</span> : <span className="tag tent">not started</span>}</td>
                 <td className="num">{k?.player_ids.length ?? 0}/{MAX_KEEPERS}</td>
                 <td style={{ fontSize: 12.5 }}>{w.length ? w.join(' ') : <span className="muted">none</span>}</td>

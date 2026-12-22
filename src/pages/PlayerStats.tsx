@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLeague } from '../lib/context';
-import { useAsync } from '../lib/hooks';
+import { useAsync, usePref } from '../lib/hooks';
 import { sleeper, type SStatLine } from '../lib/sleeper';
 import { fantasyPoints } from '../lib/scoring';
 import { playerName } from '../lib/allData';
@@ -10,6 +10,9 @@ import { usePlayers } from './exploreData';
 import { dp } from '../lib/format';
 import { DataTable, Skeleton, TeamBadge } from '../components/kit';
 import { DataStatus } from '../components/ui';
+import { useUsage } from './usageData';
+import { pctTxt, shareOf } from '../lib/share';
+import { colsFor, liveCols, showStat, sumLines, type St } from '../lib/posStats';
 
 const POS = ['All', 'QB', 'RB', 'WR', 'TE', 'K', 'DEF'];
 const WINDOWS = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 0]; // 0 = whole season
@@ -22,10 +25,11 @@ export default function PlayerStats() {
   const players = usePlayers();
   const season = cur?.season ?? '';
   const lastWeek = Math.max(1, Math.min(18, week || 18));
-  const [pos, setPos] = useState('All');
-  const [n, setN] = useState(3);
-  const [who, setWho] = useState<'all' | 'rostered' | 'free'>('all');
+  const [pos, setPos] = usePref('stats.pos', 'All');
+  const [n, setN] = usePref('stats.n', 3);
+  const [who, setWho] = usePref<'all' | 'rostered' | 'free'>('stats.who', 'all');
   const [q, setQ] = useState('');
+  const [perG, setPerG] = usePref('stats.perG', false);
   const weeks = useAsync(async () => {
     if (!season) return [] as SStatLine[][];
     return Promise.all(Array.from({ length: lastWeek }, (_, i) => sleeper.weekStats(season, i + 1).then((r) => r.data).catch(() => [] as SStatLine[])));
@@ -50,12 +54,16 @@ export default function PlayerStats() {
     return [...by.values()];
   }, [weeks.data, players.data, sc]);
   const win = (r: Row) => (n ? r.games.slice(-n) : r.games);
-  const sum = (r: Row, k: string) => win(r).reduce((t, g) => t + (g.st[k] ?? 0), 0);
+  const U = useUsage(season, lastWeek, !!season);
+  const sh = (r: Row) => { const ls = U.data?.players.get(r.pid); return ls ? shareOf(n ? ls.slice(-n) : ls, U.data!.teams) : null; };
   const t = q.trim().toLowerCase();
   const list = rows.filter((r) => (pos === 'All' || r.pos === pos) && (who === 'all' || (who === 'rostered') === owner.has(r.pid)) && (!t || playerName(players.data, r.pid).toLowerCase().includes(t)));
   const label = n ? `Last ${n}` : 'Season';
-  const yds = (r: Row) => sum(r, 'pass_yd') + sum(r, 'rush_yd') + sum(r, 'rec_yd');
-  const tds = (r: Row) => sum(r, 'pass_td') + sum(r, 'rush_td') + sum(r, 'rec_td');
+  const totals = new Map<string, St>();
+  const tot = (r: Row) => { const key = `${r.pid}:${n}`; let t = totals.get(key); if (!t) { t = sumLines(win(r).map((g) => g.st)); totals.set(key, t); } return t; };
+  const statCols = liveCols(colsFor(pos === 'All' ? '' : pos), list.map(tot));
+  // on a phone, keep the few columns that matter most for the position
+  const mobileKeys = pos === 'QB' ? ['pass_yd', 'pass_td'] : pos === 'RB' ? ['rush_yd', 'rec_yd', 'tot_td'] : pos === 'WR' || pos === 'TE' ? ['rec', 'rec_yd', 'rec_td'] : pos === 'K' ? ['fg'] : pos === 'DEF' ? ['sack', 'takeaways'] : ['tot_yd', 'tot_td'];
   return (
     <>
       <div className="pagehead"><div><div className="eyebrow">{season} · stats only</div><h1>Player stats</h1></div><DataStatus states={[weeks]} /></div>
@@ -65,6 +73,8 @@ export default function PlayerStats() {
           <label className="small muted" htmlFor="ps-n">Window</label>
           <select id="ps-n" value={n} onChange={(e) => setN(Number(e.target.value))}>{WINDOWS.map((w) => <option key={w} value={w}>{w ? `Last ${w} game${w > 1 ? 's' : ''}` : 'Whole season'}</option>)}</select>
           <select aria-label="Who" value={who} onChange={(e) => setWho(e.target.value as typeof who)}><option value="all">Everyone</option><option value="rostered">On GLDL rosters</option><option value="free">Free agents</option></select>
+          <button className={`chip ${perG ? 'on' : ''}`} onClick={() => setPerG(!perG)} aria-pressed={perG}>Per game</button>
+          {(pos !== 'All' || n !== 3 || who !== 'all' || perG || q) && <button className="chip" onClick={() => { setPos('All'); setN(3); setWho('all'); setPerG(false); setQ(''); }}>Reset filters</button>}
           <input type="search" placeholder="Find a player" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1, minWidth: 140 }} />
         </div>
       </div>
@@ -77,13 +87,17 @@ export default function PlayerStats() {
           { key: 'last', label: 'Last game', num: true, value: (r) => r.games[r.games.length - 1]?.pts ?? null, render: (r) => { const g = r.games[r.games.length - 1]; return g ? <span>{g.pts.toFixed(dp())} <span className="muted small">wk {g.w}</span></span> : '—'; } },
           { key: 'season', label: 'Season', num: true, value: (r) => r.games.reduce((s, g) => s + g.pts, 0), render: (r) => r.games.reduce((s, g) => s + g.pts, 0).toFixed(dp()), hideMobile: true },
           { key: 'gp', label: 'GP', num: true, value: (r) => r.games.length, hideMobile: true },
-          { key: 'tgt', label: 'Tgt', num: true, value: (r) => sum(r, 'rec_tgt'), render: (r) => Math.round(sum(r, 'rec_tgt')), hideMobile: true, info: 'Targets in the window.' },
-          { key: 'rec', label: 'Rec', num: true, value: (r) => sum(r, 'rec'), render: (r) => Math.round(sum(r, 'rec')), hideMobile: true },
-          { key: 'yds', label: 'Yds', num: true, value: yds, render: (r) => Math.round(yds(r)), info: 'Passing + rushing + receiving yards in the window.' },
-          { key: 'td', label: 'TD', num: true, value: tds, render: (r) => Math.round(tds(r)) },
+          ...statCols.map((col) => ({ key: `st:${col.key}`, label: col.label, num: true, info: `${col.info}${perG && col.fmt === 'int' ? ', per game' : ''} (${col.group}).`, hideMobile: !mobileKeys.includes(col.key),
+            value: (r: Row) => { const v = col.get(tot(r)); return v == null ? null : perG && col.fmt === 'int' ? v / Math.max(1, win(r).length) : v; },
+            render: (r: Row) => showStat(col, tot(r), perG && col.fmt === 'int' ? win(r).length : undefined) })),
+          ...(pos === 'K' || pos === 'DEF' ? [] : [
+            { key: 'tgtsh', label: 'Tgt %', num: true, value: (r: Row) => sh(r)?.tgtShare ?? -1, render: (r: Row) => pctTxt(sh(r)?.tgtShare), hideMobile: true, info: 'Share of his NFL team’s targets in the same games. More on Target & touch share.' },
+            { key: 'attsh', label: 'Carry %', num: true, value: (r: Row) => sh(r)?.attShare ?? -1, render: (r: Row) => pctTxt(sh(r)?.attShare), hideMobile: true, info: 'Share of his NFL team’s carries in the same games.' },
+            { key: 'ptssh', label: 'Pts %', num: true, value: (r: Row) => sh(r)?.ptsShare ?? -1, render: (r: Row) => pctTxt(sh(r)?.ptsShare), hideMobile: true, info: 'Share of the GLDL points scored by his NFL team’s QBs, RBs, WRs and TEs in the same games.' },
+          ]),
         ]} />
       )}
-      <p className="muted small">From Sleeper’s weekly stat lines, scored with GLDL settings. “Last N” counts the games he played, skipping byes and missed games. No values here: just production.</p>
+      <p className="muted small">From Sleeper’s weekly stat lines, scored with GLDL settings. “Last N” counts the games he played, skipping byes and missed games. Shares: <Link to="/players/share">Target & touch share</Link>. No values here: just production.</p>
     </>
   );
 }

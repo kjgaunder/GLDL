@@ -1,5 +1,8 @@
 import { Fold } from '../components/kit';
 import { Suspense, lazy, useEffect, useState } from 'react';
+import { inLiveWindow } from '../lib/live';
+import { ClinchTracker } from '../components/ClinchTracker';
+import { ForYou } from '../components/ForYou';
 import { Link } from 'react-router-dom';
 import { useLeague } from '../lib/context';
 import { useAuth } from '../lib/auth';
@@ -19,6 +22,7 @@ import { StandingsTables } from './League';
 import { api, backendReady } from '../lib/backend';
 import { payouts, rulesForSeason, ruleHref } from '../data/seasonRules';
 import { useMyPerson } from '../lib/gameday';
+import { awardsHidden, setAwardsHidden } from '../components/prefs';
 
 const roundName = (w: number, start: number) => (w === start ? 'Wild Card & opening round' : w === start + 1 ? 'Semifinals & placement games' : w === start + 2 ? 'Championship week' : '');
 
@@ -26,6 +30,7 @@ const HomeAround = lazy(() => import('./AroundLeague').then((m) => ({ default: m
 
 export default function Home() {
   const { current, games, phase, week, nfl, resolution } = useLeague();
+  const inSeason = !!current.data && (phase === 'regular' || phase === 'playoffs');
   const now = useNow();
   const cur = current.data, sg = games.data;
   const err = realError(resolution) || realError(current);
@@ -34,6 +39,8 @@ export default function Home() {
   const nextEv = events[0];
   const auth = useAuth();
   const [showScores, setShowScores] = useState(() => { try { return localStorage.getItem('gldl.homeScores') !== '0'; } catch { return true; } });
+  const [mePerson] = useMyPerson();
+  const myKey = cur?.teams.find((t) => mePerson && t.people.includes(mePerson))?.key;
 
   return (
     <>
@@ -42,7 +49,10 @@ export default function Home() {
         <h1>{cur ? bandTitle(phase, week, cur) : 'Great Lakes Dynasty League'}</h1>
         <div className="home-band-sub">{cur ? `${cur.season} season${phase === 'offseason' ? ' · complete' : ` · Week ${Math.min(week, 17)}`}` : 'Est. 2021'}</div>
       </section>
+      {cur && (phase === 'regular' || phase === 'playoffs') && inLiveWindow() && <Link to="/live" className="lv-promo"><span className="lv-dot" /><b>GLDL LIVE</b><span>Fantasy RedZone is on: every score as it happens</span><em>Open ›</em></Link>}
       {cur && sg && (phase === 'regular' || phase === 'playoffs') && <YourTeam cur={cur} sg={sg} week={week} phase={phase} />}
+      {cur && sg && (phase === 'regular' || phase === 'playoffs') && mePerson && myKey && <ForYou cur={cur} sg={sg} week={week} me={mePerson} />}
+      {cur && sg && phase === 'regular' && myKey && <ClinchTracker sd={cur} games={sg.games} raw={sg.raw} teamKey={myKey} title="Your playoff race" />}
       {/* Scores first during the season: your matchup sorts to the top */}
       {cur && (phase === 'regular' || phase === 'playoffs') && <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, margin: '0 0 8px', flexWrap: 'wrap' }}><MyTeamPicker cur={cur} /><Link to="/scores" className="eyebrow">All weeks & scores ›</Link></div>}
       {cur && sg && phase === 'playoffs' && week <= 17 && <WeekGames cur={cur} sg={sg} week={week} sel={week} title={`Week ${week} games`} labels={sg.games} />}
@@ -54,10 +64,8 @@ export default function Home() {
         </Link>
       )}
       <Announcements />
-      {cur && (phase === 'regular' || phase === 'playoffs') && <HomeAwards />}
-      <HomeTiles cur={cur} />
-      {cur && (phase === 'regular' || phase === 'playoffs') && <Suspense fallback={null}><HomeAround /></Suspense>}
-      <NewsTicker />
+      {/* offseason: the section tiles are the main way in, so they stay near the top */}
+      {phase === 'offseason' && <HomeTiles cur={cur} />}
       {err && !cur && <ErrorPanel error={err} />}
       {cur && sg && phase === 'playoffs' && <><div style={{ display: 'flex', justifyContent: 'flex-end', margin: '0 0 4px' }}><label className="small" style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={showScores} onChange={(e) => { setShowScores(e.target.checked); try { localStorage.setItem('gldl.homeScores', e.target.checked ? '1' : '0'); } catch { /* storage off */ } }} />Show scores in brackets</label></div><PlayoffBrackets cur={cur} sg={sg} week={week} noScores={!showScores} /></>}
       <div style={{ marginTop: 14 }}>
@@ -73,6 +81,11 @@ export default function Home() {
           {cur && !sg && games.loading && <div className="card empty">Loading matchups…</div>}
         </div>
       </div>
+      {/* in season: the race (games, bracket, standings) comes first, then awards and league chatter, then shortcuts */}
+      {inSeason && <HomeAwards />}
+      {inSeason && <Suspense fallback={null}><HomeAround /></Suspense>}
+      <NewsTicker />
+      {inSeason && <HomeTiles cur={cur} />}
       <footer className="home-foot">
         <DataStatus states={[current, games, nfl]} live={live} onRefresh={() => { current.refresh(true); games.refresh(true); }} />
         <span className="muted">From Sleeper{live ? ', refreshing every minute during games' : ''}.</span>
@@ -201,13 +214,13 @@ function OffseasonHome({ cur, sg }: { cur: SeasonData; sg?: SeasonGames }) {
       {champ ? (
         <div className="champ-hero"><Trophy /><div><div className="eyebrow">{cur.season} champion</div><h2><People ids={champ.people} /></h2>{champ.teamName && <div>{champ.teamName}</div>}</div></div>
       ) : (
-        <div className="notice info">The {cur.season} champion appears here once Sleeper marks the season complete. No projected winners.</div>
+        <div className="notice info">The {cur.season} champion shows here as soon as Sleeper records the Championship result.</div>
       )}
       <div className="sechead"><h2>Offseason road map</h2><Link to="/calendar" className="eyebrow">Calendar ›</Link></div>
       <div className="review">
         {upcoming(new Date(), 6, (e) => !!e.focus && e.focus !== 'game').map((e, i) => (
           <Link key={e.id} to={e.focus === 'lottery' || e.focus === 'draft' ? '/draft' : e.focus === 'meeting' ? '/meeting' : '/calendar'} className="rv rise" style={{ ['--i' as string]: i }}>
-            <div className="eyebrow">{e.focus}{e.rule ? ` · ${e.rule}` : ''}</div>
+            <div className="eyebrow">{FOCUS_LABEL[e.focus ?? ''] ?? e.focus}{e.rule ? ` · ${e.rule.includes(',') ? 'Rules' : 'Rule'} ${e.rule}` : ''}</div>
             <div className="rv-big" style={{ fontSize: 20 }}>{e.title}</div>
             <div className="mono" style={{ fontSize: 12 }}>{e.whenLabel}</div>
             {e.at && e.exact && <div className="mono muted" style={{ fontSize: 12 }}><Countdown to={e.at} /></div>}
@@ -283,17 +296,20 @@ export function ExpandableStandings({ cur, sg }: { cur: SeasonData; sg: SeasonGa
   );
 }
 
+const FOCUS_LABEL: Record<string, string> = { deadline: 'Deadline', lottery: 'Lottery', draft: 'Draft', meeting: 'Meeting', game: 'Games' };
+
 /** Projected awards on Home during the season: MVP, Manager of the Year and Unluckiest Team, with pace. */
 function HomeAwards() {
   const { current, games } = useLeague();
   const all = useAll(); const moves = useMoves(all.data); const players = usePlayers();
+  const [hidden, setHidden] = useState(awardsHidden());
   const sd = current.data; const sg = games.data;
   if (!sd || !sg) return null;
   const lastWk = Math.max(0, ...sg.games.filter((g) => g.final && g.type === 'regular').map((g) => g.weeks[0]));
   return (
     <section>
-      <div className="sechead"><h2>{lastWk < sg.regularWeeks ? 'Projected awards' : 'Award leaders'}</h2><Link className="eyebrow" to="/league/around?tab=league">All 8 awards ›</Link></div>
-      <AwardSnapshot sd={sd} games={sg.games} wr={moves.data?.wr ?? []} regW={sg.regularWeeks} lastWk={lastWk} players={players.data as never} />
+      <div className="sechead"><h2>{lastWk < sg.regularWeeks ? 'Projected awards' : 'Award leaders'}</h2><span className="sechead-tools">{!hidden && <Link className="eyebrow" to="/league/around?tab=league">All 8 awards ›</Link>}<button className="chip" aria-expanded={!hidden} onClick={() => { setAwardsHidden(!hidden); setHidden(!hidden); }}>{hidden ? 'Show' : 'Hide'}</button></span></div>
+      {!hidden && <AwardSnapshot sd={sd} games={sg.games} wr={moves.data?.wr ?? []} regW={sg.regularWeeks} lastWk={lastWk} players={players.data as never} />}
     </section>
   );
 }

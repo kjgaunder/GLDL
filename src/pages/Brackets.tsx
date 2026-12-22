@@ -12,6 +12,7 @@ import type { BGame } from '../lib/bracket';
 import { TeamBadge } from '../components/kit';
 import { matchupLink } from '../components/ui';
 import { dp } from '../lib/format';
+import { PlayoffShow } from './PlayoffShow';
 
 /** Every season's postseason, in the format that season actually used. */
 export default function Brackets() {
@@ -39,7 +40,7 @@ export default function Brackets() {
       </Fold>}
       {!sd || !sg ? (season === '2021' ? <div className="card empty">No bracket data for 2021.</div> : <Skeleton rows={6} />)
         : !started ? <div className="card empty">The {season} postseason starts in Week {start}. The bracket fills in as seeds are set.</div>
-        : Number(season) >= DIVISIONAL_FROM ? <><StakesPanel season={season} /><PlayoffBrackets cur={sd} sg={sg} week={isCur ? week : 99} /><PlayoffField cur={sd} sg={sg} week={isCur ? week : 99} /></>
+        : Number(season) >= DIVISIONAL_FROM ? <><PlayoffShow cur={sd} sg={sg} week={isCur ? week : 99} /><details className="card pad" style={{ marginTop: 12 }}><summary style={{ cursor: 'pointer', fontWeight: 800 }}>Full bracket, stakes and each team’s road</summary><StakesPanel season={season} /><PlayoffBrackets cur={sd} sg={sg} week={isCur ? week : 99} /><PlayoffField cur={sd} sg={sg} week={isCur ? week : 99} /></details></>
         : <PastBrackets games={sg.games.filter((g) => g.type !== 'regular')} season={season} />}
     </>
   );

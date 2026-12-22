@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAssets, packageValue } from './TradeLab';
+import { FinderIdeas } from './TradeCenter';
 import { useMyPerson } from '../lib/gameday';
 import { teamPeopleLabel } from '../lib/model';
 import { findPackages, needsOf, NEED_SLOTS, teamStrengths, type FAsset, type Package } from '../lib/tradeFinder';
@@ -49,6 +50,7 @@ export default function TradeFinder() {
         <label className="small">My team <select aria-label="My team" value={myRid} onChange={(e) => { const r = Number(e.target.value); set('team', String(r)); const t = cur.teams.find((x) => x.rosterId === r); if (!me && t) setMe(t.people[0]); }}>{cur.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select></label>
         {myNeeds.length > 0 && <span className="small muted">Your thinnest spots: {myNeeds.join(', ')}</span>}
       </div>
+      <FinderIdeas myRid={myRid} name={name} />
       <div className="page-tabs" role="tablist">{[['player', 'Get a player'], ['need', 'Fill a need'], ['partners', 'Best partners']].map(([k, l]) => <button key={k} role="tab" aria-selected={mode === k} className={mode === k ? 'on' : ''} onClick={() => set('mode', k === 'player' ? null : k)}>{l}</button>)}</div>
       {mode === 'player' && <GetPlayer myRid={myRid} teams={teams} strengths={strengths} n={cur.teams.length} name={name} sp={sp} set={set} />}
       {mode === 'need' && <FillNeed myRid={myRid} teams={teams} strengths={strengths} n={cur.teams.length} name={name} pos={sp.get('pos') ?? myNeeds[0] ?? 'RB'} setPos={(p) => set('pos', p)} />}

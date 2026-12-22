@@ -1,6 +1,6 @@
 // Big quick-jump tiles at the top of Home: the places people actually go.
 import { Link } from 'react-router-dom';
-import { ArrowsLeftRight, CalendarCheck, Calculator, Gift, ChartBar, ClockCounterClockwise, Football, ListNumbers, Scales, Ticket, UserCircle } from '@phosphor-icons/react';
+import { ArrowsLeftRight, CalendarCheck, Calculator, Gift, ChartBar, ClockCounterClockwise, Football, ListNumbers, Scales, Ticket, UserCircle } from '../components/icons';
 import type { SeasonData } from '../lib/model';
 import { useMyPerson } from '../lib/gameday';
 

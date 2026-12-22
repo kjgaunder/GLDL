@@ -33,7 +33,9 @@ export default function Calendar() {
   );
 }
 
-const KIND: Record<string, [string, string]> = { game: ['Games', 'var(--blue-2, #007eae)'], deadline: ['Deadlines', 'var(--orange, #f36032)'], lottery: ['Lottery', 'var(--gold, #d49b00)'], draft: ['Draft', '#1f8a57'], meeting: ['Meeting', '#8a5cc2'], other: ['Other', '#6b7280'] };
+// [label, swatch color, text color]. Swatches can be bright; text uses a darker shade that stays readable
+// on white (and a lighter one in dark mode).
+const KIND: Record<string, [string, string, string]> = { game: ['Games', 'var(--blue-2, #007eae)', 'var(--blue)'], deadline: ['Deadlines', 'var(--orange, #f36032)', 'var(--deadline-ink)'], lottery: ['Lottery', 'var(--gold, #d49b00)', 'var(--gold-ink)'], draft: ['Draft', '#1f8a57', 'var(--ok)'], meeting: ['Meeting', '#8a5cc2', 'var(--meeting-ink)'], other: ['Other', '#6b7280', 'var(--muted)'] };
 const kindOf = (e: Resolved) => (e.focus && KIND[e.focus] ? e.focus : 'other');
 
 /** The next event large, with a countdown, and the two after it. */
@@ -49,7 +51,7 @@ function UpNext({ evs, first }: { evs: Resolved[]; first: number }) {
         <div className="small" style={{ opacity: .85 }}>{e.whenLabel}{e.certainty !== 'confirmed' ? ` · ${e.certainty}` : ''}</div>
         {e.at && <Countdown to={e.at} />}
       </div>
-      {after.length > 0 && <div className="cal-after">{after.map((x) => <div key={x.id} className="card pad"><span className="eyebrow" style={{ color: KIND[kindOf(x)][1] }}>{KIND[kindOf(x)][0]}</span><b>{x.title}</b><span className="small muted">{x.whenLabel}</span></div>)}</div>}
+      {after.length > 0 && <div className="cal-after">{after.map((x) => <div key={x.id} className="card pad"><span className="eyebrow" style={{ color: KIND[kindOf(x)][2] }}>{KIND[kindOf(x)][0]}</span><b>{x.title}</b><span className="small muted">{x.whenLabel}</span></div>)}</div>}
     </section>
   );
 }

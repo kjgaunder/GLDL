@@ -66,7 +66,7 @@ export default function Rosters() {
     <>
       <div className="pagehead"><div><div className="eyebrow">Rosters</div><h1>Rosters & team strength</h1></div><DataStatus states={states} /></div>
       <div className="chips" role="tablist">
-        {[['strength', 'Team strength'], ['compare', 'Compare teams'], ['side', 'Side by side'], ['ir', 'IR, taxi & limits']].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}
+        {[['strength', 'Team strength'], ['compare', 'Compare teams'], ['side', 'Side by side'], ['ir', 'IR & limits']].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}
       </div>
       <div style={{ height: 10 }} />
       {statsMissing && <div className="notice">Sleeper’s season stats didn’t load, so values are unavailable. Rosters and IR still work.</div>}
@@ -87,8 +87,8 @@ function StrengthTable({ str }: { str: Strength[] }) {
         ...(['QB', 'RB', 'WR', 'TE', 'K', 'DEF'] as VPos[]).map((p) => ({ key: p, label: p === 'DEF' ? 'DEF' : p, num: true, value: (r: Strength) => r.pos[p].start, render: (r: Strength) => cell(r, p), info: p === 'K' || p === 'DEF' ? `This-season value of the team’s starting ${p === 'K' ? 'kicker' : 'defense'}. Rank among the ${n} teams underneath.` : `Value of the team’s starting ${p}s (as many as GLDL lineups start on average). Rank underneath.` })),
         { key: 'starters', label: 'Starters', num: true, value: (r) => r.starters, render: (r) => <span className="heat" style={{ background: heat(r.startersRank, n) }}>{Math.round(r.starters)}<small>{ord(r.startersRank)}</small></span>, info: 'Combined value of every position’s starters.' },
         { key: 'depth', label: 'Backups', num: true, value: (r) => r.depth, render: (r) => <span className="heat" style={{ background: heat(r.depthRank, n) }}>{Math.round(r.depth)}<small>{ord(r.depthRank)}</small></span>, info: 'Combined value of everyone behind the starters: injury cover and trade chips.' },
-        { key: 'winNow', label: 'Win now', num: true, value: (r) => r.winNow, render: (r) => <span><b>{Math.round(r.winNow)}</b><small className="muted"> {ord(r.winNowRank)}</small></span>, info: 'This season: the best legal lineup (flex and superflex included) by this-season value, from players who can start. IR and taxi players don’t count.' },
-        { key: 'longTerm', label: 'Long term', num: true, value: (r) => r.longTerm, render: (r) => <span><b>{Math.round(r.longTerm)}</b><small className="muted"> {ord(r.longTermRank)}</small></span>, info: 'Long-term value of the whole roster, IR and taxi included: the best lineup counts fully, everyone else half.' },
+        { key: 'winNow', label: 'Win now', num: true, value: (r) => r.winNow, render: (r) => <span><b>{Math.round(r.winNow)}</b><small className="muted"> {ord(r.winNowRank)}</small></span>, info: 'This season: the best legal lineup (flex and superflex included) by this-season value, from players who can start. IR players don’t count.' },
+        { key: 'longTerm', label: 'Long term', num: true, value: (r) => r.longTerm, render: (r) => <span><b>{Math.round(r.longTerm)}</b><small className="muted"> {ord(r.longTermRank)}</small></span>, info: 'Long-term value of the whole roster, IR included: the best lineup counts fully, everyone else half.' },
         { key: 'age', label: 'Avg age', num: true, value: (r) => r.age, render: (r) => (r.age ? r.age.toFixed(dp()) : '—'), hideMobile: true, info: 'Average age of the would-be starters. Younger means the value lasts longer.' },
       ]} />
       <ValueNote />
@@ -194,15 +194,14 @@ function IrTaxi({ cur, players }: { cur: SeasonData; players: Record<string, SPl
   return (
     <>
       <div className={`notice ${issues.length ? '' : 'info'}`}>{issues.length ? <><b>Needs a look ({issues.length})</b><ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>{issues.map((x, i) => <li key={i}>{x}</li>)}</ul></> : 'Every roster is within the D1 limits, every IR player qualifies and no player is listed twice.'}</div>
-      <Fold>Counts are plain player counts. <RuleLinks text="D1" /> limits: 27 active, 4 IR, and at most 5 QBs, 3 kickers and 3 defenses on the active roster. Players in IR and taxi slots don’t count against those limits, so they’re shown separately after the main number. Hover or tap a count to see the players. Sleeper also enforces its own limits and locks moves when a team is over.</Fold>
+      <Fold>Counts are plain player counts. <RuleLinks text="D1" /> limits: 27 active, 4 IR, and at most 5 QBs, 3 kickers and 3 defenses on the active roster. Players in IR slots don’t count against those limits, so they’re shown separately after the main number. The GLDL has no taxi squad. Hover or tap a count to see the players. Sleeper also enforces its own limits and locks moves when a team is over.</Fold>
       <DataTable rows={rows} rowKey={(r) => r.t.key} cols={[
         { key: 'mgr', label: 'Team', value: (r) => r.t.teamName, render: (r) => <Link to={`/team/${r.t.season}/${r.t.rosterId}`} className="who" style={{ color: 'inherit', textDecoration: 'none' }}><TeamBadge people={r.t.people} size="sm" /><b>{r.t.teamName}</b></Link> },
-        { key: 'active', label: 'Active', num: true, value: (r) => r.a.active, render: (r) => <span className={r.a.active > D1.active ? 'bad' : ''}>{r.a.active}</span>, info: 'Players on the active roster, starters included (not IR or taxi). Limit 27.' },
+        { key: 'active', label: 'Active', num: true, value: (r) => r.a.active, render: (r) => <span className={r.a.active > D1.active ? 'bad' : ''}>{r.a.active}</span>, info: 'Players on the active roster, starters included (not IR). Limit 27.' },
         { key: 'ir', label: 'IR', value: (r) => r.a.ir.length, render: (r) => r.a.ir.length ? <span>{r.a.ir.map((id) => { const st = players[id]?.injury_status ?? null; return <span key={id} style={{ display: 'block' }}><Link to={`/explore/player/${id}`}>{nm(id)}</Link> <span className={`tag ${st && IR_OK.has(st) ? 'tent' : 'live'}`}>{st ?? 'healthy'}</span></span>; })}</span> : <span className="muted">empty · 4 open</span>, info: 'Players on injured reserve and their Sleeper designation. Out, IR, PUP, NA, DNR/Holdout and Doubtful qualify; Suspended doesn’t.' },
-        { key: 'taxi', label: 'Taxi', value: (r) => r.a.taxi.length, render: (r) => r.a.taxi.length ? r.a.taxi.map((id) => <span key={id} style={{ display: 'block' }}><Link to={`/explore/player/${id}`}>{nm(id)}</Link></span>) : <span className="muted">—</span>, hideMobile: true },
-        { key: 'qb', label: 'QBs', num: true, value: (r) => r.a.pos.QB.active, render: (r) => posCell(r.a.pos.QB, D1.QB), info: 'Quarterbacks on the active roster (limit 5). IR and taxi QBs don’t count and are listed underneath.' },
-        { key: 'k', label: 'K', num: true, value: (r) => r.a.pos.K.active, render: (r) => posCell(r.a.pos.K, D1.K), hideMobile: true, info: 'Kickers on the active roster (limit 3). IR and taxi don’t count.' },
-        { key: 'def', label: 'DEF', num: true, value: (r) => r.a.pos.DEF.active, render: (r) => posCell(r.a.pos.DEF, D1.DEF), hideMobile: true, info: 'Team defenses on the active roster (limit 3). IR and taxi don’t count.' },
+        { key: 'qb', label: 'QBs', num: true, value: (r) => r.a.pos.QB.active, render: (r) => posCell(r.a.pos.QB, D1.QB), info: 'Quarterbacks on the active roster (limit 5). IR QBs don’t count and are listed underneath.' },
+        { key: 'k', label: 'K', num: true, value: (r) => r.a.pos.K.active, render: (r) => posCell(r.a.pos.K, D1.K), hideMobile: true, info: 'Kickers on the active roster (limit 3). IR doesn’t count.' },
+        { key: 'def', label: 'DEF', num: true, value: (r) => r.a.pos.DEF.active, render: (r) => posCell(r.a.pos.DEF, D1.DEF), hideMobile: true, info: 'Team defenses on the active roster (limit 3). IR doesn’t count.' },
       ]} />
     </>
   );

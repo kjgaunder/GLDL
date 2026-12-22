@@ -1,5 +1,5 @@
 import { useAssets } from './TradeLab';
-import { dp } from '../lib/format';
+import { dp, plural } from '../lib/format';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useValues } from './valueData';
@@ -72,7 +72,7 @@ export default function ValuesPage() {
       {cmp.length > 0 && vals && <ComparePlayers pids={cmp} vals={vals} nm={nm} onRemove={toggleCmp} />}
       {loading && !vals ? <Skeleton rows={10} /> : !vals ? <div className="card empty">{statsMissing ? 'Values need Sleeper’s season stats, which didn’t load. Try refreshing.' : 'Loading…'}</div> : (
         <>
-          <div className="status" style={{ margin: '8px 0' }}>{rows.length} players · page {pg} of {pages} · sorted by {RLABEL[rating]}{delta.size ? '' : ' · 30-day change appears once a month of daily snapshots exists'}</div>
+          <div className="status" style={{ margin: '8px 0' }}>{plural(rows.length, 'player')} · page {pg} of {pages} · sorted by {RLABEL[rating]}{delta.size ? '' : ' · 30-day change appears once a month of daily snapshots exists'}</div>
           <DataTable rows={shown} rowKey={(x) => x.v.pid} cols={[
             { key: 'cmp', label: '', render: (x) => <input type="checkbox" aria-label={`Compare ${nm(x.v.pid)}`} checked={cmp.includes(x.v.pid)} onChange={() => toggleCmp(x.v.pid)} /> },
             { key: 'rk', label: '#', value: (x) => x.rank, render: (x) => <span className="rk">{x.rank}</span> },
@@ -126,16 +126,16 @@ function Movers({ vals, delta, nm, ownerOf }: { vals: Map<string, PVal>; delta: 
   const vetFade = all.filter((v) => (v.age ?? 0) >= 29 && v.win - v.dyn > 800).sort((a, b) => b.win - b.dyn - (a.win - a.dyn)).slice(0, 5);
   const fa = all.filter((v) => !ownerOf.has(v.pid) && v.trade > 0).sort((a, b) => b.trade - a.trade).slice(0, 5);
   const ups = [...delta.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5), downs = [...delta.entries()].sort((a, b) => a[1] - b[1]).slice(0, 5);
-  const L = ({ t, items }: { t: string; items: { pid: string; v: string }[] }) => <section className="card pad"><h3>{t}</h3>{items.length ? items.map((x) => <div key={x.pid} className="ev"><Link to={`/explore/player/${x.pid}`}>{nm(x.pid)}</Link><span className="mono small">{x.v}</span></div>) : <p className="muted small">Not enough data yet.</p>}</section>;
+  const l = (t: string, items: { pid: string; v: string }[]) => <section key={t} className="card pad"><h3>{t}</h3>{items.length ? items.map((x) => <div key={x.pid} className="ev"><Link to={`/explore/player/${x.pid}`}>{nm(x.pid)}</Link><span className="mono small">{x.v}</span></div>) : <p className="muted small">Not enough data yet.</p>}</section>;
   return (
     <>
       <div className="sechead"><h2>Market movers</h2><span className="eyebrow">From the model’s inputs</span></div>
       <div className="grid g3">
-        <L t="Biggest risers (30 days)" items={ups.map(([pid, d]) => ({ pid, v: `+${fmt(d)}` }))} />
-        <L t="Biggest fallers (30 days)" items={downs.map(([pid, d]) => ({ pid, v: fmt(d) }))} />
-        <L t="Most valuable free agents" items={fa.map((v) => ({ pid: v.pid, v: fmt(v.trade) }))} />
-        <L t="Young, value still rising" items={youngRise.map((v) => ({ pid: v.pid, v: `Dyn ${fmt(v.dyn)} · Now ${fmt(v.win)}` }))} />
-        <L t="Productive veterans, shorter window" items={vetFade.map((v) => ({ pid: v.pid, v: `Now ${fmt(v.win)} · Dyn ${fmt(v.dyn)}` }))} />
+        {l('Biggest risers (30 days)', ups.map(([pid, d]) => ({ pid, v: `+${fmt(d)}` })))}
+        {l('Biggest fallers (30 days)', downs.map(([pid, d]) => ({ pid, v: fmt(d) })))}
+        {l('Most valuable free agents', fa.map((v) => ({ pid: v.pid, v: fmt(v.trade) })))}
+        {l('Young, value still rising', youngRise.map((v) => ({ pid: v.pid, v: `Dyn ${fmt(v.dyn)} · Now ${fmt(v.win)}` })))}
+        {l('Productive veterans, shorter window', vetFade.map((v) => ({ pid: v.pid, v: `Now ${fmt(v.win)} · Dyn ${fmt(v.dyn)}` })))}
       </div>
       <p className="muted small">Risers and fallers compare recorded daily snapshots of model {MODEL.version}; changes caused by a model update are never mixed in. The other lists come straight from today’s ratings.</p>
     </>

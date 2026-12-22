@@ -115,7 +115,7 @@ export default function Rules() {
             <div style={{ marginTop: 6 }}>
               {rb.sections.map((s) => (
                 <div key={s.letter} className="ev" style={{ gridTemplateColumns: '22px 1fr auto' }}>
-                  <b style={{ fontFamily: 'var(--head)', fontStyle: 'italic', color: 'var(--s5)' }}>{s.letter}</b>
+                  <b style={{ fontFamily: 'var(--head)', fontStyle: 'italic', color: 'var(--red-ink)' }}>{s.letter}</b>
                   <span>{s.title}<br /><span className="mono" style={{ fontSize: 12 }}>{s.rules.map((r, i) => <Fragment key={r.id}>{i > 0 && ' · '}<Link to={`/rules/${r.id}${vq}`}>{r.id}</Link></Fragment>)}</span></span>
                   <span className="mono muted">{String(s.page).padStart(2, '0')}</span>
                 </div>

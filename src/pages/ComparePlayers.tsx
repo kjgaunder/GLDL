@@ -1,5 +1,7 @@
 // Compare up to three players side by side: value, age, team, scoring by season and week-by-week points.
+import { colsFor, liveCols, showStat } from '../lib/posStats';
 import { useMemo, useState } from 'react';
+import { BarKey, Bars } from '../components/Bars';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useLeague } from '../lib/context';
 import { useAsync } from '../lib/hooks';
@@ -46,11 +48,13 @@ export default function ComparePlayers() {
     ['Long term', (pid) => { const v = V.vals?.get(pid); return v ? Math.round(v.dyn).toLocaleString() : '—'; }],
     ...seasons.map((s, si) => [`${s} points per game`, (pid: string) => { const l = seasonLines.data?.[si]?.find((x) => x.player_id === pid); const gp = l?.stats?.gp ?? 0; return l && gp ? `${(fantasyPoints(l.stats, sc) / gp).toFixed(dp())} (${gp} g)` : '—'; }] as [string, (pid: string) => React.ReactNode]),
   ];
+  // season stat lines for the chosen season: each player's own position stats plus anything else he did
+  const si = seasons.indexOf(season);
+  const lineOf = (pid: string) => seasonLines.data?.[si]?.find((x) => x.player_id === pid)?.stats ?? null;
+  const statCols = liveCols([...new Map(ids.flatMap((pid) => colsFor(playerPositions(players, pid)[0] ?? 'WR')).map((c) => [c.key, c])).values()], ids.map(lineOf));
+  rows.push(...statCols.map((c) => [`${season} ${c.label}`, (pid: string) => showStat(c, lineOf(pid))] as [string, (pid: string) => React.ReactNode]));
   // weekly lines
   const series = ids.map((_id, i) => Array.from({ length: 17 }, (_, w) => { const l = weekly.data?.[i]?.[String(w + 1)]; return l ? fantasyPoints(l.stats, sc) : null; }));
-  const max = Math.max(10, ...series.flat().map((x) => x ?? 0));
-  const W = 600, H = 170, L = 28, B = 20;
-  const x = (w: number) => L + (w / 16) * (W - L - 8), y = (v: number) => 8 + (1 - v / max) * (H - 8 - B);
   return (
     <>
       <div className="pagehead"><div><div className="eyebrow">Players</div><h1>Compare players</h1></div></div>
@@ -70,13 +74,10 @@ export default function ComparePlayers() {
           <section className="card pad" style={{ marginTop: 12 }}>
             <div className="sechead" style={{ marginTop: 0 }}><h3>Week by week</h3><select aria-label="Season" value={season} onChange={(e) => setSeason(e.target.value)}>{seasons.map((s) => <option key={s}>{s}</option>)}</select></div>
             {weekly.loading && !weekly.data ? <Skeleton rows={1} h={120} /> : (
-              <svg viewBox={`0 0 ${W} ${H}`} className="trend" role="img" aria-label="Weekly points">
-                {[0, max / 2, max].map((v) => <g key={v}><line x1={L} x2={W - 8} y1={y(v)} y2={y(v)} stroke="currentColor" opacity=".08" /><text x={2} y={y(v) + 4} fontSize="10" fill="currentColor" opacity=".5">{Math.round(v)}</text></g>)}
-                {series.map((s, i) => <g key={i}><polyline points={s.map((v, w) => (v == null ? null : `${x(w)},${y(v)}`)).filter(Boolean).join(' ')} fill="none" stroke={COLORS[i]} strokeWidth="2.4" />{s.map((v, w) => v == null ? null : <circle key={w} cx={x(w)} cy={y(v)} r="3" fill={COLORS[i]} />)}</g>)}
-                {Array.from({ length: 17 }, (_, w) => <text key={w} x={x(w)} y={H - 5} fontSize="10" textAnchor="middle" fill="currentColor" opacity=".5">{w + 1}</text>)}
-              </svg>
+              <><Bars label="Weekly points" labels={Array.from({ length: 17 }, (_, w) => String(w + 1))} series={series.map((v, i) => ({ name: playerName(players, ids[i]), color: COLORS[i], values: v }))} fmt={(v) => v.toFixed(1)} />
+              <BarKey items={ids.map((id, i) => [playerName(players, id), COLORS[i]] as [string, string])} /></>
             )}
-            <p className="muted small" style={{ margin: 0 }}>GLDL scoring from Sleeper’s weekly stats. Gaps are weeks he didn’t play.</p>
+            <p className="muted small" style={{ margin: 0 }}>GLDL scoring from Sleeper’s weekly stats. Missing bars are weeks he didn’t play.</p>
           </section>
         </>
       )}

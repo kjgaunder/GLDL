@@ -1,5 +1,5 @@
-import { Related, usePageTab } from '../components/nav';
-import { dp } from '../lib/format';
+import { Related, usePageTab, PLink } from '../components/nav';
+import { dp, margin, vsScore, whole, plural } from '../lib/format';
 import { Trophy as TrophyArt } from '../components/art';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -18,6 +18,7 @@ import { rivalries } from '../lib/rivalries';
 import { BestPicks } from './DraftHindsight';
 import { SeasonReview, WeeklyGrid } from './SeasonReview';
 import { StandingsTables } from './League';
+import { RivalrySummary, meetings } from './RivalryParts';
 
 const fmtRec = (w: number, l: number, t = 0) => `${w}–${l}${t ? `–${t}` : ''}`;
 const coverageNote = (all?: AllData, err?: Error) => err && !all ? <div className="notice" style={{ margin: '10px 0' }}>Sleeper game logs are unavailable, so head-to-head and records are limited to the documented season summaries. <Link to="/status">Connection check</Link></div> : null;
@@ -38,7 +39,7 @@ export function ExploreHub() {
             <Link key={i} to={`/explore/season/${t.season}`} className={`card pad trophy-card ${i === 0 ? 'tr-1' : i < 3 ? 'tr-2' : 'tr-3'}`}>
               <TrophyArt size={i === 0 ? 56 : i < 3 ? 36 : 24} />
               <span className="eyebrow">{t.season} · {t.label ?? 'Champion'}</span>
-              <b><People ids={t.people} /></b>
+              <b><People ids={t.people} plain /></b>
               {t.points != null && <span className="mono small">{t.points.toFixed(dp())}</span>}
             </Link>
           ))}
@@ -166,9 +167,9 @@ function SeasonSummary({ h }: { h: HistSeason }) {
         </div>
       ) : <div className="notice info">Champion not yet decided. See the <Link to={`/brackets?season=${h.season}`}>bracket</Link>.</div>}
       <div className="card pad" style={{ borderLeft: '4px solid var(--s5)', background: 'var(--warn-bg)' }}>
-        <div className="eyebrow" style={{ color: 'var(--s5)' }}>{h.bottom?.label ?? 'Toilet Bowl loser'}</div>
+        <div className="eyebrow" style={{ color: 'var(--red-ink)' }}>{h.bottom?.label ?? 'Toilet Bowl loser'}</div>
         <h3>{h.bottom ? <People ids={h.bottom.people} /> : 'To be determined'}</h3>
-        <div className="eyebrow" style={{ color: 'var(--s5)', marginTop: 10 }}>Punishment</div>
+        <div className="eyebrow" style={{ color: 'var(--red-ink)', marginTop: 10 }}>Punishment</div>
         <h3>{h.punishment ?? 'None'}</h3>
       </div>
     </div>
@@ -357,7 +358,7 @@ function ManagerDepth({ id, season, all }: { id: PersonId; season: string; all?:
   const cards: [string, React.ReactNode, string?][] = [
     ['Trades', <><b>{n(trades.length)}</b>{topPartner ? <span className="small muted"> · most with {personName(topPartner[0] as PersonId)}</span> : null}</>, `/explore/trades?owner=${id}`],
     ['Waiver & free-agent adds', <b>{n(adds)}</b>, `/explore/moves`],
-    ['Draft picks made', <><b>{n(picks.length)}</b>{picks[0] && <span className="small muted"> · latest: {playerName(players.data, picks[picks.length - 1].legs[0].asset.slice(7))}</span>}</>, '/explore/drafts'],
+    ['Draft picks made', <><b>{n(picks.length)}</b>{picks[0] && <span className="small muted"> · latest: <PLink pid={picks[picks.length - 1].legs[0].asset.slice(7)} players={players.data} /></span>}</>, '/explore/drafts'],
     ...(best ? [['Best week', <><b>{me(best).points.toFixed(dp())}</b><span className="small muted"> · {best.season} Wk {best.weeks.join('–')}</span></>, gl(best)] as [string, React.ReactNode, string]] : []),
     ...(bigWin ? [['Biggest win', <><b>+{(me(bigWin).points - op(bigWin).points).toFixed(dp())}</b><span className="small muted"> vs {teamPeopleLabel(op(bigWin).people)}, {bigWin.season}</span></>, gl(bigWin)] as [string, React.ReactNode, string]] : []),
     ...(worstLoss ? [['Worst loss', <><b>−{(op(worstLoss).points - me(worstLoss).points).toFixed(dp())}</b><span className="small muted"> vs {teamPeopleLabel(op(worstLoss).people)}, {worstLoss.season}</span></>, gl(worstLoss)] as [string, React.ReactNode, string]] : []),
@@ -400,7 +401,13 @@ export function H2HPage() {
   const a = (sp.get('a') ?? 'kyle-gaunder') as PersonId, b = (sp.get('b') ?? 'ryan-gaunder') as PersonId;
   const all = useAll();
   const rows = useRows(all.data);
-  const h = headToHead(a, b, all.data?.games ?? []);
+  const [tab, tabBar] = usePageTab([{ key: 'h2h', label: 'Head-to-head' }, { key: 'games', label: 'Games' }, { key: 'records', label: 'Records' }]);
+  const fSeason = sp.get('season') ?? '', fType = sp.get('type') ?? '';
+  const pool = (all.data?.games ?? []).filter((g) => (!fSeason || g.season === fSeason) && (!fType || (fType === 'regular' ? g.type === 'regular' : g.type === 'playoff')));
+  const h = headToHead(a, b, pool);
+  const hAll = headToHead(a, b, all.data?.games ?? []);
+  const seasonsMet = [...new Set(hAll.games.map((g) => g.season))].sort().reverse();
+  const setF = (k: string, v: string) => setSp((prev) => { const n = new URLSearchParams(prev); if (v) n.set(k, v); else n.delete(k); return n; }, { replace: true });
   const lines = allTime(rows, all.data?.games ?? []);
   const la = lines.find((l) => l.person === a), lb = lines.find((l) => l.person === b);
   const pick = (k: 'a' | 'b', v: string) => setSp((prev) => { const n = new URLSearchParams(prev); n.set(k, v); return n; }, { replace: true });
@@ -419,40 +426,49 @@ export function H2HPage() {
   ] : [];
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow">Head-to-head</div><h1>Head-to-head</h1></div><div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><Link className="btn ghost" to="/explore/h2h/all">Every matchup ›</Link><DataStatus states={[all]} /></div></div>
+      <div className="pagehead"><div><div className="eyebrow">League history</div><h1>Rivalry center</h1></div><div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><Link className="btn ghost" to="/explore/h2h/all">Every matchup ›</Link><DataStatus states={[all]} /></div></div>
       <div className="chips" style={{ alignItems: 'center' }}>{sel('a', a)} <span className="mono">vs</span> {sel('b', b)}<button className="chip" onClick={() => { const n = new URLSearchParams(sp); n.set('a', b); n.set('b', a); setSp(n, { replace: true }); }}>Swap</button></div>
+      <div className="pp-sel">
+        <select aria-label="Seasons" value={fSeason} onChange={(e) => setF('season', e.target.value)}><option value="">All seasons</option>{seasonsMet.map((x) => <option key={x} value={x}>{x}</option>)}</select>
+        <select aria-label="Games" value={fType} onChange={(e) => setF('type', e.target.value)}><option value="">All games</option><option value="regular">Regular season</option><option value="playoff">Playoffs</option></select>
+      </div>
+      {tabBar}
       {coverageNote(all.data, realError(all))}
-      {a === b ? <div className="notice">Pick two different managers.</div> : <H2HHeadline a={a} b={b} reg={h.reg} post={h.post} loaded={!!all.data} />}
+      {a === b ? <div className="notice">Pick two different managers.</div> : tab === 'h2h' ? (all.data ? <RivalrySummary a={a} b={b} ms={meetings(a, h.games)} onSeason={(x) => { const n = new URLSearchParams(sp); n.set('season', x); n.set('tab', 'games'); setSp(n, { replace: true }); }} /> : null) : null}
+      {tab === 'h2h' && <PairTrades a={a} b={b} />}
+      {tab === 'records' && a !== b && <H2HHeadline a={a} b={b} reg={h.reg} post={h.post} loaded={!!all.data} />}
+      {tab === 'records' && <>
       <div className="stat" style={{ marginTop: 12 }}>
         <Link to="/explore/h2h/all" style={{ color: 'inherit', textDecoration: 'none' }}><b>{fmtRec(...h.reg)}</b><span>{personName(a)} regular season · all teams ›</span></Link>
         <div><b>{h.post[0] + h.post[1] + h.post[2] ? fmtRec(...h.post) : '—'}</b><span>Postseason</span></div>
         <div><b>{h.pfA.toFixed(dp())}–{h.pfB.toFixed(dp())}</b><span>Combined points</span></div>
         <div><b>{h.games.length}</b><span>Meetings (2022–)</span></div>
       </div>
-      <MeetingsChart a={a} b={b} games={h.games} />
       <H2HDepth a={a} b={b} games={h.games} />
-      <PairTrades a={a} b={b} />
+      </>}
+      {tab === 'games' && <MeetingsChart a={a} b={b} games={h.games} />}
       {jointNote && <p className="muted" style={{ fontSize: 12.5 }}>Curtis Elliot and Josiah Goff manage one team together. Its games count for each of them and are labeled joint.</p>}
       <div className="grid g2">
-        <section>
+        {tab === 'games' && <section>
           <div className="sechead"><h2>Game log</h2><span className="eyebrow">2021 not available</span></div>
           <div className="mlist" style={{ gridTemplateColumns: '1fr' }}>
             {h.games.length ? h.games.slice().reverse().slice(0, showAll ? undefined : 5).map((g) => <GameCard key={g.id} g={g} />) : <div className="card empty">{all.data ? 'These two have not met in a recorded game.' : 'Game logs load from Sleeper.'}</div>}
-            {h.games.length > 5 && <button className="btn ghost" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show latest 5' : `Show all ${h.games.length} games`}</button>}
+            {h.games.length > 5 && <button className="btn ghost" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show latest 5' : `Show all ${plural(h.games.length, 'game')}`}</button>}
           </div>
-        </section>
-        <aside>
+        </section>}
+        {tab === 'records' && <aside>
           <div className="sechead"><h2>Careers side by side</h2><span className="eyebrow">Against everyone</span></div>
           <div className="tbl-wrap card"><table className="tbl">
             <thead><tr><th></th><th className="num">{personName(a)}</th><th className="num">{personName(b)}</th></tr></thead>
             <tbody>{rowsCmp.map(([k, x, y]) => <tr key={k}><td className="mgr">{k}</td><td className="num">{x}</td><td className="num">{y}</td></tr>)}</tbody>
           </table></div>
-        </aside>
+        </aside>}
       </div>
     </>
   );
 }
 
+const slugOf = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 export function Records() {
   const all = useAll();
   const rows = useRows(all.data);
@@ -471,9 +487,11 @@ export function Records() {
       </div>
       {coverageNote(all.data, realError(all))}
       <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>Single-week records use one-week games from Sleeper (2022 onward). Two-week playoff totals from 2022–2025 are excluded from single-week marks. Tap a record to open that game. For filters by week, season or range, and upsets and bench mistakes, see <Link to="/explore/score-records">Score records</Link>.</p>
+      {/* long page on a phone: a row of shortcuts to each record */}
+      <div className="sec-jump sec-jump-static" aria-label="Jump to a record">{Object.keys(book).map((t) => <a key={t} href={`#rec-${slugOf(t)}`} onClick={(e) => { e.preventDefault(); document.getElementById(`rec-${slugOf(t)}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>{t}</a>)}</div>
       <div className="grid g2e">
         {Object.entries(book).map(([title, list]) => (
-          <section key={title} className="card pad">
+          <section key={title} id={`rec-${slugOf(title)}`} className="card pad jump-target">
             <h3>{title}</h3>
             {list.length ? list.slice(0, open.has(title) ? 10 : 5).map((r, i) => (
               <div className="ev" key={i}>
@@ -504,7 +522,7 @@ function Rivalries({ games }: { games?: Game[] }) {
         {list.map((r, i) => (
           <Link key={r.a + r.b} className="card rival rise" style={{ ['--i' as string]: i }} to={h2hLink([r.a], [r.b])}>
             <span className="who"><TeamBadge people={[r.a]} size="sm" /><b>{personName(r.a)}</b> <span className="mono">{r.aw}–{r.bw}{r.ties ? `–${r.ties}` : ''}</span> <b>{personName(r.b)}</b><TeamBadge people={[r.b]} size="sm" /></span>
-            <span>{r.games} games · {r.why} ›</span>
+            <span>{plural(r.games, 'game')} · {r.why} ›</span>
           </Link>
         ))}
       </div>
@@ -540,20 +558,20 @@ function H2HDepth({ a, b, games }: { a: PersonId; b: PersonId; games: Game[] }) 
   for (const r of rows) { const w = r.d > 0 ? a : r.d < 0 ? b : ''; run = w && w === run.who ? { who: w, n: run.n + 1 } : { who: w, n: w ? 1 : 0 }; if (run.n > best.n) best = run; }
   const wk = (r: typeof rows[number]) => `${r.g.season} Wk ${r.g.weeks.join('–')}`;
   const link = (r: typeof rows[number]) => (r.g.type === 'regular' ? matchupLink(r.g.season, r.g.weeks[0], r.g.id.split('-').pop()!) : undefined);
-  const Cell = ({ label, r, text, stat }: { label: string; r?: typeof rows[number]; text: string; stat: string }) => {
+  const cell = ({ label, r, text, stat }: { label: string; r?: typeof rows[number]; text: string; stat: string }) => {
     const l = r && link(r);
     return <div className="h2h-cell"><span className="eyebrow">{label}</span><b className="mono">{l ? <Link to={l} style={{ color: 'inherit' }}>{text}</Link> : text}</b>{r && <span className="muted" style={{ fontSize: 12 }}>{wk(r)}</span>}<Link to={`/explore/h2h/all?stat=${stat}`} className="h2h-all">All teams ›</Link></div>;
   };
   return (
     <section style={{ marginTop: 12 }}>
       <div className="h2h-grid">
-        <Cell stat="avg" label={`${personName(a)} avg`} text={avgA.toFixed(dp())} />
-        <Cell stat="avg" label={`${personName(b)} avg`} text={avgB.toFixed(dp())} />
-        {bigA.d > 0 && <Cell stat="big" label={`${personName(a)}’s biggest win`} r={bigA} text={`+${bigA.d.toFixed(dp())}`} />}
-        {bigB.d < 0 && <Cell stat="big" label={`${personName(b)}’s biggest win`} r={bigB} text={`+${(-bigB.d).toFixed(dp())}`} />}
-        <Cell stat="close" label="Closest game" r={closest} text={`${closest.pa.toFixed(dp())}–${closest.pb.toFixed(dp())}`} />
-        <Cell stat="high" label="Highest combined" r={high} text={(high.pa + high.pb).toFixed(dp())} />
-        {best.n > 1 && <Cell stat="streak" label="Longest streak" text={`${personName(best.who)} ${best.n}`} />}
+        {cell({ stat: 'avg', label: `${personName(a)} avg`, text: vsScore(avgA, avgB) })}
+        {cell({ stat: 'avg', label: `${personName(b)} avg`, text: vsScore(avgB, avgA) })}
+        {bigA.d > 0 && cell({ stat: 'big', label: `${personName(a)}’s biggest win`, r: bigA, text: `+${margin(bigA.d)}` })}
+        {bigB.d < 0 && cell({ stat: 'big', label: `${personName(b)}’s biggest win`, r: bigB, text: `+${margin(-bigB.d)}` })}
+        {cell({ stat: 'close', label: 'Closest game', r: closest, text: `${vsScore(closest.pa, closest.pb)}–${vsScore(closest.pb, closest.pa)}` })}
+        {cell({ stat: 'high', label: 'Highest combined', r: high, text: whole(high.pa + high.pb) })}
+        {best.n > 1 && cell({ stat: 'streak', label: 'Longest streak', text: `${personName(best.who)} ${best.n}` })}
         <div className="h2h-cell"><span className="eyebrow">Last 5</span><span className="form">{rows.slice(-5).map((r, i) => <i key={i} className={r.d > 0 ? 'W' : r.d < 0 ? 'L' : 'T'}>{r.d > 0 ? 'W' : r.d < 0 ? 'L' : 'T'}</i>)}</span><span className="muted" style={{ fontSize: 12 }}>from {personName(a)}’s side</span><Link to="/explore/h2h/all?stat=form" className="h2h-all">All teams ›</Link></div>
       </div>
     </section>

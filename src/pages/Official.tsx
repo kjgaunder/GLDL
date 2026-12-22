@@ -220,6 +220,7 @@ function ProposalsVotes() {
             {b.status !== 'closed' && <div className="chips">
               {b.status === 'draft' && <button className="chip" onClick={() => run(() => api.ballotStatus(b.id, 'advance'), 'Advance voting open for absent teams', () => ballots.refresh())}>Advance</button>}
               {b.status !== 'open' && <button className="chip" onClick={() => run(() => api.ballotStatus(b.id, 'open'), 'Voting open', () => ballots.refresh())}>Open</button>}
+              {b.status !== 'draft' && b.teams_voted === 0 && <Confirm label="Back to draft" warn={`Move “${b.title}” back to draft? Nobody can vote on it until you advance or open it again.`} onYes={() => run(() => api.ballotStatus(b.id, 'draft'), 'Back to draft', () => ballots.refresh())} />}
               {b.status !== 'draft' && <button className="chip" onClick={() => setManual({ item: b.id, team: '', choice: 'a' })}>Record</button>}
               {b.status !== 'draft' && <Confirm label="Close" warn={`Close “${b.title}” with ${b.teams_voted} of 10 teams? Results become final and public.`} onYes={() => run(() => api.closeBallot(b.id), 'Vote closed', () => ballots.refresh())} />}
             </div>}

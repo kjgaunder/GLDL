@@ -1,5 +1,5 @@
 import { TeamOutlook } from '../components/TeamOutlook';
-import { dp } from '../lib/format';
+import { dp, plural, ordinal } from '../lib/format';
 import { Suspense, lazy, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useLeague } from '../lib/context';
@@ -16,6 +16,10 @@ import { isFixtureMode } from '../lib/fixtures';
 import { useValues } from './valueData';
 import { teamStrength } from './Rosters';
 import { PlayerRow, Related, usePageTab } from '../components/nav';
+import { ClinchTracker } from '../components/ClinchTracker';
+import { TeamRanksCard } from '../components/teamRanks';
+import { BarKey, Bars } from '../components/Bars';
+import { DraftCapital, FutureOutlook, PositionStrength, RosterConstruction, ScoringProfile } from '../components/TeamDynasty';
 
 const KIND: Record<string, string> = { trade: 'Trade', waiver: 'Waiver claim', free_agent: 'Free agent', commissioner: 'Commissioner move', draft: 'Draft', admin_pick: 'Administrative change', supplemental: 'Supplemental draft (Feb 2026)' };
 
@@ -47,13 +51,15 @@ export default function TeamPage() {
   const sd = isCur ? current.data : all.data?.seasons.find((s) => s.season === season);
   const seasonGames: Game[] | undefined = isCur ? games.data?.games : all.data?.games.filter((g) => g.season === season);
   const t = sd?.teams.find((x) => String(x.rosterId) === rid);
-  const [tab, tabBar] = usePageTab([{ key: 'overview', label: 'Overview' }, ...(isCur ? [{ key: 'outlook', label: 'Outlook & trades' }] : []), { key: 'roster', label: 'Roster' }, { key: 'schedule', label: 'Schedule' }, { key: 'compare', label: 'Compare' }]);
+  const [tab, tabBar] = usePageTab([{ key: 'overview', label: 'Overview' }, { key: 'roster', label: 'Roster' }, ...(isCur ? [{ key: 'future', label: 'Future' }, { key: 'picks', label: 'Picks' }, { key: 'outlook', label: 'Trades' }] : []), { key: 'schedule', label: 'Schedule' }, { key: 'compare', label: 'Compare' }]);
   if (!sd || !t) return <><div className="pagehead"><h1>Team</h1></div><DataStatus states={[current, all]} />{(current.loading || all.loading) ? <Skeleton rows={6} /> : <div className="card empty">That team isn’t in this season.</div>}</>;
   const roster = sd.rosters.find((r) => r.roster_id === t.rosterId);
   const reg = seasonGames?.filter((g) => g.type === 'regular') ?? [];
   const st = standings(sd.teams, reg);
   const rank = st.overall.findIndex((r) => r.team.key === t.key) + 1;
   const divRank = st.divs.find((d) => d.some((r) => r.team.key === t.key))?.findIndex((r) => r.team.key === t.key);
+  // where this team's points sit in the league (1st = most)
+  const pfRank = 1 + sd.teams.filter((x) => x.pf > t.pf).length, paRank = 1 + sd.teams.filter((x) => x.pa > t.pa).length;
   return (
     <>
       <section className="team-band">
@@ -63,18 +69,24 @@ export default function TeamPage() {
       </section>
       <div className="team-strip">
         <div><b>{t.wins}–{t.losses}{t.ties ? `–${t.ties}` : ''}</b><span>record</span></div>
-        <div><b>{rank || '—'}</b><span>overall</span></div>
-        {divRank != null && divRank >= 0 && <div><b>{divRank + 1}</b><span>in division</span></div>}
-        <div><b><Num value={t.pf} /></b><span>points for</span></div>
-        <div><b><Num value={t.pa} /></b><span>points against</span></div>
+        <div><b>{rank ? ordinal(rank) : '—'}</b><span>overall</span></div>
+        {divRank != null && divRank >= 0 && <div><b>{ordinal(divRank + 1)}</b><span>in division</span></div>}
+        <div><b><Num value={t.pf} /></b><span>points for · {ordinal(pfRank)}</span></div>
+        <div><b><Num value={t.pa} /></b><span>points against · {ordinal(paRank)} most</span></div>
       </div>
       {tabBar}
       {tab === 'overview' && <>
+        {isCur && games.data && <ClinchTracker sd={sd} games={games.data.games} raw={games.data.raw} teamKey={t.key} />}
+        {isCur && <TeamRanksCard t={t} />}
+        {seasonGames && <ScoringProfile t={t} sd={sd} games={seasonGames} wr={moves.data?.wr} players={players.data} />}
         <WeeklyTrend t={t} games={reg} />
         <section id="season-report"><Suspense fallback={<Skeleton rows={3} />}><TeamSeasonReport season={season} rid={t.rosterId} /></Suspense></section>
       </>}
       {tab === 'outlook' && isCur && <TeamOutlook t={t} />}
+      {tab === 'future' && isCur && <div className="p-pane"><FutureOutlook t={t} /></div>}
+      {tab === 'picks' && isCur && <div className="p-pane"><DraftCapital t={t} /></div>}
       {tab === 'roster' && <>
+        {isCur && <div className="p-pane"><PositionStrength t={t} /><RosterConstruction t={t} /></div>}
         <RosterRows t={t} sd={sd} players={players.data} wr={moves.data?.wr} />
         <RosterTable t={t} sd={sd} players={players.data} events={moves.data?.events} wr={moves.data?.wr} seasons={all.data?.seasons ?? [sd]} ir={roster?.reserve ?? []} taxi={roster?.taxi ?? []} />
       </>}
@@ -134,11 +146,11 @@ function RosterTable({ t, sd, players, events, wr, seasons, ir, taxi }: { t: Tea
   }), [roster, players, wr, events, seasons, t, sd.season, ir, taxi, starters]);
   return (
     <section>
-      <div className="sechead"><h2>Roster</h2><span className="eyebrow">{rows.length} players</span></div>
+      <div className="sechead"><h2>Roster</h2><span className="eyebrow">{plural(rows.length, 'player')}</span></div>
       {!rows.length ? <div className="card empty">Sleeper didn’t send this roster’s players{isFixtureMode() ? ' (the offline preview only has team totals)' : ''}.</div> : <DataTable rows={rows} rowKey={(r) => r.pid} initial={{ key: 'pts', dir: 'desc' }} cols={[
         { key: 'name', label: 'Player', value: (r) => r.name, render: (r) => <span><span className={`pos ${r.pos}`}>{r.pos || '?'}</span> <Link to={`/explore/player/${r.pid}`}>{r.name}</Link>{players?.[r.pid]?.injury_status && <span className="muted small" style={{ marginLeft: 6 }} title="Sleeper injury designation (not a roster slot)">· {players[r.pid].injury_status}</span>}</span> },
         { key: 'nfl', label: 'NFL', value: (r) => r.nfl, hideMobile: true, info: 'Current NFL team according to Sleeper.' },
-        { key: 'status', label: 'Spot', value: (r) => r.status, info: 'Starter or bench in the current Sleeper lineup, plus IR and taxi slots.' },
+        { key: 'status', label: 'Spot', value: (r) => r.status, info: 'Starter or bench in the current Sleeper lineup, plus IR slots.' },
         { key: 'pts', label: 'Pts', num: true, value: (r) => r.pts, render: (r) => r.pts.toFixed(dp()), info: `Points scored while on this roster in ${sd.season}, starting or not.` },
         { key: 'started', label: 'Counted', num: true, value: (r) => r.started, render: (r) => r.started.toFixed(dp()), info: 'Points that actually counted: scored in weeks he was in the starting lineup.' },
         { key: 'starts', label: 'Starts', num: true, value: (r) => r.starts, hideMobile: true, render: (r) => `${r.starts}/${r.weeks}`, info: 'Weeks started out of weeks on the roster this season.' },
@@ -209,21 +221,12 @@ function VsScores({ t, o, games }: { t: Team; o: Team; games: Game[] }) {
   const sc = (x: Team) => weeks.map((w) => { const g = games.find((y) => y.weeks[0] === w && (y.a.rosterId === x.rosterId || y.b.rosterId === x.rosterId)); return g ? (g.a.rosterId === x.rosterId ? g.a : g.b).points : null; });
   const A = sc(t), B = sc(o); const all = [...A, ...B].filter((v): v is number => v != null);
   if (!weeks.length) return null;
-  const lo = Math.floor(Math.min(...all) / 20) * 20, hi = Math.ceil(Math.max(...all) / 20) * 20;
-  const W = 560, H = 160, L = 34, Bm = 18;
-  const x = (i: number) => L + (i / Math.max(1, weeks.length - 1)) * (W - L - 8), y = (v: number) => 6 + (1 - (v - lo) / Math.max(1, hi - lo)) * (H - 6 - Bm);
-  const path = (s: (number | null)[]) => s.map((v, i) => (v == null ? '' : `${x(i)},${y(v)}`)).filter(Boolean).join(' ');
+  void all;
   return (
     <>
-      <div className="sechead"><h3>Weekly scores</h3><span className="vs-key"><i style={{ background: 'var(--blue-2)' }} />{teamPeopleLabel(t.people)} <i style={{ background: 'var(--orange, #f36032)' }} />{teamPeopleLabel(o.people)}</span></div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="vs-chart" role="img" aria-label="Weekly scores for both teams">
-        {[lo, (lo + hi) / 2, hi].map((v) => <g key={v}><line x1={L} x2={W - 8} y1={y(v)} y2={y(v)} stroke="currentColor" opacity=".1" /><text x={L - 4} y={y(v) + 3} fontSize="10" textAnchor="end" opacity=".6">{Math.round(v)}</text></g>)}
-        {weeks.map((w, i) => <text key={w} x={x(i)} y={H - 4} fontSize="10" textAnchor="middle" opacity=".6">{w}</text>)}
-        <polyline points={path(A)} fill="none" stroke="var(--blue-2)" strokeWidth="2.5" />
-        <polyline points={path(B)} fill="none" stroke="var(--orange, #f36032)" strokeWidth="2.5" />
-        {A.map((v, i) => v != null && <circle key={`a${i}`} cx={x(i)} cy={y(v)} r="3" fill="var(--blue-2)"><title>{`Wk ${weeks[i]}: ${v.toFixed(dp())}`}</title></circle>)}
-        {B.map((v, i) => v != null && <circle key={`b${i}`} cx={x(i)} cy={y(v)} r="3" fill="var(--orange, #f36032)"><title>{`Wk ${weeks[i]}: ${v.toFixed(dp())}`}</title></circle>)}
-      </svg>
+      <div className="sechead"><h3>Weekly scores</h3></div>
+      <Bars label="Weekly scores for both teams" labels={weeks.map(String)} series={[{ name: teamPeopleLabel(t.people), color: 'var(--blue-2)', values: A }, { name: teamPeopleLabel(o.people), color: 'var(--orange, #f36032)', values: B }]} fmt={(v) => v.toFixed(dp())} />
+      <BarKey items={[[teamPeopleLabel(t.people), 'var(--blue-2)'], [teamPeopleLabel(o.people), 'var(--orange, #f36032)']]} />
     </>
   );
 }
@@ -288,7 +291,7 @@ function TeamCompare({ t, sd, games }: { t: Team; sd: SeasonData; games: Game[] 
             <b style={{ bottom: `calc(14px + ${r.med / max} * (100% - 14px))` }} />
             <span>{r.w}</span>
           </div>))}</div> : <div className="muted">No finished weeks yet.</div>}
-        <div className="muted" style={{ fontSize: 12 }}>Bars are the team’s score; the line is that week’s league median. {rows.filter((r) => r.mine != null && r.mine >= r.med).length} of {rows.length} weeks above it.</div>
+        <div className="muted" style={{ fontSize: 12 }}>Bars are the team’s score; the line is that week’s league median. {rows.filter((r) => r.mine != null && r.mine >= r.med).length} of {plural(rows.length, 'week')} above it.</div>
       </section>
       <section className="card pad">
         <div className="sechead" style={{ margin: '0 0 6px' }}><h3>Position strength</h3><Link to="/rosters" className="eyebrow">All teams ›</Link></div>
@@ -304,34 +307,23 @@ function TeamCompare({ t, sd, games }: { t: Team; sd: SeasonData; games: Game[] 
 }
 
 
-/** Weekly scores as a line, against the league median each week. */
+/** Weekly scores as bars, against the league median each week. */
 function WeeklyTrend({ t, games }: { t: Team; games: Game[] }) {
   const weeks = [...new Set(games.filter((g) => g.final).map((g) => g.weeks[0]))].sort((a, b) => a - b);
   const pts = weeks.map((w) => { const g = games.find((x) => x.weeks[0] === w && (x.a.key === t.key || x.b.key === t.key)); return g ? (g.a.key === t.key ? g.a.points : g.b.points) : null; });
   const med = weeks.map((w) => { const xs = games.filter((x) => x.weeks[0] === w).flatMap((x) => [x.a.points, x.b.points]).sort((a, b) => a - b); return xs.length ? (xs[Math.floor((xs.length - 1) / 2)] + xs[Math.ceil((xs.length - 1) / 2)]) / 2 : null; });
   if (weeks.length < 2) return null;
-  const vals = [...pts, ...med].filter((x): x is number => x != null);
-  const lo = Math.floor(Math.min(...vals) / 20) * 20, hi = Math.ceil(Math.max(...vals) / 20) * 20;
-  const W = 600, H = 170, L = 34, R = 10, T = 10, B = 22;
-  const x = (i: number) => L + (i / (weeks.length - 1)) * (W - L - R), y = (v: number) => T + (1 - (v - lo) / Math.max(1, hi - lo)) * (H - T - B);
-  const line = (arr: (number | null)[]) => arr.map((v, i) => (v == null ? '' : `${x(i)},${y(v)}`)).filter(Boolean).join(' ');
   const above = pts.filter((v, i) => v != null && med[i] != null && v > med[i]!).length;
   return (
     <section className="card pad" style={{ marginBottom: 12 }}>
       <div className="sechead" style={{ marginTop: 0 }}><h3>Week by week</h3><span className="eyebrow">Beat the league median {above} of {weeks.length}</span></div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="trend" role="img" aria-label="Weekly score compared with the league median">
-        {[lo, (lo + hi) / 2, hi].map((v) => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="currentColor" opacity=".08" /><text x={2} y={y(v) + 4} fontSize="10" fill="currentColor" opacity=".55">{Math.round(v)}</text></g>)}
-        <polyline points={line(med)} fill="none" stroke="currentColor" strokeOpacity=".35" strokeWidth="2" strokeDasharray="4 4" />
-        <polyline points={line(pts)} fill="none" stroke="var(--blue-2)" strokeWidth="2.5" />
-        {pts.map((v, i) => v == null ? null : <circle key={i} cx={x(i)} cy={y(v)} r="3.5" fill={med[i] != null && v >= med[i]! ? 'var(--ok, #1f8a57)' : 'var(--orange, #f36032)'} />)}
-        {weeks.map((w, i) => (weeks.length <= 14 || i % 2 === 0) && <text key={w} x={x(i)} y={H - 6} fontSize="10" textAnchor="middle" fill="currentColor" opacity=".55">{w}</text>)}
-      </svg>
-      <p className="muted small" style={{ margin: 0 }}>Blue line: their score. Dashed: league median that week. Green dots beat the median, orange fell short.</p>
+      <Bars label="Weekly score compared with the league median" labels={weeks.map(String)} series={[{ name: 'Score', color: 'var(--blue-2)', values: pts }]} marks={med} markName="League median" colorFor={(_, i, v) => (med[i] != null && v >= med[i]! ? 'var(--ok, #1f8a57)' : 'var(--orange, #f36032)')} fmt={(v) => v.toFixed(dp())} />
+      <p className="muted small" style={{ margin: 0 }}>Bars: their score each week, green when it beat the league median and orange when it fell short. Black line: the league median that week.</p>
     </section>
   );
 }
 
-/** The roster the way Sleeper lists it: starters by slot, then bench, IR and taxi. */
+/** The roster the way Sleeper lists it: starters by slot, then bench and IR (the GLDL has no taxi squad). */
 function RosterRows({ t, sd, players, wr }: { t: Team; sd: SeasonData; players?: Record<string, SPlayer>; wr?: WeekRoster[] }) {
   const r = sd.rosters.find((x) => x.roster_id === t.rosterId);
   if (!r) return null;

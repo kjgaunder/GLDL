@@ -1,3 +1,4 @@
+import { plural } from '../lib/format';
 import { Fold } from '../components/kit';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -17,6 +18,8 @@ import { DraftCapital, LotteryChart, PastFirstRounds, PickTradeActivity, PickVal
 import { useAll, useMoves, usePlayers } from './exploreData';
 import { useValues } from './valueData';
 import { usePageTab, Related } from '../components/nav';
+import { BoardRounds, DraftHub, LotteryMachine, LotteryOdds, PickValues, RoundOneHistory } from './DraftCentral';
+import { useMyPerson } from '../lib/gameday';
 
 export function useDraftData() {
   const { current, games, week } = useLeague();
@@ -45,16 +48,21 @@ export default function Draft() {
   const [fOwner, setFOwner] = useState('all'); const [fRound, setFRound] = useState('all'); const [fTraded, setFTraded] = useState(false);
   const owner = (rid: number) => { const t = cur?.teams.find((x) => x.rosterId === rid); return t ? teamPeopleLabel(t.people) : `Roster ${rid}`; };
   const seasons = cur ? [0, 1, 2].map((i) => String(Number(cur.season) + 1 + i)) : [];
-  const [tab, tabBar] = usePageTab([{ key: 'lottery', label: 'Lottery' }, { key: 'order', label: 'Order & picks' }, { key: 'capital', label: 'Pick values' }, { key: 'history', label: 'History' }]);
+  const [tab, tabBar] = usePageTab([{ key: 'hub', label: 'Hub' }, { key: 'lottery', label: 'Lottery' }, { key: 'order', label: 'Board' }, { key: 'capital', label: 'Values' }, { key: 'history', label: 'History' }]);
+  const [meP] = useMyPerson();
+  const myId = cur ? (() => { const t = cur.teams.find((x) => meP && x.people.includes(meP)); return t ? teamIdFor(t.people) : undefined; })() : undefined;
+  const simLottery = () => { if (!dc) return; const r = simulateDraw(dc.picks, cryptoRng); setSim(r); setStage({ results: r, title: 'Practice draw' }); };
 
   return (
     <>
       {stage && <LotteryStage results={stage.results} title={stage.title} label={label} onClose={() => setStage(null)} />}
-      <div className="pagehead"><div><div className="eyebrow">Draft Center</div><h1>{dc ? `${dc.draftSeason} draft` : 'Draft'}</h1></div><DataStatus states={[current]} /></div>
+      <div className="pagehead"><div><div className="eyebrow">Draft Central</div><h1>{dc ? `${dc.draftSeason} draft` : 'Draft'}</h1></div><DataStatus states={[current]} /></div>
       {tabBar}
       <div className="grid g2">
         <div>
+          {tab === 'hub' && cur && dc && <div className="p-pane"><DraftHub cur={cur} dc={dc} order={order} lotteryAt={lotteryEv?.at ?? undefined} lotteryLabel={lotteryEv?.whenLabel} draftLabel={draftEv?.whenLabel} draftCertain={draftEv?.exact} label={label} onSim={simLottery} /></div>}
           {tab === 'lottery' && <>
+          {dc && !drawn && <div className="p-pane" style={{ marginBottom: 12 }}><section className="dc-hero"><div><div className="dc-kicker">Official draw</div><h2>Draft lottery</h2><div className="dc-when">{lotteryEv?.whenLabel ?? ''}</div></div><LotteryMachine /></section><LotteryOdds picks={dc.picks} label={label} myId={myId} /></div>}
           {lotteryEv?.at && !drawn && (
             <div className="deadline">
               <div className="eyebrow">Official draft lottery · Super Bowl Sunday</div>
@@ -114,6 +122,7 @@ export default function Draft() {
 
           </>}
           {tab === 'order' && <>
+          {order && <div className="p-pane" style={{ marginBottom: 12 }}><BoardRounds order={order} label={label} myId={myId} projected={isProjected || lotteryProjected} lotteryOpen={lotteryProjected} /></div>}
           <section>
             <div className="sechead"><h2>Draft order</h2><span className="eyebrow">{dc?.dr.book === '2026' ? 'E3, F6 · 2026–27 edition' : 'G2'} · seven rounds, linear</span></div>
             {dc?.dr.book === '2026' && <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>Picks 1.05–1.10 follow reverse Championship bracket finish, so the fifth-place game counts. Rounds 2–7 follow reverse final standings. The 2027–28 rulebook changes this from the 2028 draft on.</p>}
@@ -152,8 +161,8 @@ export default function Draft() {
             })}
           </section>
           </>}
-          {tab === 'capital' && cur && <DraftDepth cur={cur} />}
-          {tab === 'history' && cur && <DraftHistory cur={cur} />}
+          {tab === 'capital' && cur && <><div className="p-pane" style={{ marginBottom: 12 }}><PickValues cur={cur} /></div><DraftDepth cur={cur} /></>}
+          {tab === 'history' && cur && <><div className="p-pane" style={{ marginBottom: 12 }}><RoundOneHistory /></div><DraftHistory cur={cur} /></>}
         </div>
         <aside className="grid" style={{ alignContent: 'start' }}>
           {draftEv?.at && <div className="deadline"><div className="eyebrow">Draft countdown</div><h3>{draftEv.whenLabel}</h3><Countdown to={draftEv.at} /></div>}
@@ -248,7 +257,7 @@ function KeeperTracker() {
       <h3>Keeper tracker</h3>
       <p className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>Keep up to 20 by June 30, 11:59 PM ET (<Link to="/rules/D2">D2</Link>). IR players are returned to the roster and count.</p>
       {hasPlayers ? rows.map(({ t, total, ir, cuts }) => (
-        <div key={t.key} className="ev"><div><div className="what" style={{ fontSize: 14 }}><People ids={t.people} plain /></div><div className="when">{total} players{ir ? ` incl. ${ir} on IR` : ''}</div></div><div className="mono" style={{ color: cuts ? 'var(--s5)' : 'var(--ok)' }}>{cuts ? `cut ${cuts}` : 'OK'}</div></div>
+        <div key={t.key} className="ev"><div><div className="what" style={{ fontSize: 14 }}><People ids={t.people} plain /></div><div className="when">{plural(total, 'player')}{ir ? ` incl. ${ir} on IR` : ''}</div></div><div className="mono" style={{ color: cuts ? 'var(--red-ink)' : 'var(--ok-ink)' }}>{cuts ? `cut ${cuts}` : 'OK'}</div></div>
       )) : <div className="empty">Roster sizes load from Sleeper.</div>}
     </section>
   );

@@ -7,7 +7,8 @@ import { useAuth } from '../lib/auth';
 import { useAsync } from '../lib/hooks';
 import { sleeper } from '../lib/sleeper';
 import { lineIndex, teamProjection, weeklySuperlatives } from '../lib/weekdata';
-import { MatchCard, People, matchupLink } from '../components/ui';
+import { MatchCard, People, ProjToggle, matchupLink } from '../components/ui';
+import { showProj } from '../components/prefs';
 import { Skeleton } from '../components/kit';
 import { usePlayers } from './exploreData';
 
@@ -40,16 +41,16 @@ export function WeekGames({ cur, sg, week, sel, title, labels, summary }: { cur:
   ));
   return (
     <section>
-      <div className="sechead"><h2>{title}</h2>{(live || upcoming) ? <span className="eyebrow">{proj.loading ? 'Loading projections…' : idx ? 'With projections' : 'Projections unavailable'}</span> : summary ? null : <Link className="eyebrow" to={`/scores?season=${cur.season}&week=${sel}`}>Week details ›</Link>}</div>
+      <div className="sechead"><h2>{title}</h2>{(live || upcoming) ? <span className="sechead-tools">{showProj() && <span className="eyebrow">{proj.loading ? 'Loading projections…' : idx ? 'With projections' : 'Projections unavailable'}</span>}<ProjToggle /></span> : summary ? null : <Link className="eyebrow" to={`/scores?season=${cur.season}&week=${sel}`}>Week details ›</Link>}</div>
       {summary && status0 === 'final' && <WeekSummary pairs={pairs} season={cur.season} week={sel} />}
       <div className="games">
         {sorted.length ? sorted.map((p) => {
           const pa = teamProjection(byRoster.get(p.a.rosterId), idx, live, upcoming), pb = teamProjection(byRoster.get(p.b.rosterId), idx, live, upcoming);
-          const withP = idx && (live || upcoming);
+          const withP = idx && (live || upcoming) && showProj();
           const lab = label(p);
           return (
             <MatchCard key={p.matchupId} mine={isMine(p)} head={`${isMine(p) ? 'Your game · ' : ''}${lab ? `${lab} · ` : ''}Week ${sel}`} status={status0}
-              a={{ ...p.a, proj: withP ? pa.projected : undefined }} b={{ ...p.b, proj: withP ? pb.projected : undefined }}
+              a={{ ...p.a, proj: withP ? pa.projected ?? undefined : undefined }} b={{ ...p.b, proj: withP ? pb.projected ?? undefined : undefined }}
               winner={status0 === 'final' ? (p.a.points > p.b.points ? 'a' : p.b.points > p.a.points ? 'b' : 'tie') : null}
               to={matchupLink(cur.season, sel, p.matchupId)} foot={<Foot a={ltp(p.a.rosterId)} b={ltp(p.b.rosterId)} />} />
           );
@@ -114,12 +115,13 @@ export function WeeklyAwards({ cur, sg, week }: { cur: SeasonData; sg: SeasonGam
               <div className="award-val mono">{a.value}</div>
               <div style={{ fontSize: 13.5 }}><People ids={a.who} plain /></div>
               <div className="muted" style={{ fontSize: 12.5 }}>{a.text}</div>
+              {a.runners && <ol className="aw-runners" start={2}>{a.runners.map((r, i) => <li key={i}><span className="rk">{r.rank}</span><span><People ids={r.who} plain />{r.note && <span className="muted"> · {r.note}</span>}</span><span className="mono">{r.value}</span></li>)}</ol>}
               {a.how && <div className="aw-how">{a.how}</div>}
             </Link>
           ))}
         </div>
       ) : <div className="muted">Awards post once the week’s scores are in.</div>}
-      <p className="muted" style={{ fontSize: 11.5, margin: '6px 0 0' }}>Worked out from Sleeper’s final player scores. Lineup awards use the best legal lineup from each roster. Unofficial and for fun; season awards are voted at the meeting.</p>
+      <p className="muted" style={{ fontSize: 11.5, margin: '6px 0 0' }}>Worked out from Sleeper’s final player scores. Lineup awards use the best legal lineup from each roster. Unofficial and for fun. Under each winner: 2nd and 3rd place.</p>
     </section>
   );
 }

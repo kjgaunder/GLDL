@@ -322,7 +322,7 @@ export function ResultCard({ b }: { b: Ballot }) {
     <div className="card pad" style={{ marginBottom: 8 }}>
       <div className="what">{b.title}</div>
       <div style={{ display: 'flex', gap: 14, alignItems: 'baseline', flexWrap: 'wrap', marginTop: 4 }}>
-        <b style={{ fontFamily: 'var(--head)', fontStyle: 'italic', fontSize: 24, color: r.outcome === 'failed' || r.outcome === 'no_decision' ? 'var(--s5)' : 'var(--ok)' }}>{verdict}</b>
+        <b style={{ fontFamily: 'var(--head)', fontStyle: 'italic', fontSize: 24, color: r.outcome === 'failed' || r.outcome === 'no_decision' ? 'var(--red-ink)' : 'var(--ok-ink)' }}>{verdict}</b>
         <span className="mono">{b.option_a} {r.a} · {b.option_b} {r.b}</span>
         {r.coin_flip && <span className="tag tent">5–5: coin flip</span>}
       </div>

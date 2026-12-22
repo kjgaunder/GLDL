@@ -1,4 +1,4 @@
-import { dp } from '../lib/format';
+import { dp, plural } from '../lib/format';
 import { Fold } from '../components/kit';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -51,7 +51,7 @@ export default function ScoreRecords() {
         {range === 'custom' && <><label className="muted" style={{ fontSize: 13 }}>Weeks <input type="number" min={1} max={maxWeek} value={from} onChange={(e) => set('from', e.target.value)} style={{ width: 60 }} aria-label="From week" /></label><label className="muted" style={{ fontSize: 13 }}>to <input type="number" min={1} max={maxWeek} value={to} onChange={(e) => set('to', e.target.value)} style={{ width: 60 }} aria-label="To week" /></label></>}
         <select aria-label="Owner" value={owner} onChange={(e) => set('owner', e.target.value)}><option value="all">Every owner</option>{peopleSorted().map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}</select>
       </div>
-      <div className="status" style={{ margin: '8px 0' }}>{n} games{owner !== 'all' ? ` involving ${PEOPLE.find((p) => p.id === owner)?.name}` : ''} · {range === 'last7' && season ? `regular season was ${regOf(season)} weeks` : ''}</div>
+      <div className="status" style={{ margin: '8px 0' }}>{plural(n, 'game')}{owner !== 'all' ? ` involving ${PEOPLE.find((p) => p.id === owner)?.name}` : ''} · {range === 'last7' && season ? `regular season was ${regOf(season)} weeks` : ''}</div>
       {!all.data ? <Skeleton rows={8} /> : !n ? <div className="card empty">No finished games in that period.</div> : (
         <div className="grid g2e">{cats.map((c) => <Category key={c.key} c={c} />)}</div>
       )}

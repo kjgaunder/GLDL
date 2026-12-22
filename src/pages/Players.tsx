@@ -1,4 +1,4 @@
-import { dp } from '../lib/format';
+import { dp, plural } from '../lib/format';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useValues } from './valueData';
@@ -51,7 +51,7 @@ export default function PlayersHub() {
             { key: 'ppg', label: 'PPG', num: true, value: (v) => v.ppg, render: (v) => (v.games ? v.ppg.toFixed(dp()) : '—'), info: 'Points per game in GLDL scoring, this season blended with last.' },
             { key: 'par', label: '+Repl', num: true, value: (v) => v.par, render: (v) => (v.basis === 'production' ? `${v.par >= 0 ? '+' : ''}${v.par.toFixed(dp())}` : '—'), hideMobile: true, info: 'Points per game above a replacement-level starter at his position in a GLDL-sized league.' },
             { key: 'value', label: 'Value', num: true, value: (v) => v.value, render: (v) => <span className="pbar"><i style={{ width: `${Math.min(100, v.value / (top[0]?.value || 1) * 100)}%` }} /><b>{Math.round(v.value)}</b></span>, info: 'Season points above replacement, adjusted for age. An estimate for comparing players, not a promise.' },
-            { key: 'basis', label: 'Basis', value: (v) => v.basis, render: (v) => <span className="muted" style={{ fontSize: 12 }}>{v.basis === 'production' ? `${v.games} games` : 'Sleeper rank'}</span>, hideMobile: true },
+            { key: 'basis', label: 'Based on', value: (v) => v.basis, render: (v) => <span className="muted" style={{ fontSize: 12 }}>{v.basis === 'production' ? `${plural(v.games, 'game')} played` : 'Sleeper’s rank (too few games)'}</span>, hideMobile: true, info: 'What this player’s value comes from: his GLDL points in the games he has played, or, for rookies and players with too few games, Sleeper’s player ranking instead.' },
           ]} />
         )}
         <ValueNote />

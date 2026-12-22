@@ -1,6 +1,6 @@
-import { margin } from '../lib/format';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { margin, plural } from '../lib/format';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAll, useMoves, usePlayers } from './exploreData';
 import { useAssets } from './TradeLab';
 import { playerName, playerPositions, type AllData, type MovesData } from '../lib/allData';
@@ -94,7 +94,7 @@ function LeagueWide({ S, pick }: { S: S; pick: (rid: number) => void }) {
         <div className="sechead"><h2>Who carried whom</h2><span className="eyebrow">Share of starter points from the top players</span></div>
         <div className="tbl-wrap card"><table className="tbl">
           <thead><tr><th>Team</th><th className="num">Top 1</th><th className="num">Top 3</th><th className="num">Top 5</th><th>Biggest contributor</th></tr></thead>
-          <tbody>{[...rows].sort((a, b) => (b.co.top5 ?? 0) - (a.co.top5 ?? 0)).map(({ t, co }) => <tr key={t.rosterId}><td className="mgr">{teamPeopleLabel(t.people)}</td><td className="num">{pctS(co.top1)}</td><td className="num">{pctS(co.top3)}</td><td className="num"><b>{pctS(co.top5)}</b></td><td>{co.list[0] ? <Link to={`/explore/player/${co.list[0].pid}`}>{nm(co.list[0].pid)}</Link> : '—'}</td></tr>)}</tbody>
+          <tbody>{[...rows].sort((a, b) => (b.co.top5 ?? 0) - (a.co.top5 ?? 0)).map(({ t, co }) => <tr key={t.rosterId}><td className="mgr"><Link to={`/team/${sd.season}/${t.rosterId}`} style={{ color: 'inherit' }}>{teamPeopleLabel(t.people)}</Link></td><td className="num">{pctS(co.top1)}</td><td className="num">{pctS(co.top3)}</td><td className="num"><b>{pctS(co.top5)}</b></td><td>{co.list[0] ? <Link to={`/explore/player/${co.list[0].pid}`}>{nm(co.list[0].pid)}</Link> : '—'}</td></tr>)}</tbody>
         </table></div>
         <p className="muted small">Most concentrated first. Only points from actual starts count; bench points never do.</p>
       </section>
@@ -106,7 +106,7 @@ function LeagueWide({ S, pick }: { S: S; pick: (rid: number) => void }) {
         <div className="sechead"><h2>Draft awards</h2><span className="eyebrow">{S.partial ? 'Provisional' : 'Final'} · {draft.basis === 'expected' ? 'points vs earlier GLDL picks in the same range' : 'scoring finish vs draft order'}</span></div>
         {!draft.rows.length ? <div className="card empty">No {c.season} draft picks found.</div> : (
           <div className="grid g2e">
-            <div className="card pad">{grades.map((g) => <div key={g.rid} className="ev"><span>{tn(g.rid)} <span className="muted small">{g.picks.length} picks</span></span><b className="mono">{g.grade ?? 'Too few'}</b></div>)}</div>
+            <div className="card pad">{grades.map((g) => <div key={g.rid} className="ev"><span>{tn(g.rid)} <span className="muted small">{plural(g.picks.length, 'pick')}</span></span><b className="mono">{g.grade ?? 'Too few'}</b></div>)}</div>
             <div className="card pad small">
               {(() => { const pl = draft.rows.filter((r) => !['K', 'DEF'].includes(c.pos(r.pid))); const scored = pl.filter((r) => r.surplus != null); const steal = [...scored].sort((a, b) => b.surplus! - a.surplus!)[0], bust = [...scored].sort((a, b) => a.surplus! - b.surplus!)[0], top = [...pl].sort((a, b) => b.pts - a.pts)[0], big = [...pl].sort((a, b) => b.best - a.best)[0];
                 return <>
@@ -124,7 +124,7 @@ function LeagueWide({ S, pick }: { S: S; pick: (rid: number) => void }) {
   );
 }
 
-function NoLineups({ season }: { season: string }) {
+export function NoLineups({ season }: { season: string }) {
   return <div className="card empty">{isFixtureMode() ? 'The test fixture holds team scores only, so player-level stories can’t be shown here. They appear on the live site.' : `Sleeper has no player-level lineup data for ${season}, so these stories can’t be built for it. Team totals alone can’t show who contributed what.`}</div>;
 }
 
@@ -140,12 +140,12 @@ export function useCards(S: S, rid: number): Card[] | null {
     const dc = draftClass(c, S.moves.data!.events, S.lastWeek || c.regWeeks); const gr = gradeClasses(dc.rows).find((g) => g.rid === rid);
     const cards: Card[] = [];
     cards.push({ key: 'core', title: 'Your core', big: pctS(co.top5), headline: co.list[0] ? `${nm(co.list[0].pid)} carried ${pctS(co.top1)} of the load` : 'No starts recorded',
-      body: <><Donut parts={co.list.slice(0, 5).map((x) => x.pts)} total={co.total} /><ol className="small">{co.list.slice(0, 5).map((x) => <li key={x.pid}><Link to={`/explore/player/${x.pid}`}>{nm(x.pid)}</Link> <span className="muted">{x.pos} · {x.starts} starts · {f1(x.pts)} pts · {pctS(co.total > 0 ? x.pts / co.total : null)}</span></li>)}</ol><p className="muted small">Top five share of all {f1(co.total)} starter points.</p></> });
+      body: <><Donut parts={co.list.slice(0, 5).map((x) => x.pts)} total={co.total} /><ol className="small">{co.list.slice(0, 5).map((x) => <li key={x.pid}><Link to={`/explore/player/${x.pid}`}>{nm(x.pid)}</Link> <span className="muted">{x.pos} · {plural(x.starts, 'start')} · {f1(x.pts)} pts · {pctS(co.total > 0 ? x.pts / co.total : null)}</span></li>)}</ol><p className="muted small">Top five share of all {f1(co.total)} starter points.</p></> });
     const lv = dw.raw[0];
     cards.push({ key: 'dead', title: 'Dead weight', big: lv ? f1(lv.pps) : '—', headline: lv ? `${nm(lv.pid)}: ${f1(lv.pps)} points a start` : 'Nobody with four starts struggled',
-      body: <>{dw.raw.length ? <ul className="small">{dw.raw.map((x) => <li key={x.pid}>{nm(x.pid)} <span className="muted">{x.pos} · {x.starts} starts · {f1(x.pts)} pts · {f1(x.pps)}/start · {x.adjPps >= 0 ? '+' : ''}{f1(x.adjPps)} vs other GLDL {x.pos}s</span></li>)}</ul> : <p className="small">No regular starter met the four-start minimum while struggling.</p>}
+      body: <>{dw.raw.length ? <ul className="small">{dw.raw.map((x) => <li key={x.pid}>{nm(x.pid)} <span className="muted">{x.pos} · {plural(x.starts, 'start')} · {f1(x.pts)} pts · {f1(x.pps)}/start · {x.adjPps >= 0 ? '+' : ''}{f1(x.adjPps)} vs other GLDL {x.pos}s</span></li>)}</ul> : <p className="small">No regular starter met the four-start minimum while struggling.</p>}
         {dw.lowest && <p className="small">Lowest single start: {nm(dw.lowest.pid)}, {f1(dw.lowest.pts)} in Week {dw.lowest.week}.</p>}<p className="muted small">Minimum four starts. The “vs other” number compares each start with the average of every other GLDL starter at that position that week. Kickers and defenses are left out of the raw list.</p></> });
-    cards.push({ key: 'mvp', title: 'Weekly MVPs', big: mv.most ? String(mv.most.weeks) : '—', headline: mv.most ? `${nm(mv.most.pid)} led the team ${mv.most.weeks} times` : 'No weeks played',
+    cards.push({ key: 'mvp', title: 'Weekly MVPs', big: mv.most ? String(mv.most.weeks) : '—', headline: mv.most ? `${nm(mv.most.pid)} led the team ${plural(mv.most.weeks, 'time')}` : 'No weeks played',
       body: <MvpBody mv={mv} league={leagueMvps(c)} nm={nm} tn={(r) => teamPeopleLabel(S.sd!.teams.find((t) => t.rosterId === r)?.people ?? [])} rid={rid} /> });
     cards.push({ key: 'wire', title: 'Down to the wire', big: `${cr.w}–${cr.l}${cr.t ? `–${cr.t}` : ''}`, headline: cr.games.length ? `${cr.w}–${cr.l} in games decided by under 10` : 'No games decided by under 10',
       body: <><ul className="small">{cr.games.map((x) => <li key={x.g.id}><Link to={matchupLink(c.season, x.g.weeks[0], x.g.id.split('-').pop()!)}><b className={x.r === 'W' ? 'up' : x.r === 'L' ? 'down' : ''}>{x.r}</b> Wk {x.g.weeks[0]} vs {teamPeopleLabel((x.g.a.rosterId === rid ? x.g.b : x.g.a).people)}: {f2((x.g.a.rosterId === rid ? x.g.a : x.g.b).points)}–{f2((x.g.a.rosterId === rid ? x.g.b : x.g.a).points)} · margin {f2(x.margin)}</Link> · <Link to={h2hLink(x.g.a.people, x.g.b.people)}>H2H</Link></li>)}</ul><p className="muted small">Final scores, margin strictly under 10.00.</p></> });
@@ -158,7 +158,7 @@ export function useCards(S: S, rid: number): Card[] | null {
         body: mine.length ? <><ul className="small">{won.map(([t, p]) => <li key={t}><b>{t}:</b> {pk(p)} · {f1(p.pts)} pts</li>)}{bestMine && <li>Best value pick: {pk(bestMine)}{bestMine.surplus != null ? ` (${dc.basis === 'expected' ? `${bestMine.surplus >= 0 ? '+' : ''}${f1(bestMine.surplus)} pts vs expected` : `${bestMine.surplus > 0 ? '+' : ''}${bestMine.surplus} places vs pick`})` : ''}</li>}</ul>
           <p className="muted small">{S.partial ? 'Provisional: the season isn’t over. ' : ''}Awards go to the team that made the pick, judged on {c.season} production {dc.basis === 'expected' ? 'against earlier GLDL picks in the same range' : 'against draft order (not enough earlier GLDL drafts for expected points)'}.</p></> : <p className="small">No selections.</p> }); }
     cards.push({ key: 'draft', title: 'Draft class', big: gr?.grade ?? (gr ? 'Too few' : 'None'), headline: !gr ? 'No selections this year' : gr.grade ? `Graded ${gr.grade}, ${gr.rank} of ${gradeClasses(dc.rows).length}` : `${gr.picks.length} pick${gr.picks.length === 1 ? '' : 's'}: too few to grade`,
-      body: gr ? <><ul className="small">{[...gr.picks].sort((a, b) => a.pickNo - b.pickNo).map((p) => <li key={p.e.id}>{p.round}.{String(p.slot).padStart(2, '0')} <Link to={`/explore/player/${p.pid}`}>{nm(p.pid)}</Link> <span className="muted">· {f1(p.pts)} pts (finished {p.finish} of {dc.rows.length} new picks) · best {f1(p.best)} · {p.startsFor} starts, {f1(p.deliveredFor)} pts for this team{p.surplus != null ? ` · ${dc.basis === 'expected' ? `${p.surplus >= 0 ? '+' : ''}${f1(p.surplus)} vs expected` : `${p.surplus > 0 ? '+' : ''}${p.surplus} places`}` : ''}</span></li>)}</ul>
+      body: gr ? <><ul className="small">{[...gr.picks].sort((a, b) => a.pickNo - b.pickNo).map((p) => <li key={p.e.id}>{p.round}.{String(p.slot).padStart(2, '0')} <Link to={`/explore/player/${p.pid}`}>{nm(p.pid)}</Link> <span className="muted">· {f1(p.pts)} pts (finished {p.finish} of {dc.rows.length} new picks) · best {f1(p.best)} · {plural(p.startsFor, 'start')}, {f1(p.deliveredFor)} pts for this team{p.surplus != null ? ` · ${dc.basis === 'expected' ? `${p.surplus >= 0 ? '+' : ''}${f1(p.surplus)} vs expected` : `${p.surplus > 0 ? '+' : ''}${p.surplus} places`}` : ''}</span></li>)}</ul>
         <p className="muted small">Original grade from {c.season} production; it never changes with later trades.</p>
         {V.vals && <><div className="eyebrow" style={{ marginTop: 8 }}>Where are they now? · as of {new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</div><ul className="small">{[...gr.picks].sort((a, b) => a.pickNo - b.pickNo).map((p) => { const v = V.vals!.get(p.pid); const holder = V.cur?.rosters.find((r) => [...(r.players ?? []), ...(r.taxi ?? []), ...(r.reserve ?? [])].includes(p.pid)); const ht = holder && S.sd?.teams.find((t) => t.rosterId === holder.roster_id);
           return <li key={p.e.id}>{nm(p.pid)} <span className="muted">· {holder ? (holder.roster_id === rid ? 'still here' : `now with ${ht ? teamPeopleLabel(ht.people) : 'another team'}`) : 'not on a GLDL roster'}{v ? ` · Trade value ${Math.round(v.trade)}` : ''}</span></li>; })}</ul></>}</> : <p className="small">No selections.</p> });
@@ -238,70 +238,8 @@ function Donut({ parts, total }: { parts: number[]; total: number }) {
   return <svg viewBox="0 0 100 100" style={{ width: 120, float: 'right' }} role="img" aria-label="Share of starter points">{segs.map((s, i) => s.a1 - s.a0 > 0.001 && <path key={i} d={`M${pt(s.a0, 46)} A46 46 0 ${s.a1 - s.a0 > Math.PI ? 1 : 0} 1 ${pt(s.a1, 46)} L${pt(s.a1, 28)} A28 28 0 ${s.a1 - s.a0 > Math.PI ? 1 : 0} 0 ${pt(s.a0, 28)} Z`} fill={s.c} />)}</svg>;
 }
 
-/** Season Wrapped: the same seven cards, one at a time, with swipe, keys, autoplay and a shareable link. Never posts anything. */
-export function Wrapped() {
-  const { season = '', rid = '0' } = useParams();
-  const S = useStories(season);
-  const cards = useCards(S, Number(rid));
-  const [cmp, setCmp] = useState<'none' | 'all' | number>('none');
-  const otherCards = useCards(S, typeof cmp === 'number' ? cmp : Number(rid));
-  const V = useAssets();
-  const nav = useNavigate();
-  const [qs] = useSearchParams();
-  const [i, setI] = useState(() => Math.max(0, Number(qs.get('card')) || 0));
-  const [play, setPlay] = useState(true);
-  const [copied, setCopied] = useState(false);
-  const touch = useRef<number | null>(null);
-  const n = cards?.length ?? 0;
-  useEffect(() => { if (n && i >= n) setI(n - 1); }, [n, i]);
-  useEffect(() => { if (!play || !n) return; const t = setTimeout(() => setI((x) => (x + 1 < n ? x + 1 : x)), 6000); return () => clearTimeout(t); }, [i, play, n]);
-  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'ArrowRight') setI((x) => Math.min(n - 1, x + 1)); if (e.key === 'ArrowLeft') setI((x) => Math.max(0, x - 1)); if (e.key === ' ') { e.preventDefault(); setPlay((p) => !p); } if (e.key === 'Escape') nav(-1); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [n, nav]);
-  const t = S.sd?.teams.find((x) => x.rosterId === Number(rid));
-  const share = async () => { const url = `${location.origin}${location.pathname}#/wrapped/${season}/${rid}?card=${i}`; try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { prompt('Copy this link', url); } };
-  return (
-    <div className="wrapped" onTouchStart={(e) => { touch.current = e.touches[0].clientX; }} onTouchEnd={(e) => { if (touch.current == null) return; const d = e.changedTouches[0].clientX - touch.current; if (Math.abs(d) > 40) setI((x) => Math.max(0, Math.min(n - 1, x + (d < 0 ? 1 : -1)))); touch.current = null; }}>
-      <div className="wr-top">
-        <Link to={`/league/around?season=${season}&team=${rid}&tab=report`} className="eyebrow">‹ Around the League</Link>
-        <div className="wr-dots">{Array.from({ length: n }, (_, k) => <button key={k} aria-label={`Card ${k + 1}`} className={k === i ? 'on' : k < i ? 'seen' : ''} onClick={() => setI(k)} />)}</div>
-      </div>
-      <div className="eyebrow">{season} · {S.partial ? 'Season so far' : 'Season Wrapped'}</div>
-      <h1 style={{ margin: '2px 0 8px' }}>{t ? <span className="who"><TeamBadge people={t.people} size="sm" />{teamPeopleLabel(t.people)}</span> : ''}</h1>
-      {S.ctx && !S.hasLineups ? <NoLineups season={season} /> : !cards ? <Skeleton rows={4} /> : (
-        <div className={typeof cmp === 'number' ? 'wr-pair' : ''}>
-          <section className="card pad wr-card" key={i} aria-live="polite">
-            <div className="eyebrow">{i + 1} / {n} · {cards[i].title}</div>
-            <div className="story-big">{cards[i].big}</div>
-            <h2 style={{ marginTop: 0 }}>{cards[i].headline}</h2>
-            {cards[i].body}
-          </section>
-          {typeof cmp === 'number' && otherCards?.[i] && <section className="card pad wr-card" key={`o${i}`}>
-            <div className="eyebrow">{teamPeopleLabel(S.sd?.teams.find((x) => x.rosterId === cmp)?.people ?? [])} · {otherCards[i].title}</div>
-            <div className="story-big">{otherCards[i].big}</div>
-            <h2 style={{ marginTop: 0 }}>{otherCards[i].headline}</h2>
-            {otherCards[i].body}
-          </section>}
-        </div>
-      )}
-      {cards && S.ctx && S.hasLineups && cmp === 'all' && <CompareAll S={S} V={V} cardKey={cards[i].key} me={Number(rid)} />}
-      <div className="chips" style={{ justifyContent: 'center', marginTop: 10 }}>
-        <button className="chip" disabled={i === 0} onClick={() => setI(i - 1)}>‹ Previous</button>
-        <button className="chip" onClick={() => setPlay(!play)} aria-pressed={!play}>{play ? 'Pause' : 'Play'}</button>
-        <button className="chip" disabled={i >= n - 1} onClick={() => setI(i + 1)}>Next ›</button>
-        <button className="chip" onClick={share}>{copied ? 'Link copied' : 'Copy link to this card'}</button>
-      </div>
-      <div className="chips" style={{ justifyContent: 'center', marginTop: 6, alignItems: 'center' }}>
-        <span className="eyebrow">Compare</span>
-        <button className={`chip ${cmp === 'none' ? 'on' : ''}`} onClick={() => setCmp('none')}>Off</button>
-        <button className={`chip ${cmp === 'all' ? 'on' : ''}`} onClick={() => { setCmp('all'); setPlay(false); }}>Every team</button>
-        <select aria-label="Compare with one team" value={typeof cmp === 'number' ? cmp : ''} onChange={(e) => { if (e.target.value) { setCmp(Number(e.target.value)); setPlay(false); } }}><option value="">One team…</option>{S.sd?.teams.filter((x) => x.rosterId !== Number(rid)).map((x) => <option key={x.rosterId} value={x.rosterId}>{teamPeopleLabel(x.people)}</option>)}</select>
-      </div>
-      <p className="muted small" style={{ textAlign: 'center' }}>Swipe or use ← → keys · space pauses. Nothing is posted anywhere; sharing only copies a link.</p>
-    </div>
-  );
-}
-
 /** The current card's story for every team, ranked, with this team highlighted. */
-function CompareAll({ S, V, cardKey, me }: { S: S; V: ReturnType<typeof useAssets>; cardKey: string; me: number }) {
+export function CompareAll({ S, V, cardKey, me }: { S: S; V: ReturnType<typeof useAssets>; cardKey: string; me: number }) {
   const c = S.ctx!, sd = S.sd!;
   const nm = (pid: string) => playerName(S.players.data, pid);
   const dc = draftClass(c, S.moves.data!.events, S.lastWeek || c.regWeeks); const gr = gradeClasses(dc.rows);
@@ -312,9 +250,9 @@ function CompareAll({ S, V, cardKey, me }: { S: S; V: ReturnType<typeof useAsset
     switch (cardKey) {
       case 'core': { const co = core(st); return { t, text: `${pctS(co.top5)} from top 5${co.list[0] ? ` · led by ${nm(co.list[0].pid)}` : ''}`, score: co.top5 ?? 0 }; }
       case 'dead': { const d = deadWeight(c, t.rosterId).raw[0]; return { t, text: d ? `${nm(d.pid)} · ${f1(d.pps)} a start` : 'nobody qualified', score: d ? -d.pps : -99 }; }
-      case 'mvp': { const m = weeklyMvps(c, t.rosterId).most; return { t, text: m ? `${nm(m.pid)} led ${m.weeks} weeks` : '—', score: m?.weeks ?? 0 }; }
+      case 'mvp': { const m = weeklyMvps(c, t.rosterId).most; return { t, text: m ? `${nm(m.pid)} led ${plural(m.weeks, 'week')}` : '—', score: m?.weeks ?? 0 }; }
       case 'wire': { const r = closeRecord(close, t.rosterId); return { t, text: `${r.w}–${r.l}${r.t ? `–${r.t}` : ''} in close games`, score: r.w - r.l + r.w * 0.01 }; }
-      case 'awards': case 'draft': { const g = gr.find((x) => x.rid === t.rosterId); return { t, text: g ? `${g.grade ?? 'Too few'} · ${g.picks.length} picks` : 'No selections', score: g ? g.avg : -1e9 }; }
+      case 'awards': case 'draft': { const g = gr.find((x) => x.rid === t.rosterId); return { t, text: g ? `${g.grade ?? 'Too few'} · ${plural(g.picks.length, 'pick')}` : 'No selections', score: g ? g.avg : -1e9 }; }
       case 'outlook': { const x = str?.find((y) => y.team.rosterId === t.rosterId); return { t, text: x ? `${windowLabel(x.winNowRank, x.longTermRank, coreAge(st, (pid) => V.vals!.get(pid)?.age), str!.length)} · now ${x.winNowRank} · later ${x.longTermRank}` : '—', score: x ? -x.winNowRank - x.longTermRank : 0 }; }
       default: return { t, text: '—', score: 0 };
     }
@@ -368,7 +306,7 @@ export function aroundItems(all: AllData, moves: MovesData | undefined, players?
   const recs = sd.teams.map((t) => ({ t, r: closeRecord(closeGames(c), t.rosterId) })).filter((x) => x.r.games.length >= 2);
   const clutch = [...recs].sort((a, b) => b.r.w - b.r.l - (a.r.w - a.r.l))[0]; const unlucky = [...recs].sort((a, b) => a.r.w - a.r.l - (b.r.w - b.r.l))[0];
   if (clutch && clutch.r.w > clutch.r.l) out.push({ tag: 'Clutch', text: `${nmT(clutch.t)} is ${clutch.r.w}–${clutch.r.l} in games decided by under 10`, to: `/league/around?team=${clutch.t.rosterId}&tab=report` });
-  if (unlucky && unlucky !== clutch && unlucky.r.l > unlucky.r.w) out.push({ tag: 'Heartbreak', text: `${nmT(unlucky.t)} has lost ${unlucky.r.l} games by under 10`, to: `/league/around?team=${unlucky.t.rosterId}&tab=report` });
+  if (unlucky && unlucky !== clutch && unlucky.r.l > unlucky.r.w) out.push({ tag: 'Heartbreak', text: `${nmT(unlucky.t)} has lost ${plural(unlucky.r.l, 'game')} by under 10`, to: `/league/around?team=${unlucky.t.rosterId}&tab=report` });
   const pa = [...sd.teams].sort((a, b) => b.pa - a.pa)[0];
   if (pa) out.push({ tag: 'Season', text: `Nobody has faced tougher opponents than ${teamPeopleLabel(pa.people)}: ${f2(pa.pa)} points against`, to: `/team/${sd.season}/${pa.rosterId}` });
   return out;

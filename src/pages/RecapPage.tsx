@@ -13,6 +13,7 @@ import { playerName, playerPositions } from '../lib/allData';
 import { DataStatus, MatchCard, matchupLink, h2hLink } from '../components/ui';
 import { Skeleton, TeamBadge } from '../components/kit';
 import { WeeklyAwards } from './HomeParts';
+import { LeagueWrap } from '../components/LeagueWrap';
 
 const f2 = (x: number) => margin(x);
 
@@ -68,7 +69,7 @@ export default function RecapPage() {
   const pos = (pid: string) => playerPositions(players.data, pid)[0] ?? '';
   const card = (s: MatchStory, big = false) => (
     <div key={s.game.id} className={`card pad recap-story ${big ? 'gotw' : ''}`}>
-      {big && <div className="eyebrow" style={{ color: 'var(--s4)' }}>Game of the Week</div>}
+      {big && <div className="eyebrow" style={{ color: 'var(--deadline-ink)' }}>Game of the Week</div>}
       <MatchCard head={`${s.game.type === 'regular' ? `Week ${week}` : s.game.label ?? 'Playoffs'}${s.game.weeks.length > 1 ? ' · two-week total' : ''}`} status="final" a={s.game.a} b={s.game.b} winner={s.game.winner}
         to={s.game.type === 'regular' ? matchupLink(season, week, s.game.id.split('-').pop()!) : h2hLink(s.game.a.people, s.game.b.people)} />
       <p style={{ fontSize: big ? 15 : 14, margin: '8px 0 0' }}>{s.text}</p>
@@ -94,6 +95,7 @@ export default function RecapPage() {
               <h2>{r.headline}</h2>
               <p>{r.dek}</p>
             </header>
+            <LeagueWrap season={season} week={week} />
             <ScoreBars games={seasonGames.filter((g) => g.final && g.weeks.length === 1 && g.weeks[0] === week)} median={r.median} label={lbl} />
             <div className="grid g2">
               <div>
@@ -149,7 +151,7 @@ export default function RecapPage() {
 
 /** Every team's score this week, highest first, with the league median marked. */
 function ScoreBars({ games, median, label }: { games: Game[]; median: number; label: (rid: number) => string }) {
-  const sides = games.flatMap((g) => [{ s: g.a, won: g.winner === 'a' }, { s: g.b, won: g.winner === 'b' }]).sort((a, b) => b.s.points - a.s.points);
+  const sides = games.flatMap((g) => [{ g, s: g.a, won: g.winner === 'a' }, { g, s: g.b, won: g.winner === 'b' }]).sort((a, b) => b.s.points - a.s.points);
   if (!sides.length) return null;
   const max = Math.max(...sides.map((x) => x.s.points), 1);
   return (
@@ -157,11 +159,11 @@ function ScoreBars({ games, median, label }: { games: Game[]; median: number; la
       <div className="sechead" style={{ marginTop: 0 }}><h3>The scoreboard</h3><span className="eyebrow">Dashed line: league median {median.toFixed(dp())}</span></div>
       <div className="sbars">
         {sides.map((x) => (
-          <div key={x.s.rosterId} className="sbar-row">
+          <Link key={x.s.rosterId} className="sbar-row" to={matchupLink(x.g.season, x.g.weeks[0], x.g.id.split('-').pop()!)} aria-label={`${label(x.s.rosterId)} ${x.s.points.toFixed(dp())}, open the matchup`}>
             <span className="sbar-name">{label(x.s.rosterId)}</span>
             <span className="sbar-track"><i className={x.won ? 'won' : ''} style={{ width: `${(x.s.points / max) * 100}%` }} /><em style={{ left: `${(median / max) * 100}%` }} /></span>
             <b className="mono">{x.s.points.toFixed(dp())}</b>
-          </div>
+          </Link>
         ))}
       </div>
       <p className="muted small" style={{ margin: '6px 0 0' }}>Darker bars won their game.</p>

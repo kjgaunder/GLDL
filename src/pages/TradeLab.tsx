@@ -8,6 +8,7 @@ import { playerName } from '../lib/allData';
 import { standings, teamPeopleLabel, type SeasonData, type Team } from '../lib/model';
 import { pickValue, type PVal, type VPos } from '../lib/values';
 import { teamStrength, ValueNote, type Strength } from './Rosters';
+import { DealExtras, savedDeals, toggleSaved } from './TradeCenter';
 import { useMyPerson } from '../lib/gameday';
 import { DataTable, Skeleton, TeamBadge } from '../components/kit';
 import { DataStatus } from '../components/ui';
@@ -133,7 +134,7 @@ function Builder({ A, sp, set }: { A: LabData; sp: URLSearchParams; set: (k: str
             <span className="muted small">gets {Math.round(x.vin).toLocaleString()} · gives {Math.round(x.vout).toLocaleString()}</span>
             <span className={`mono ${Math.abs(x.net) / big <= 0.1 ? '' : x.net > 0 ? 'up' : 'down'}`}>{x.net >= 0 ? '+' : '−'}{Math.round(Math.abs(x.net)).toLocaleString()}</span></div>))}</div>
         <div className="tm-verdict">{!moved.length ? 'Tap players or picks on any team to move them.' : fair ? 'Every team is within 10%: even by the model.' : <><b>{teamPeopleLabel(winner.t.people)}</b> comes out ahead{two ? '' : `; ${teamPeopleLabel(loser.t.people)} gives up the most`}.</>}</div>
-        {balancers.length > 0 && <div className="muted" style={{ fontSize: 13 }}>To even it, {name(winner.r)} could add: {balancers.map((x, i) => <span key={x.id}>{i > 0 && ', '}<button className="linkbtn" onClick={() => toggle(x.id)}>{x.label} ({Math.round(lv(x))})</button></span>)}</div>}
+        {balancers.length > 0 && <div className="muted" style={{ fontSize: 13 }}>Counteroffer: to even it, {name(winner.r)} could add: {balancers.map((x, i) => <span key={x.id}>{i > 0 && ', '}<button className="linkbtn" onClick={() => toggle(x.id)}>{x.label} ({Math.round(lv(x))})</button></span>)}</div>}
       </div>
       <QuickAdd cur={cur} assets={A.assets} rids={rids} moves={moves} onAdd={(id, owner) => {
         // bring the owner into the deal if needed (replacing the empty second team when nothing is moved yet), then send the asset to another team
@@ -147,6 +148,7 @@ function Builder({ A, sp, set }: { A: LabData; sp: URLSearchParams; set: (k: str
         {rids.length < cur.teams.length && <button className="chip" onClick={addTeam}>+ Add a team</button>}
         {two && <button className="chip" onClick={() => write(moves, [rids[1], rids[0]])}>⇄ Swap sides</button>}
         <button className="chip" onClick={copy}>{copied ? 'Link copied' : 'Copy link'}</button>
+        {moves.size > 0 && <SaveScenario title={sides.map((x) => `${name(x.r).split(' ')[0]} gets ${x.inn.map((a) => a.label).join(' + ') || 'nothing'}`).join(' · ')} />}
         {moves.size > 0 && <button className="chip" onClick={() => write(new Map())}>Start over</button>}
       </div>
       {lens === 'win' && <p className="muted small" style={{ margin: '0 0 8px' }}>This season only: picks count as zero.</p>}
@@ -158,6 +160,7 @@ function Builder({ A, sp, set }: { A: LabData; sp: URLSearchParams; set: (k: str
             destOf={(id) => moves.get(id)} onDest={setDest} onRemove={rids.length > 2 ? () => removeTeam(r) : undefined} />
         ))}
       </div>
+      <DealExtras sides={sides.map((x) => ({ r: x.r, out: x.out, inn: x.inn, vin: x.vin, vout: x.vout }))} lists={lists} vals={A.vals!} name={name} />
       <ImpactTable cur={cur} vals={A.vals!} sides={sides.map((x) => ({ rid: x.r, out: x.out.map((a) => a.id), inn: x.inn.map((a) => a.id) }))} />
       <ValueNote />
     </>
@@ -185,7 +188,7 @@ function ImpactTable({ cur, vals, sides }: { cur: SeasonData; vals: Map<string, 
       <div className="sechead"><h3>What each roster actually gains</h3></div>
       <div className="tbl-wrap card"><table className="tbl">
         <thead><tr><th>Team</th><th className="num">Best lineup</th><th className="num">Best 20</th>{(['QB', 'RB', 'WR', 'TE'] as VPos[]).map((p) => <th key={p} className="num">{p} rank</th>)}<th className="num">Spots</th></tr></thead>
-        <tbody>{rows.map((r) => <tr key={r.x.rid}><td className="mgr">{teamPeopleLabel(r.a.team.people)}</td><td className={`num ${r.win > 0 ? 'up' : r.win < 0 ? 'down' : ''}`}>{f(r.win)}</td><td className={`num ${r.keep > 0 ? 'up' : r.keep < 0 ? 'down' : ''}`}>{f(r.keep)}</td>{(['QB', 'RB', 'WR', 'TE'] as VPos[]).map((p) => <td key={p} className="num">{fmt(r.b, r.a, p)}</td>)}<td className="num">{r.spots > 0 ? `+${r.spots}` : r.spots}</td></tr>)}</tbody>
+        <tbody>{rows.map((r) => <tr key={r.x.rid}><td className="mgr"><Link to={`/team/${cur.season}/${r.x.rid}`} style={{ color: 'inherit' }}>{teamPeopleLabel(r.a.team.people)}</Link></td><td className={`num ${r.win > 0 ? 'up' : r.win < 0 ? 'down' : ''}`}>{f(r.win)}</td><td className={`num ${r.keep > 0 ? 'up' : r.keep < 0 ? 'down' : ''}`}>{f(r.keep)}</td>{(['QB', 'RB', 'WR', 'TE'] as VPos[]).map((p) => <td key={p} className="num">{fmt(r.b, r.a, p)}</td>)}<td className="num">{r.spots > 0 ? `+${r.spots}` : r.spots}</td></tr>)}</tbody>
       </table></div>
       <p className="muted small" style={{ margin: '6px 0 0' }}>Best lineup: change in the lineup this team would start (this-season values). Best 20: change in its top 20 by long-term value, the most anyone can keep. Extra depth adds nothing to either, which is how a pile of bench players fails to buy a star.</p>
     </section>
@@ -386,4 +389,11 @@ function QuickAdd({ cur, assets, rids, moves, onAdd }: { cur: SeasonData; assets
         </button>); })}</div>}
     </div>
   );
+}
+
+/** Save the deal in this browser (the link itself is the deal). */
+function SaveScenario({ title }: { title: string }) {
+  const link = `${location.hash.replace(/^#/, '')}`;
+  const [on, setOn] = useState(() => savedDeals().some((x) => x.link === link));
+  return <button className={`chip ${on ? 'on' : ''}`} onClick={() => setOn(toggleSaved({ link, title }))}>{on ? 'Saved ✓' : 'Save scenario'}</button>;
 }

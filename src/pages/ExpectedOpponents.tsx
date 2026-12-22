@@ -1,3 +1,4 @@
+import { plural } from '../lib/format';
 import { Link } from 'react-router-dom';
 import { useLeague } from '../lib/context';
 import { standings, type SeasonData, type Game } from '../lib/model';
@@ -27,7 +28,7 @@ export function ExpectedOpponents({ cur, games, nextSeason }: { cur: SeasonData;
         {rows.map((r) => (
           <div key={r.team} className="card pad">
             <div className="who"><TeamBadge people={t(r.team).people} size="sm" /><b>{nm(r.team)}</b></div>
-            <div className="muted" style={{ fontSize: 12 }}>{DIVISIONS[r.division - 1]?.name} · seed {r.seed} · {r.games} games</div>
+            <div className="muted" style={{ fontSize: 12 }}>{DIVISIONS[r.division - 1]?.name} · seed {r.seed} · {plural(r.games, 'game')}</div>
             <div style={{ fontSize: 13, marginTop: 6 }}><span className="eyebrow">Week 1 rival ×2</span><div><b>{nm(r.rival)}</b></div></div>
             <div style={{ fontSize: 13, marginTop: 4 }}><span className="eyebrow">Division ×2</span><div>{r.divisionOpps.map(nm).join(', ')}</div></div>
             <div style={{ fontSize: 13, marginTop: 4 }}><span className="eyebrow">Once</span><div>{r.others.map(nm).join(', ')}</div></div>

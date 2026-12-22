@@ -2,13 +2,14 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import { decMode, setDecMode, DEC_LABELS, type DecMode } from '../lib/format';
 
-import { BookOpen, CalendarBlank, CheckSquare, Gavel, Handshake, Ticket, UserCircle, WifiHigh, type Icon } from '@phosphor-icons/react';
+import { BookOpen, CalendarBlank, CheckSquare, Gavel, Handshake, Ticket, UserCircle, WifiHigh, type Icon } from '../components/icons';
 import { allEvents } from '../lib/calendar';
 import { useNow } from '../lib/hooks';
 
 type Item = { to: string; title: string; sub: string; icon: Icon; event?: string };
 const MAIN: Item[] = [
   { to: '/rules', title: 'Rulebook', sub: 'Quick answers and every rule', icon: BookOpen },
+  { to: '/pages', title: 'Every page', sub: 'All stats, history and tools in one list', icon: BookOpen },
   { to: '/calendar', title: 'Calendar', sub: 'Every date in one place', icon: CalendarBlank },
   { to: '/vote', title: 'Votes & proposals', sub: 'Ballots, results, suggest a change', icon: Gavel },
   { to: '/meeting', title: 'Annual meeting', sub: 'Step by step on meeting night', icon: Handshake, event: 'meeting' },

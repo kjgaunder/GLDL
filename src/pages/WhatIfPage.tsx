@@ -1,4 +1,5 @@
 import { dp } from '../lib/format';
+import { Link } from 'react-router-dom';
 import { useMemo } from 'react';
 import { useAll, usePlayers, useSeasonParam } from './exploreData';
 import { WhatIf } from './Insights';
@@ -114,7 +115,7 @@ function SwapGrid({ games, keys, nm, team }: { games: WGame[]; keys: string[]; n
       <div className="tbl-wrap card"><table className="tbl swapg">
         <thead><tr><th>Scores of ↓ / schedule of →</th>{order.map((b) => <th key={b} className="num"><TeamBadge people={team(b).people} size="sm" /></th>)}</tr></thead>
         <tbody>{order.map((a) => { const row = grid.get(a)!; const ws = order.map((b) => row.get(b)!.w); const hi = Math.max(...ws), lo = Math.min(...ws);
-          return <tr key={a}><td className="mgr"><span className="who"><TeamBadge people={team(a).people} size="sm" />{nm(a)}</span></td>{order.map((b) => { const r = row.get(b)!; return <td key={b} className={`num ${a === b ? 'diag' : ''} ${r.w === hi && hi !== lo ? 'best' : r.w === lo && hi !== lo ? 'worst' : ''}`} title={`${nm(a)} with ${nm(b)}’s schedule: ${rec(r.w, r.l, r.t)}`}>{rec(r.w, r.l, r.t)}</td>; })}</tr>; })}</tbody>
+          return <tr key={a}><td className="mgr"><Link to={`/team/${team(a).season}/${team(a).rosterId}`} className="who" style={{ color: 'inherit' }}><TeamBadge people={team(a).people} size="sm" />{nm(a)}</Link></td>{order.map((b) => { const r = row.get(b)!; return <td key={b} className={`num ${a === b ? 'diag' : ''} ${r.w === hi && hi !== lo ? 'best' : r.w === lo && hi !== lo ? 'worst' : ''}`} title={`${nm(a)} with ${nm(b)}’s schedule: ${rec(r.w, r.l, r.t)}`}>{rec(r.w, r.l, r.t)}</td>; })}</tr>; })}</tbody>
       </table></div>
       <div className="wif-list">{summary.map((x) => (
         <div key={x.a} className="card pad small"><b>{nm(x.a)}</b>: actual {rec(x.actual.w, x.actual.l, x.actual.t)}. Best with {nm(x.best[0])}’s schedule ({rec(x.best[1].w, x.best[1].l, x.best[1].t)}), worst with {nm(x.worst[0])}’s ({rec(x.worst[1].w, x.worst[1].l, x.worst[1].t)}).</div>

@@ -1,4 +1,4 @@
-import { dp } from '../lib/format';
+import { dp, plural } from '../lib/format';
 // Head-to-head for everyone at once: the record grid between every pair of managers, plus each head-to-head
 // stat (averages, biggest wins, closest games, highest combined, streaks, recent form) ranked across all pairs.
 import { Link, useSearchParams } from 'react-router-dom';
@@ -30,7 +30,7 @@ export default function H2HLeague() {
     const r = rowsOf(a, b, h.games);
     if (!r.length) continue;
     const pairLink = `/explore/h2h?a=${a}&b=${b}`;
-    if (stat === 'avg') { const ma = r.reduce((s, x) => s + x.pa, 0) / r.length, mb = r.reduce((s, x) => s + x.pb, 0) / r.length; items.push({ key: a + b, who: `${nm(a)} vs ${nm(b)}`, text: `${ma.toFixed(dp())} – ${mb.toFixed(dp())}`, sub: `${r.length} games`, to: pairLink, score: ma + mb }); }
+    if (stat === 'avg') { const ma = r.reduce((s, x) => s + x.pa, 0) / r.length, mb = r.reduce((s, x) => s + x.pb, 0) / r.length; items.push({ key: a + b, who: `${nm(a)} vs ${nm(b)}`, text: `${ma.toFixed(dp())} – ${mb.toFixed(dp())}`, sub: `${plural(r.length, 'game')}`, to: pairLink, score: ma + mb }); }
     if (stat === 'big') for (const x of r) items.push({ key: x.g.id, who: x.d > 0 ? `${nm(a)} over ${nm(b)}` : `${nm(b)} over ${nm(a)}`, text: `+${Math.abs(x.d).toFixed(dp())}`, sub: `${x.g.season} Wk ${x.g.weeks.join('–')} · ${Math.max(x.pa, x.pb).toFixed(dp())}–${Math.min(x.pa, x.pb).toFixed(dp())}`, to: link(x.g), score: Math.abs(x.d) });
     if (stat === 'close') for (const x of r) items.push({ key: x.g.id, who: x.d >= 0 ? `${nm(a)} over ${nm(b)}` : `${nm(b)} over ${nm(a)}`, text: Math.abs(x.d).toFixed(dp()), sub: `${x.g.season} Wk ${x.g.weeks.join('–')} · ${Math.max(x.pa, x.pb).toFixed(dp())}–${Math.min(x.pa, x.pb).toFixed(dp())}`, to: link(x.g), score: -Math.abs(x.d) });
     if (stat === 'high') for (const x of r) items.push({ key: x.g.id, who: `${nm(a)} & ${nm(b)}`, text: (x.pa + x.pb).toFixed(dp()), sub: `${x.g.season} Wk ${x.g.weeks.join('–')} · ${x.pa.toFixed(dp())}–${x.pb.toFixed(dp())}`, to: link(x.g), score: x.pa + x.pb });
@@ -48,7 +48,7 @@ export default function H2HLeague() {
         <>
           <div className="tbl-wrap card"><table className="tbl h2h-matrix" data-nosort>
             <thead><tr><th>Record of ↓ vs →</th>{people.map((p) => <th key={p} className="num" title={nm(p)}>{nm(p).split(' ').map((w) => w[0]).join('')}</th>)}</tr></thead>
-            <tbody>{people.map((a) => <tr key={a}><td className="mgr">{nm(a)}</td>{people.map((b) => { if (a === b) return <td key={b} className="num muted">—</td>; const r = rec(a, b); return <td key={b} className="num" style={{ background: r.n ? `hsl(${r.w > r.l ? 140 : r.w < r.l ? 5 : 45} 55% 45% / ${0.08 + Math.min(0.3, Math.abs(r.w - r.l) * 0.06)})` : undefined }}>{r.n ? <Link to={`/explore/h2h?a=${a}&b=${b}`} style={{ color: 'inherit' }}>{r.w}–{r.l}</Link> : <span className="muted">·</span>}</td>; })}</tr>)}</tbody>
+            <tbody>{people.map((a) => <tr key={a}><td className="mgr"><Link to={`/explore/manager/${a}`} style={{ color: 'inherit' }}>{nm(a)}</Link></td>{people.map((b) => { if (a === b) return <td key={b} className="num muted">—</td>; const r = rec(a, b); return <td key={b} className="num" style={{ background: r.n ? `hsl(${r.w > r.l ? 140 : r.w < r.l ? 5 : 45} 55% 45% / ${0.08 + Math.min(0.3, Math.abs(r.w - r.l) * 0.06)})` : undefined }}>{r.n ? <Link to={`/explore/h2h?a=${a}&b=${b}`} style={{ color: 'inherit' }}>{r.w}–{r.l}</Link> : <span className="muted">·</span>}</td>; })}</tr>)}</tbody>
           </table></div>
           <p className="muted small">Each cell is the row manager’s record against the column manager (columns use initials), regular season and playoffs together (2022 on). Tap a cell for that rivalry.</p>
         </>
