@@ -20,7 +20,7 @@ const sorted = (rows: AwardRow[]) => [...rows].sort((a, b) => b.season.localeCom
 export function managerAwardBadges(rows: AwardRow[], person: PersonId): Badge[] {
   return sorted(rows).flatMap((r) => r.winners.filter((w) => w.people.includes(person)).slice(0, 1).map((w): Badge => ({
     id: `aw-${r.season}-${r.award}`, label: label(r),
-    detail: PLAYER_AWARDS.has(r.award) ? `${playerOf(w)} on their team${r.note ? ` · ${r.note}` : ''}` : r.note ?? 'Recorded by the League Officials',
+    detail: PLAYER_AWARDS.has(r.award) ? `${playerOf(w)} on the team${r.note ? ` · ${r.note}` : ''}` : r.note ?? 'Recorded by the League Officials',
     tier: r.award === 'Unluckiest Team' ? 'milestone' : 'gold', icon: ICON[r.award] ?? 'trophy', to: '/hall', seasons: [r.season],
   })));
 }

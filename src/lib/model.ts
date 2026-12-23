@@ -23,6 +23,10 @@ export interface Game {
   id: string; season: string; weeks: number[]; type: 'regular' | 'playoff' | 'consolation';
   label?: string; a: Side; b: Side; winner: 'a' | 'b' | 'tie' | null; final: boolean; note?: string;
   state?: GameState;
+  /** Each week of the game: Sleeper's matchup number and both scores that week (two entries for a two-week round). */
+  legs?: { week: number; mid: number | null; a: number; b: number }[];
+  /** Set on one week of a two-week game (see weekly() in games.ts): which week, and the whole game. */
+  leg?: { n: number; of: number; series: Game };
 }
 /** A week has kicked off once any roster has a point (or a negative score) in it. Before kickoff Sleeper sends
  *  every lineup with zeros, which must never read as a played week. */
@@ -36,6 +40,15 @@ export function personName(id: PersonId) {
   return personById(id)?.name ?? id;
 }
 export const teamPeopleLabel = (people: PersonId[]) => people.map(personName).join(' & ');
+// first names more than one owner has had (the two Kyles, the two Jakes), so short names always say which one
+const FIRST = PEOPLE.map((p) => p.name.split(' ')[0]);
+const SHARED = new Set(FIRST.filter((f, i) => FIRST.indexOf(f) !== i));
+/** A short name that's never ambiguous: "Alex", "Kyle G.", "Jake T." */
+export const shortPerson = (id: PersonId) => { const [f, ...rest] = personName(id).split(' '); return SHARED.has(f) && rest.length ? `${f} ${rest[rest.length - 1][0]}.` : f; };
+/** A team's owners, short: "Kyle G.", "Curtis & Josiah". */
+export const shortPeople = (people: PersonId[]) => people.map(shortPerson).join(' & ');
+/** The same from a full label: "Kyle Gaunder" → "Kyle G.", "Curtis Elliot & Josiah Goff" → "Curtis & Josiah". */
+export const shortLabel = (label: string) => label.split(' & ').map((n) => { const p = PEOPLE.find((x) => x.name === n); return p ? shortPerson(p.id) : n.split(' ')[0]; }).join(' & ');
 
 function mapUser(season: string, userId: string): PersonId | null {
   return SEASON_OWNER_OVERRIDES[season]?.[userId] ?? OWNER_MAP[userId] ?? null;
@@ -56,6 +69,7 @@ export function buildTeams(league: SLeague, users: SUser[], rosters: SRoster[]):
     t.people = [...t.people.filter((p) => !p.startsWith('unmapped:')), FALLBACK_PERSON];
     t.assumedOwner = true;
     t.joint = t.people.length > 1;
+    if (/^Roster \d+$/.test(t.teamName)) t.teamName = `${personName(FALLBACK_PERSON)}’s team`; // its name went with the account
   }
   return teams;
 }
@@ -154,7 +168,26 @@ export function h2hFromGames(games: Game[]): H2HGame[] {
   return games.filter((g) => g.type === 'regular' && g.final).map((g) => ({ a: g.a.key, b: g.b.key, aPts: g.a.points, bPts: g.b.points }));
 }
 
+/** Each team's record and points from just these games (finished regular-season ones). */
+export function recordsFrom(teams: Team[], games: Game[]): Team[] {
+  const m = new Map(teams.map((t) => [t.key, { ...t, wins: 0, losses: 0, ties: 0, pf: 0, pa: 0 }]));
+  for (const g of games) {
+    if (g.type !== 'regular' || !g.final) continue;
+    const a = m.get(g.a.key), b = m.get(g.b.key);
+    for (const [t, me, op] of [[a, g.a.points, g.b.points], [b, g.b.points, g.a.points]] as const) { if (!t) continue; t.pf += me; t.pa += op; if (me > op) t.wins++; else if (me < op) t.losses++; else t.ties++; }
+  }
+  return teams.map((t) => { const x = m.get(t.key)!; return { ...x, pf: Math.round(x.pf * 100) / 100, pa: Math.round(x.pa * 100) / 100 }; });
+}
+/** Standings as they stood after just these games: a past week never borrows the season's final records. */
+export const standingsAt = (teams: Team[], games: Game[], coinFlips: string[] = []) => rankAll(recordsFrom(teams, games), games, coinFlips);
+
+/** The season's standings. Uses Sleeper's official records, unless `games` covers only part of the season. */
 export function standings(teams: Team[], games: Game[], coinFlips: string[] = []) {
+  const played = games.filter((g) => g.type === 'regular' && g.final);
+  const full = teams.reduce((n, t) => n + t.wins + t.losses + t.ties, 0);
+  return played.length && played.length * 2 < full ? standingsAt(teams, games, coinFlips) : rankAll(teams, games, coinFlips);
+}
+function rankAll(teams: Team[], games: Game[], coinFlips: string[]) {
   const h2h = h2hFromGames(games);
   const opts = { headToHead: rulesForSeason(teams[0]?.season ?? '2027').headToHead };
   const overall = rankC4(teams, h2h, coinFlips, opts);
@@ -192,7 +225,7 @@ export function lastSeasonWeek(league: SLeague, season: string): number {
 }
 
 /** Every game of a season, regular season and postseason, from Sleeper. */
-export interface SeasonGames { games: Game[]; raw: Record<number, SMatchup[]>; regularWeeks: number }
+export interface SeasonGames { games: Game[]; raw: Record<number, SMatchup[]>; regularWeeks: number; /** the season's weeks still to come: who plays whom, no scores */ ahead?: Record<number, SMatchup[]> }
 
 export async function loadGames(season: SeasonData, currentWeek: number, archived: boolean): Promise<SeasonGames> {
   const L = season.league;
@@ -209,9 +242,14 @@ export async function loadGames(season: SeasonData, currentWeek: number, archive
   const isFinal = (w: number) => archived || L.status === 'complete' || w < currentWeek;
   const stateOf = (w: number): GameState => (isFinal(w) ? 'final' : w === currentWeek && weekStarted(raw[w - 1]) ? 'live' : 'scheduled');
   const games: Game[] = [];
-  for (const w of weeks.filter((w) => w <= reg)) {
-    for (const p of pairWeek(season, w, raw[w - 1] ?? [])) {
-      games.push({ id: `${season.season}-w${w}-${p.matchupId}`, season: season.season, weeks: [w], type: 'regular', a: p.a, b: p.b, winner: isFinal(w) ? result(p.a.points, p.b.points) : null, final: isFinal(w), state: stateOf(w) });
+  // the rest of the regular-season schedule: who plays whom in the weeks still to come. Playoff odds, clinching, what a
+  // team needs and the strength of what's left all depend on it. Only the pairings are kept; those weeks have no scores.
+  const ahead = archived || L.status === 'complete' ? [] : Array.from({ length: Math.max(0, reg - lastWeek) }, (_, i) => lastWeek + 1 + i);
+  const coming = await Promise.all(ahead.map((w) => sleeper.matchups(season.leagueId, w, 6 * TTL.hour).then((r) => r.data ?? []).catch(() => [] as SMatchup[])));
+  const upcoming = ahead.map((w, i) => [w, coming[i].map((m) => ({ ...m, points: 0, custom_points: null }))] as const);
+  for (const [w, ms] of [...weeks.filter((w) => w <= reg).map((w) => [w, raw[w - 1] ?? []] as const), ...upcoming]) {
+    for (const p of pairWeek(season, w, ms)) {
+      games.push({ id: `${season.season}-w${w}-${p.matchupId}`, season: season.season, weeks: [w], type: 'regular', a: p.a, b: p.b, legs: [{ week: w, mid: Number(p.matchupId), a: p.a.points, b: p.b.points }], winner: isFinal(w) ? result(p.a.points, p.b.points) : null, final: isFinal(w), state: stateOf(w) });
     }
   }
   const teamSide = (rid: number, ws: number[]): Side => {
@@ -219,6 +257,12 @@ export async function loadGames(season: SeasonData, currentWeek: number, archive
     const points = ws.reduce((s, w) => { const m = ptsOf(w, rid); return s + (m ? m.custom_points ?? m.points ?? 0 : 0); }, 0);
     return { rosterId: rid, key: t.key, people: t.people, teamName: t.teamName, points: Math.round(points * 100) / 100 };
   };
+
+  // each week's scores, and the matchup number when Sleeper paired these two teams that week
+  const legsOf = (ra: number, rb: number, ws: number[]) => ws.map((w) => {
+    const x = ptsOf(w, ra), y = ptsOf(w, rb), p = (m?: SMatchup) => Math.round((m ? m.custom_points ?? m.points ?? 0 : 0) * 100) / 100;
+    return { week: w, mid: x?.matchup_id != null && x.matchup_id === y?.matchup_id ? x.matchup_id : null, a: p(x), b: p(y) };
+  });
 
   if (Number(season.season) >= DIVISIONAL_FROM) {
     const wm: Record<number, SMatchup[]> = {};
@@ -230,11 +274,11 @@ export async function loadGames(season: SeasonData, currentWeek: number, archive
       if (ws[0] > lastWeek) continue;
       const a = teamSide(rosterOf(g.a.key), ws), bb = teamSide(rosterOf(g.b.key), ws);
       const fin = g.status === 'final';
-      games.push({ id: `${season.season}-${g.id}`, season: season.season, weeks: ws, type: g.bracket === 'champ' ? 'playoff' : 'consolation', label: g.label, a, b: bb,
+      games.push({ id: `${season.season}-${g.id}`, season: season.season, weeks: ws, type: g.bracket === 'champ' ? 'playoff' : 'consolation', label: g.label, a, b: bb, legs: legsOf(a.rosterId, bb.rosterId, ws),
         winner: fin && g.winner ? (g.winner.key === g.a.key ? 'a' : 'b') : null, final: fin, note: g.tieRule, state: g.status });
     }
     applyLiveResults(season.season, games);
-    return { games, raw: rawMap, regularWeeks: reg };
+    return { games, raw: rawMap, regularWeeks: reg, ahead: Object.fromEntries(upcoming) };
   }
 
   const [wb, lb] = await Promise.all([
@@ -252,13 +296,13 @@ export async function loadGames(season: SeasonData, currentWeek: number, archive
         ? x.p === 1 ? 'Championship' : x.p === 3 ? 'Third place' : x.p === 5 ? 'Fifth place' : x.r === maxR ? 'Final round' : x.r === maxR - 1 ? 'Semifinal' : 'Quarterfinal'
         : x.p === 1 ? 'Toilet Bowl' : 'Consolation';
       const fin = ws.every(isFinal);
-      games.push({ id: `${season.season}-${kind[0]}${x.m}`, season: season.season, weeks: ws, type: kind, label, a, b, winner: fin ? result(a.points, b.points) : null, final: fin, state: fin ? 'final' : ws.some((w) => w === currentWeek && weekStarted(raw[w - 1])) ? 'live' : 'scheduled' });
+      games.push({ id: `${season.season}-${kind[0]}${x.m}`, season: season.season, weeks: ws, type: kind, label, a, b, legs: legsOf(x.t1, x.t2, ws), winner: fin ? result(a.points, b.points) : null, final: fin, state: fin ? 'final' : ws.some((w) => w === currentWeek && weekStarted(raw[w - 1])) ? 'live' : 'scheduled' });
     }
   };
   add(wb, 'playoff');
   add(lb, 'consolation');
   applyLiveResults(season.season, games);
-  return { games, raw: rawMap, regularWeeks: reg };
+  return { games, raw: rawMap, regularWeeks: reg, ahead: Object.fromEntries(upcoming) };
 }
 
 const rosterOf = (key: string) => Number(key.split(':')[1]);

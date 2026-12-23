@@ -61,6 +61,9 @@ export interface Fetched<T> { data: T; fetchedAt: number; fromCache: boolean; st
 // 404 for data that doesn't exist yet): the same error comes back at once. A Refresh (force) always retries.
 const failed = new Map<string, { t: number; e: unknown }>();
 const FAIL_HOLD = 45_000;
+/** Forget the failures, so the next request goes out right away: the connection is back, or someone asked. */
+export const retryNow = () => failed.clear();
+if (typeof window !== 'undefined') window.addEventListener('online', retryNow);
 
 /** Cached GET. Shares in-flight requests. Returns cached data when fresh unless force. */
 export async function get<T>(path: string, ttlMs: number, force = false): Promise<Fetched<T>> {

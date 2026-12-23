@@ -47,18 +47,23 @@ export function pointsSince(snaps: Snap[], r: number, since: number): number | n
   return Math.round((b.p - a.p) * 100) / 100;
 }
 
-/** The margin (a minus b) over time, grouped into at most `n` even time slices (the last snapshot in each). */
+/** The margin (a minus b) after each change in the matchup, thinned evenly to at most `n` points. Goes by order, not
+ *  by the clock: an NFL week is a few busy hours spread over five days. */
 export function marginSeries(snaps: Snap[], ra: number, rb: number, n = 40): { ts: number; m: number }[] {
-  const pts = snaps.map((s) => { const a = s.teams.find((t) => t.r === ra), b = s.teams.find((t) => t.r === rb); return a && b ? { ts: s.ts, m: Math.round((a.p - b.p) * 100) / 100 } : null; }).filter(Boolean) as { ts: number; m: number }[];
+  const pts: { ts: number; m: number }[] = [];
+  let pa = NaN, pb = NaN;
+  for (const s of snaps) {
+    const a = s.teams.find((t) => t.r === ra), b = s.teams.find((t) => t.r === rb);
+    if (!a || !b || (a.p === pa && b.p === pb)) continue;
+    pa = a.p; pb = b.p; pts.push({ ts: s.ts, m: Math.round((a.p - b.p) * 100) / 100 });
+  }
   if (pts.length <= n) return pts;
-  const t0 = pts[0].ts, span = pts[pts.length - 1].ts - t0 || 1;
-  const out: { ts: number; m: number }[] = [];
-  for (const p of pts) { const i = Math.min(n - 1, Math.floor(((p.ts - t0) / span) * n)); out[i] = p; }
-  return out.filter(Boolean);
+  return Array.from({ length: n }, (_, i) => pts[Math.round((i * (pts.length - 1)) / (n - 1))]);
 }
 
 export function leadChanges(events: LiveEvent[], ra: number, rb: number): number {
-  return events.filter((e) => e.kind === 'lead' && ((e.r === ra && e.opp === rb) || (e.r === rb && e.opp === ra))).length;
+  const both = (r: number, o: number | null) => (r === ra && o === rb) || (r === rb && o === ra);
+  return events.reduce((n, e) => n + Number(e.kind === 'lead' && both(e.r, e.opp)) + (e.also ?? []).filter((a) => a.kind === 'lead' && both(a.r, a.opp)).length, 0);
 }
 
 export interface PlayerRow { pid: string; r: number; pts: number }

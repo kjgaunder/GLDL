@@ -3,7 +3,8 @@ import type { Rng } from './schedule';
 
 export interface LotteryPick {
   pick_id: string; original_team: string; current_team: string; rank: number; // 7–10 overall
-  base: number; bonus: number; entries: number; traded: boolean; bonusKnown: boolean;
+  /** `bonus` counts only what's locked in; `bonusMax` is the most it can still become */
+  base: number; bonus: number; bonusMax: number; entries: number; traded: boolean; bonusKnown: boolean;
 }
 export interface DrawResult { slot: string; pick_id: string; original_team: string; current_team: string; entries: number; pool_total: number; ticket: number }
 
@@ -13,19 +14,19 @@ export const TRADED_LABEL = 'Traded pick · Base entries only';
 
 /**
  * Build the four lottery picks. nonPlayoff: the four non-playoff teams in overall regular-season order (7th→10th).
- * losersFinish: final placement 7–10 when the losers bracket is complete.
+ * losersFinish: final placement 7–10, or the [best, worst] placements still possible: a team that wins its opening game
+ * can't finish below 8th, so one bonus entry is already its own; a team that loses it can't earn any.
  * owner(orig): current owner of that team's first-round pick (traded picks go to current owners).
  */
-export function buildPicks(draftSeason: string, nonPlayoff: { team: string; roster: number }[], losersFinish: Record<string, number | undefined>, owner: (roster: number) => { team: string; traded: boolean }, label: (team: string) => string = (t) => t) {
+export function buildPicks(draftSeason: string, nonPlayoff: { team: string; roster: number }[], losersFinish: Record<string, number | [number, number] | undefined>, owner: (roster: number) => { team: string; traded: boolean }, label: (team: string) => string = (t) => t) {
   const flags: string[] = [];
   const picks: LotteryPick[] = nonPlayoff.map((t, i) => {
     const o = owner(t.roster);
-    const finish = losersFinish[t.team];
-    const earned = finish ? BONUS[finish] ?? 0 : 0;
+    const f = losersFinish[t.team], [best, worst] = f == null ? [7, 10] : Array.isArray(f) ? f : [f, f];
     // League rule: a traded lottery pick stays at its base entries. No bonus entries can be added to it, by anyone.
-    const bonus = o.traded ? 0 : earned;
-    if (!finish && !o.traded) flags.push(`${label(t.team)}: losers-bracket finish not final, bonus unknown`);
-    return { pick_id: `${draftSeason}-1-${t.roster}`, original_team: t.team, current_team: o.team, rank: 7 + i, base: BASE[i], bonus, entries: BASE[i] + bonus, traded: o.traded, bonusKnown: o.traded || !!finish };
+    const bonus = o.traded ? 0 : BONUS[worst] ?? 0, bonusMax = o.traded ? 0 : BONUS[best] ?? 0;
+    if (bonus !== bonusMax) flags.push(bonus ? `${label(t.team)}: ${bonus} bonus ${bonus === 1 ? 'entry' : 'entries'} locked in, ${bonusMax} for finishing ${best}th` : `${label(t.team)}: losers-bracket finish not final, bonus unknown`);
+    return { pick_id: `${draftSeason}-1-${t.roster}`, original_team: t.team, current_team: o.team, rank: 7 + i, base: BASE[i], bonus, bonusMax, entries: BASE[i] + bonus, traded: o.traded, bonusKnown: bonus === bonusMax };
   });
   return { picks, flags };
 }

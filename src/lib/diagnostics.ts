@@ -164,3 +164,15 @@ export function checkAwardField(all: AllData): Check {
 export function runChecks(all: AllData, moves?: MovesData | null): Check[] {
   return [checkRecords(all), checkPoints(all), checkLineupSums(all), checkUnplayed(all, moves), checkTradeWeeks(all, moves), checkOwnership(all, moves), checkPlayoffs(all), checkAwardField(all)];
 }
+
+/** The two tables the site only reads, from database updates 6 and 7. A new Supabase project also has to say the site may
+ *  read them; without that, LIVE has no saved scores and the Time Machine no daily rosters, and nothing else shows it. */
+export const SAVED: [string, string, string, string, string][] = [
+  ['live_snapshots', 'taken_at', 'GLDL LIVE’s saved scores', 'UPDATE-6-LIVE.sql', 'scores saved during games'],
+  ['history_snapshots', 'taken_on', 'Daily roster history', 'UPDATE-7-HISTORY.sql', 'rosters saved once a day for the Time Machine'],
+];
+export function savedCheck([table, , title, file, what]: (typeof SAVED)[number], got: { data: unknown; error: { code?: string; message?: string } | null }, last?: string): { k: string; ok: CheckStatus; title: string; text: string } {
+  if (!got.error) return { k: table, ok: 'ok', title, text: last ? `Working: ${what}. Last saved ${last}.` : `Ready: ${what}. Nothing saved yet.` };
+  const denied = got.error.code === '42501' || /permission denied/i.test(got.error.message ?? '');
+  return { k: table, ok: 'fail', title, text: denied ? `The site isn’t allowed to read it yet. Paste this into Supabase → SQL Editor and run it: grant select on public.${table} to anon, authenticated;` : `Not there yet. Paste supabase/${file} into Supabase → SQL Editor and run it.` };
+}

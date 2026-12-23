@@ -2,8 +2,10 @@
 // a franchise (manager), a player or a single game. Every page that shows a storyline gets it from here, so the
 // same fact reads the same way everywhere. Only verified data is used: final Sleeper results, lineups and
 // transactions. Anything that isn't an official result is marked `basis: 'hypothetical'` or `'estimate'`.
+import { him, his } from './pronoun';
 import type { Game, SeasonData, Side } from './model';
-import { standings, teamPeopleLabel } from './model';
+import { standings, standingsAt, teamPeopleLabel } from './model';
+import { gameHref, isSeries, weekly } from './games';
 import type { AllData, MovesData } from './allData';
 import type { MoveEvent, WeekRoster } from './moves';
 import type { SPlayer } from './sleeper';
@@ -35,8 +37,7 @@ export interface Ctx { all: AllData; moves?: MovesData; players?: Record<string,
 
 // ---------- shared helpers ----------
 const nm = (people: string[]) => teamPeopleLabel(people as never);
-const mid = (g: Game) => g.id.split('-').pop()!;
-export const gameLink = (g: Game) => (g.weeks.length === 1 && g.type === 'regular' ? `/matchup/${g.season}/${g.weeks[0]}/${mid(g)}` : `/explore/h2h?a=${g.a.people[0]}&b=${g.b.people[0]}`);
+export const gameLink = gameHref;
 const teamLink = (season: string, rid: number) => `/team/${season}/${rid}`;
 const pname = (players: Record<string, SPlayer> | undefined, pid: string) => {
   if (/^[A-Z]{2,3}$/.test(pid)) return `${pid} D/ST`;
@@ -112,7 +113,7 @@ function buildTeamSeason(C: Ctx, season: string): Map<number, Story[]> {
     const exp = margin(r.exp);
     if (i === 0 && r.luck >= 1) push(t.rid, { id: `luck-top`, cat: 'luck', basis: 'estimate', weight: 62 + r.luck * 6, to: `${luckTo}&team=${encodeURIComponent(t.key)}`, text: `Luckiest record in the league${S}: ${rec(r.wins, r.losses, r.ties)} from scores worth about ${exp} wins.`, toLabel: 'Schedule luck' });
     else if (i === lr.length - 1 && r.luck <= -1) push(t.rid, { id: `luck-bottom`, cat: 'luck', basis: 'estimate', weight: 62 - r.luck * 6, to: `${luckTo}&team=${encodeURIComponent(t.key)}`, text: `The league’s hard-luck team${S}: scores worth about ${exp} wins, but only ${rec(r.wins, r.losses, r.ties)} to show for it.`, toLabel: 'Schedule luck' });
-    else if (Math.abs(r.luck) >= 1.5) push(t.rid, { id: `luck`, cat: 'luck', basis: 'estimate', weight: 40 + Math.abs(r.luck) * 6, to: `${luckTo}&team=${encodeURIComponent(t.key)}`, text: r.luck > 0 ? `${plural(Math.round(r.luck), 'more win')} than their scores deserved${S} (about ${exp} expected).` : `${plural(Math.round(-r.luck), 'fewer win', 'fewer wins')} than their scores deserved${S} (about ${exp} expected).`, toLabel: 'Schedule luck' });
+    else if (Math.abs(r.luck) >= 1.5) push(t.rid, { id: `luck`, cat: 'luck', basis: 'estimate', weight: 40 + Math.abs(r.luck) * 6, to: `${luckTo}&team=${encodeURIComponent(t.key)}`, text: r.luck > 0 ? `${plural(Math.round(r.luck), 'more win')} than ${his(t.people)} scores deserved${S} (about ${exp} expected).` : `${plural(Math.round(-r.luck), 'fewer win', 'fewer wins')} than ${his(t.people)} scores deserved${S} (about ${exp} expected).`, toLabel: 'Schedule luck' });
   });
 
   // schedule swap: the schedule that would have helped (or hurt) most
@@ -143,7 +144,7 @@ function buildTeamSeason(C: Ctx, season: string): Map<number, Story[]> {
     const close = mine.filter((x) => Math.abs(x.m) < CLOSE && x.m !== 0);
     const cw = close.filter((x) => x.m > 0).length, cl = close.length - cw;
     if (close.length >= 4 && cw - cl >= 3) push(t.rid, { id: 'clutch', cat: 'clutch', basis: 'result', weight: 50 + (cw - cl) * 4, text: `${rec(cw, cl)} in games decided by under ${CLOSE} points${S}. Ice in the veins, or a horseshoe somewhere.`, to: `/explore/heartbreak?season=${season}`, toLabel: 'Close games' });
-    if (close.length >= 4 && cl - cw >= 3) push(t.rid, { id: 'heartbreak', cat: 'clutch', basis: 'result', weight: 52 + (cl - cw) * 4, text: `${rec(cw, cl)} in games decided by under ${CLOSE} points${S}. The coin flips did not go their way.`, to: `/explore/heartbreak?season=${season}`, toLabel: 'Heartbreak Index' });
+    if (close.length >= 4 && cl - cw >= 3) push(t.rid, { id: 'heartbreak', cat: 'clutch', basis: 'result', weight: 52 + (cl - cw) * 4, text: `${rec(cw, cl)} in games decided by under ${CLOSE} points${S}. The coin flips did not go ${his(t.people)} way.`, to: `/explore/heartbreak?season=${season}`, toLabel: 'Heartbreak Index' });
     const worst = mine.filter((x) => x.m < 0).sort((a, b) => b.m - a.m)[0];
     if (worst && -worst.m < 2) push(t.rid, { id: `narrow-${worst.g.id}`, cat: 'clutch', basis: 'result', weight: 46 + (2 + worst.m) * 10, game: worst.g.id, text: `Lost to ${nm(worst.op.people)} by ${closeM(worst.m)} in Week ${worst.g.weeks[0]}.`, to: gameLink(worst.g), toLabel: 'The matchup' });
     // week's top score
@@ -173,14 +174,14 @@ function buildTeamSeason(C: Ctx, season: string): Map<number, Story[]> {
       bench += Math.max(0, opt - me.points);
       if (me.points < op.points && opt > op.points) { lost++; if (!example || diff(op.points, me.points) < diff(example.a.points, example.b.points)) example = g; }
     }
-    if (weeksWith && lost >= 2) push(t.rid, { id: 'lineup-losses', cat: 'lineup', basis: 'hypothetical', weight: 50 + lost * 6, text: `${plural(lost, 'loss', 'losses')}${S} that the best possible lineup from the same roster would have won.`, to: `/explore/report?season=${season}&team=${t.rid}`, toLabel: 'Manager report' });
-    else if (weeksWith >= 6 && lost === 0 && t.losses >= 3) push(t.rid, { id: 'lineup-clean', cat: 'lineup', basis: 'hypothetical', weight: 34, text: `No loss${S} came down to lineup calls: the best possible lineup wouldn’t have won any of them.`, to: `/explore/report?season=${season}&team=${t.rid}`, toLabel: 'Manager report' });
+    if (weeksWith && lost >= 2) push(t.rid, { id: 'lineup-losses', cat: 'lineup', basis: 'hypothetical', weight: 50 + lost * 6, text: `${plural(lost, 'loss', 'losses')}${S} that the best possible lineup from the same roster would have won.`, to: `/explore/report?season=${season}&team=${t.rid}`, toLabel: 'The Perfect GM' });
+    else if (weeksWith >= 6 && lost === 0 && t.losses >= 3) push(t.rid, { id: 'lineup-clean', cat: 'lineup', basis: 'hypothetical', weight: 34, text: `No loss${S} came down to lineup calls: the best possible lineup wouldn’t have won any of them.`, to: `/explore/report?season=${season}&team=${t.rid}`, toLabel: 'The Perfect GM' });
     if (weeksWith) (t as TeamCalc & { bench?: number }).bench = bench;
   }
   const withBench = teams.filter((t) => (t as TeamCalc & { bench?: number }).bench != null).sort((a, b) => ((b as TeamCalc & { bench?: number }).bench ?? 0) - ((a as TeamCalc & { bench?: number }).bench ?? 0));
   if (withBench.length >= 4) {
     const top = withBench[0] as TeamCalc & { bench?: number };
-    push(top.rid, { id: 'bench-most', cat: 'lineup', basis: 'hypothetical', weight: 47, text: `Left ${whole(top.bench!)} points on the bench${S}, the most in the league.`, to: `/explore/report?season=${season}&team=${top.rid}`, toLabel: 'Manager report' });
+    push(top.rid, { id: 'bench-most', cat: 'lineup', basis: 'hypothetical', weight: 47, text: `Left ${whole(top.bench!)} points on the bench${S}, the most in the league.`, to: `/explore/report?season=${season}&team=${top.rid}`, toLabel: 'The Perfect GM' });
   }
 
   // dependency on one player (share of starting points)
@@ -191,13 +192,13 @@ function buildTeamSeason(C: Ctx, season: string): Map<number, Story[]> {
     return { t, pid: top?.[0], s: top && tot ? top[1] / tot : 0, pts: top?.[1] ?? 0, by, tot };
   }).filter((x) => x.pid).sort((a, b) => b.s - a.s);
   share.forEach((x, i) => {
-    if (i === 0 && x.s >= 0.14) push(x.t.rid, { id: 'carry-top', cat: 'players', basis: 'result', weight: 56, players: [x.pid!], text: `The league’s most one-man team${S}: ${pname(players, x.pid!)} scored ${pct(x.s)} of its starting points.`, to: `/explore/analytics?tab=carry&season=${season}&team=${x.t.rid}`, toLabel: 'Carry Index' });
+    if (i === 0 && x.s >= 0.14) push(x.t.rid, { id: 'carry-top', cat: 'players', basis: 'result', weight: 56, players: [x.pid!], text: `The league’s most one-man team${S}: ${pname(players, x.pid!)} scored ${pct(x.s)} of the starting points.`, to: `/explore/analytics?tab=carry&season=${season}&team=${x.t.rid}`, toLabel: 'Carry Index' });
     else if (x.s >= 0.17) push(x.t.rid, { id: 'carry', cat: 'players', basis: 'result', weight: 44, players: [x.pid!], text: `${pname(players, x.pid!)} carried ${pct(x.s)} of the starting points${S}.`, to: `/explore/analytics?tab=carry&season=${season}&team=${x.t.rid}`, toLabel: 'Carry Index' });
   });
 
   // where the points came from: drafted by another franchise / trades / waivers
   const draftedBy = new Map<string, { season: string; rid: number }>();
-  for (const e of moves.events) if (e.kind === 'draft' || e.kind === 'import' || e.kind === 'supplemental') for (const l of e.legs) if (l.asset.startsWith('player:') && l.to != null) { const pid = l.asset.slice(7); if (!draftedBy.has(pid)) draftedBy.set(pid, { season: e.season, rid: l.to }); }
+  for (const e of moves.events) if (e.kind === 'draft' || e.kind === 'import' || e.kind === 'expansion') for (const l of e.legs) if (l.asset.startsWith('player:') && l.to != null) { const pid = l.asset.slice(7); if (!draftedBy.has(pid)) draftedBy.set(pid, { season: e.season, rid: l.to }); }
   // the manager's latest acquisition of the player up to this season (events are in time order)
   const lastAdd = (pid: string, rid: number): MoveEvent | null => {
     const ppl = T.get(rid)!.people; let found: MoveEvent | null = null;
@@ -222,8 +223,8 @@ function buildTeamSeason(C: Ctx, season: string): Map<number, Story[]> {
   if (byFa && byFa.fa / byFa.tot >= 0.15) push(byFa.t.rid, { id: 'built-waivers', cat: 'waivers', basis: 'result', weight: 48, text: `Waiver-wire built: ${pct(byFa.fa / byFa.tot)} of starting points${S} came from free-agent and waiver adds, the most in the league.`, to: `/free-agents?tab=returns&season=${season}`, toLabel: 'Waiver returns' });
   for (const v of viaCount) {
     if (v.topFa && v.topFa.pts >= 80) push(v.t.rid, { id: 'best-fa', cat: 'waivers', basis: 'result', weight: 40 + Math.min(20, v.topFa.pts / 20), players: [v.topFa.pid], text: `Best pickup${S}: ${pname(players, v.topFa.pid)}, a free-agent add, started for ${whole(v.topFa.pts)} points.`, to: `/explore/player/${v.topFa.pid}`, toLabel: 'Player' });
-    if (v.topTrade && v.topTrade.pts >= 100) push(v.t.rid, { id: 'best-trade-player', cat: 'trades', basis: 'result', weight: 42 + Math.min(20, v.topTrade.pts / 25), players: [v.topTrade.pid], text: `${pname(players, v.topTrade.pid)}, acquired by trade, started for ${whole(v.topTrade.pts)} points${S}.`, to: `/explore/player/${v.topTrade.pid}?tab=trades`, toLabel: 'His trades' });
-    if (v.others >= 3) push(v.t.rid, { id: 'others-drafted', cat: 'draft', basis: 'result', weight: 46 + v.others * 3, text: `${v.others} of their 5 top scorers${S} were originally drafted by another franchise.`, to: `/explore/movement?tab=origins&season=${season}&team=${v.t.rid}`, toLabel: 'Roster origins' });
+    if (v.topTrade && v.topTrade.pts >= 100) push(v.t.rid, { id: 'best-trade-player', cat: 'trades', basis: 'result', weight: 42 + Math.min(20, v.topTrade.pts / 25), players: [v.topTrade.pid], text: `${pname(players, v.topTrade.pid)}, acquired by trade, started for ${whole(v.topTrade.pts)} points${S}.`, to: `/explore/player/${v.topTrade.pid}?tab=trades`, toLabel: 'Trades' });
+    if (v.others >= 3) push(v.t.rid, { id: 'others-drafted', cat: 'draft', basis: 'result', weight: 46 + v.others * 3, text: `${v.others} of ${his(v.t.people)} 5 top scorers${S} were originally drafted by another franchise.`, to: `/explore/movement?tab=origins&season=${season}&team=${v.t.rid}`, toLabel: 'Roster origins' });
   }
   return out;
 }
@@ -253,7 +254,7 @@ function buildGame(C: Ctx, gameId: string): Story[] {
   else {
     const ww = before.filter((x) => wOf(x) > 0).length + 1, ll = before.filter((x) => wOf(x) < 0).length;
     let streak = 0; for (const x of [...before, g].reverse()) { if (wOf(x) > 0 || x === g) streak++; else break; }
-    const margins = meet.map((x) => Math.abs(diff(x.a.points, x.b.points)));
+    const margins = meet.filter((x) => isSeries(x) === isSeries(g)).map((x) => Math.abs(diff(x.a.points, x.b.points)));
     const closest = Math.min(...margins.filter((x) => x > 0));
     if (meet.length >= 3 && m === closest) add({ id: 'closest-ever', cat: 'rivals', basis: 'result', weight: 66, text: `The closest game ${nW} and ${nL} have ever played (${plural(meet.length, 'meeting')}).`, to: h2h, toLabel: 'Head-to-head' });
     if (streak >= 3) add({ id: 'streak', cat: 'rivals', basis: 'result', weight: 48 + streak * 3, text: `${nW} has now beaten ${nL} ${streak} straight times.`, to: h2h, toLabel: 'Head-to-head' });
@@ -261,15 +262,16 @@ function buildGame(C: Ctx, gameId: string): Story[] {
     const po = meet.filter((x) => x.type === 'playoff' && (x.season < g.season || x === g));
     if (g.type === 'playoff' && po.length >= 2) add({ id: 'playoff-meetings', cat: 'playoffs', basis: 'result', weight: 58, text: `Their ${ordinal(po.length)} playoff meeting. ${po.length >= 3 ? 'This rivalry lives in January.' : ''}`.trim(), to: h2h, toLabel: 'Head-to-head' });
   }
-  // records: all-time single-game score and margin
-  const allScores = all.games.filter((x) => x.final).flatMap((x) => [x.a.points, x.b.points]).sort((a, b) => b - a);
+  // records: all-time single-week score and margin (the old two-week playoff rounds never count as one score)
+  const one = !isSeries(g);
+  const allScores = weekly(all.games.filter((x) => x.final)).flatMap((x) => [x.a.points, x.b.points]).sort((a, b) => b - a);
   const rankHi = 1 + allScores.filter((x) => x > W.points).length;
-  if (rankHi <= 5 && allScores.length > 40) add({ id: 'record-score', cat: 'records', basis: 'result', weight: 72 - rankHi * 3, text: `${whole(W.points)} is the ${rankHi === 1 ? 'highest score' : `${ordinal(rankHi)}-highest score`} in GLDL history.`, to: '/hall?tab=records', toLabel: 'Record book' });
-  const lowS = [...allScores].reverse(); const rankLo = 1 + lowS.filter((x) => x < Lo.points).length;
-  if (rankLo <= 5 && allScores.length > 40) add({ id: 'record-low', cat: 'records', basis: 'result', weight: 64 - rankLo * 3, text: `${nL}’s ${whole(Lo.points)} is the ${rankLo === 1 ? 'lowest score' : `${ordinal(rankLo)}-lowest score`} in GLDL history.`, to: '/hall?tab=records', toLabel: 'Record book' });
-  const margins = all.games.filter((x) => x.final).map((x) => Math.abs(diff(x.a.points, x.b.points))).sort((a, b) => b - a);
+  if (one && rankHi <= 5 && allScores.length > 40) add({ id: 'record-score', cat: 'records', basis: 'result', weight: 72 - rankHi * 3, text: `${whole(W.points)} is the ${rankHi === 1 ? 'highest score' : `${ordinal(rankHi)}-highest score`} in GLDL history.`, to: '/hall?tab=records', toLabel: 'Record book' });
+  const lowS = [...allScores].reverse().filter((x) => x > 0); const rankLo = 1 + lowS.filter((x) => x < Lo.points).length;
+  if (one && rankLo <= 5 && allScores.length > 40) add({ id: 'record-low', cat: 'records', basis: 'result', weight: 64 - rankLo * 3, text: `${nL}’s ${whole(Lo.points)} is the ${rankLo === 1 ? 'lowest score' : `${ordinal(rankLo)}-lowest score`} in GLDL history.`, to: '/hall?tab=records', toLabel: 'Record book' });
+  const margins = all.games.filter((x) => x.final && !isSeries(x)).map((x) => Math.abs(diff(x.a.points, x.b.points))).sort((a, b) => b - a);
   const rankM = 1 + margins.filter((x) => x > m).length;
-  if (rankM <= 5 && margins.length > 20) add({ id: 'record-blowout', cat: 'records', basis: 'result', weight: 66 - rankM * 3, text: `A ${whole(m)}-point win: the ${rankM === 1 ? 'biggest blowout' : `${ordinal(rankM)}-biggest blowout`} in league history.`, to: '/hall?tab=records', toLabel: 'Record book' });
+  if (one && rankM <= 5 && margins.length > 20) add({ id: 'record-blowout', cat: 'records', basis: 'result', weight: 66 - rankM * 3, text: `A ${whole(m)}-point win: the ${rankM === 1 ? 'biggest blowout' : `${ordinal(rankM)}-biggest blowout`} in league history.`, to: '/hall?tab=records', toLabel: 'Record book' });
   // all-play that week (regular season)
   if (g.type === 'regular') {
     const wk = finalReg(all.games, g.season).filter((x) => x.weeks[0] === week).flatMap((x) => [x.a, x.b]);
@@ -282,7 +284,7 @@ function buildGame(C: Ctx, gameId: string): Story[] {
     // standings before and after
     if (sd) {
       const reg = finalReg(all.games, g.season);
-      const rk = (games: Game[], rid: number) => standings(sd.teams, games).overall.findIndex((r) => r.team.rosterId === rid) + 1;
+      const rk = (games: Game[], rid: number) => standingsAt(sd.teams, games).overall.findIndex((r) => r.team.rosterId === rid) + 1;
       const bef = reg.filter((x) => x.weeks[0] < week), aft = reg.filter((x) => x.weeks[0] <= week);
       if (bef.length) for (const s of [W, Lo]) { const a = rk(bef, s.rosterId), b = rk(aft, s.rosterId); const pt = sd.league.settings.playoff_teams ?? 6; if (a !== b && ((a > pt) !== (b > pt))) add({ id: `playoff-line-${s.rosterId}`, cat: 'playoffs', basis: 'result', weight: 60, text: b <= pt ? `${nm(s.people)} moved into a playoff spot (${ordinal(a)} → ${ordinal(b)}).` : `${nm(s.people)} fell out of the playoff spots (${ordinal(a)} → ${ordinal(b)}).`, to: '/league?tab=picture', toLabel: 'Playoff picture' }); }
     }
@@ -293,7 +295,7 @@ function buildGame(C: Ctx, gameId: string): Story[] {
   const wW = g.weeks.length === 1 ? idx.get(`${g.season}|${week}|${W.rosterId}`) : undefined, wL = g.weeks.length === 1 ? idx.get(`${g.season}|${week}|${Lo.rosterId}`) : undefined;
   if (wW && wL && players) {
     const optL = bestLineup(wL, slots, pos);
-    if (optL != null && optL > W.points) add({ id: 'should-have', cat: 'lineup', basis: 'hypothetical', weight: 70, text: `${nL} had the players to win: their best possible lineup scored ${whole(optL)}.`, to: gameLink(g) + '?tab=decisions', toLabel: 'Lineup decisions' });
+    if (optL != null && optL > W.points) add({ id: 'should-have', cat: 'lineup', basis: 'hypothetical', weight: 70, text: `${nL} had the players to win: ${his(Lo.people)} best possible lineup scored ${whole(optL)}.`, to: gameLink(g) + '?tab=decisions', toLabel: 'Lineup decisions' });
     const sw = bestSwap(wL, slots, pos);
     if (sw && sw.gain > m) add({ id: 'one-swap', cat: 'lineup', basis: 'hypothetical', weight: 74, players: [sw.in, sw.out], text: `One lineup change flips it: starting ${pname(players, sw.in)} over ${pname(players, sw.out)} was worth +${margin(sw.gain)}.`, to: gameLink(g) + '?tab=whatif', toLabel: 'What if' });
     const topW = wW.starters.filter((p) => p && p !== '0').sort((a, b) => (wW.pp[b] ?? 0) - (wW.pp[a] ?? 0))[0];
@@ -302,7 +304,7 @@ function buildGame(C: Ctx, gameId: string): Story[] {
     for (const p of wW.starters) {
       if (!p || p === '0' || (wW.pp[p] ?? 0) < 12) continue;
       const leftLoser = moves.events.filter((e) => (e.season < g.season || (e.season === g.season && e.leg <= week)) && e.legs.some((l) => l.asset === `player:${p}` && l.from != null && peopleAt(all, e.season, l.from).some((x) => Lo.people.includes(x)))).pop();
-      if (leftLoser) add({ id: `revenge-${p}`, cat: 'trades', basis: 'result', weight: 62 + Math.min(10, (wW.pp[p] ?? 0) / 4), players: [p], text: leftLoser.kind === 'expansion_cut' || leftLoser.kind === 'offseason_cut' ? `Revenge game: ${pname(players, p)}, cut from ${nL}’s roster in the 2026 ${leftLoser.kind === 'offseason_cut' ? 'offseason cuts' : 'expansion'}, scored ${whole(wW.pp[p] ?? 0)} against them.` : `Revenge game: ${pname(players, p)}, ${leftLoser.kind === 'trade' ? 'traded away' : 'let go'} by ${nL} in ${leftLoser.season}, scored ${whole(wW.pp[p] ?? 0)} against them.`, to: `/explore/player/${p}?tab=trades`, toLabel: 'His GLDL history' });
+      if (leftLoser) add({ id: `revenge-${p}`, cat: 'trades', basis: 'result', weight: 62 + Math.min(10, (wW.pp[p] ?? 0) / 4), players: [p], text: leftLoser.kind === 'expansion_cut' || leftLoser.kind === 'offseason_cut' ? `Revenge game: ${pname(players, p)}, cut from ${nL}’s roster in the 2026 ${leftLoser.kind === 'offseason_cut' ? 'offseason cuts' : 'expansion'}, scored ${whole(wW.pp[p] ?? 0)} against ${him(Lo.people)}.` : `Revenge game: ${pname(players, p)}, ${leftLoser.kind === 'trade' ? 'traded away' : 'let go'} by ${nL} in ${leftLoser.season}, scored ${whole(wW.pp[p] ?? 0)} against ${him(Lo.people)}.`, to: `/explore/player/${p}?tab=trades`, toLabel: 'GLDL history' });
     }
   }
   return out.sort((a, b) => b.weight - a.weight);
@@ -349,7 +351,7 @@ function buildPlayer(C: Ctx, pid: string): Story[] {
   // per manager
   const byPerson = new Map<string, number>(); let total = 0;
   for (const w of starts) { const ppl = peopleAt(all, w.season, w.roster); const k = ppl.join('+'); byPerson.set(k, (byPerson.get(k) ?? 0) + (w.pp[pid] ?? 0)); total += w.pp[pid] ?? 0; }
-  if (byPerson.size >= 3) add({ id: 'journeyman', cat: 'history', basis: 'result', weight: 52 + byPerson.size * 2, text: `Started for ${byPerson.size} different GLDL managers: ${[...byPerson].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${nm(k.split('+'))} (${whole(v)})`).join(', ')}.`, to: `/explore/revolving?tab=journey&p=${pid}`, toLabel: 'His journey' });
+  if (byPerson.size >= 3) add({ id: 'journeyman', cat: 'history', basis: 'result', weight: 52 + byPerson.size * 2, text: `Started for ${byPerson.size} different GLDL managers: ${[...byPerson].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${nm(k.split('+'))} (${whole(v)})`).join(', ')}.`, to: `/explore/revolving?tab=journey&p=${pid}`, toLabel: 'Every team' });
   // decided games: started in a win and outscored the margin
   let decided = 0; const champs: string[] = [];
   for (const w of starts) { const g = gameFor(w); if (!g) continue; const [me, op] = sideOf(g, w.roster); if (me.points > op.points && (w.pp[pid] ?? 0) > diff(me.points, op.points)) decided++; }
@@ -371,7 +373,7 @@ function buildPlayer(C: Ctx, pid: string): Story[] {
   for (const w of starts) { const gg = gameFor(w); if (!gg) continue; const [, op] = sideOf(gg, w.roster); const k = op.people.join('+'); const v = vs.get(k) ?? { pts: 0, n: 0 }; v.pts += w.pp[pid] ?? 0; v.n++; vs.set(k, v); }
   const vill = [...vs].filter(([, v]) => v.n >= 3).sort((a, b) => b[1].pts / b[1].n - a[1].pts / a[1].n)[0];
   const avg = total / starts.length;
-  if (vill && vill[1].pts / vill[1].n >= avg * 1.4 && vill[1].pts / vill[1].n >= 15) add({ id: 'villain', cat: 'rivals', basis: 'result', weight: 50, text: `${nm(vill[0].split('+'))}’s nemesis: ${margin(vill[1].pts / vill[1].n)} points a game against them in ${plural(vill[1].n, 'start')}, ${margin(avg)} against everyone else combined.`.replace(/, [\d.]+ against everyone else combined/, `, versus ${margin(avg)} overall`), to: `/explore/heartbreak?tab=nemeses`, toLabel: 'Fantasy nemeses' });
+  if (vill && vill[1].pts / vill[1].n >= avg * 1.4 && vill[1].pts / vill[1].n >= 15) add({ id: 'villain', cat: 'rivals', basis: 'result', weight: 50, text: `${nm(vill[0].split('+'))}’s nemesis: ${margin(vill[1].pts / vill[1].n)} points a game against ${him(vill[0].split('+'))} in ${plural(vill[1].n, 'start')}, ${margin(avg)} against everyone else combined.`.replace(/, [\d.]+ against everyone else combined/, `, versus ${margin(avg)} overall`), to: `/explore/heartbreak?tab=nemeses`, toLabel: 'Fantasy nemeses' });
   // carried a team season: his share of that team's starting points
   const teamTot = new Map<string, number>(), mineTot = new Map<string, number>();
   for (const w of moves.wr) { const k = `${w.season}|${w.roster}`; if (!starts.some((x) => x.season === w.season && x.roster === w.roster)) continue; for (const p of w.starters) { if (!p || p === '0') continue; teamTot.set(k, (teamTot.get(k) ?? 0) + (w.pp[p] ?? 0)); if (p === pid) mineTot.set(k, (mineTot.get(k) ?? 0) + (w.pp[p] ?? 0)); } }
@@ -419,7 +421,7 @@ function buildPerson(C: Ctx, person: string): Story[] {
     const upTo = Math.max(...reg.map((g) => g.weeks[0]));
     const r = luckRows(reg, [t.key], upTo, 'allplay')[0]; if (r) { luck += r.luck; seasons++; }
   }
-  if (seasons >= 2 && Math.abs(luck) >= 2) add({ id: 'luck-career', cat: 'luck', basis: 'estimate', weight: 48 + Math.abs(luck) * 3, text: luck > 0 ? `Lucky career: about ${plural(Math.round(luck), 'more win')} than their scores deserved over ${seasons} Sleeper seasons.` : `Snakebitten: about ${plural(Math.round(-luck), 'fewer win', 'fewer wins')} than their scores deserved over ${seasons} Sleeper seasons.`, to: '/teams?tab=luck', toLabel: 'Schedule luck' });
+  if (seasons >= 2 && Math.abs(luck) >= 2) add({ id: 'luck-career', cat: 'luck', basis: 'estimate', weight: 48 + Math.abs(luck) * 3, text: luck > 0 ? `Lucky career: about ${plural(Math.round(luck), 'more win')} than ${his([person])} scores deserved over ${seasons} Sleeper seasons.` : `Snakebitten: about ${plural(Math.round(-luck), 'fewer win', 'fewer wins')} than ${his([person])} scores deserved over ${seasons} Sleeper seasons.`, to: '/teams?tab=luck', toLabel: 'Schedule luck' });
   // every season's team storylines roll up
   for (const sd of all.seasons) { const t = sd.teams.find((x) => x.people.includes(person as never)); if (!t) continue; for (const s of teamSeasonStories(C, sd.season).get(t.rosterId) ?? []) if (s.weight >= 62) out.push({ ...s, text: `${sd.season}: ${s.text}`, weight: s.weight - 8 }); }
   return out.sort((a, b) => b.weight - a.weight);
@@ -494,7 +496,7 @@ function buildReport(C: Ctx, person: string): Answer[] {
     const vs = new Map<string, { w: number; l: number }>();
     for (const g of all.games.filter((x) => x.final && (isMe(x.a.people) || isMe(x.b.people)))) { const [me, op] = isMe(g.a.people) ? [g.a, g.b] : [g.b, g.a]; const k = op.people.join('+'); const r = vs.get(k) ?? { w: 0, l: 0 }; if (me.points > op.points) r.w++; else if (me.points < op.points) r.l++; vs.set(k, r); }
     const worst = [...vs].filter(([, r]) => r.w + r.l >= 3 && r.l > r.w).sort((a, b) => a[1].w / (a[1].w + a[1].l) - b[1].w / (b[1].w + b[1].l) || b[1].l - a[1].l)[0];
-    out.push(worst ? { q: 'Who has gotten the best of me?', a: `${nm(worst[0].split('+'))}: you’re ${worst[1].w}–${worst[1].l} against them, every game type included.`, to: `/explore/h2h?a=${person}&b=${worst[0].split('+')[0]}`, toLabel: 'Head-to-head', basis: 'result' } : { q: 'Who has gotten the best of me?', a: [...vs.values()].some((r) => r.w + r.l >= 3) ? 'Nobody: you have a .500 or better record against every manager you’ve played at least 3 times.' : 'Not enough games against any one manager yet (3 needed).', basis: 'result' });
+    out.push(worst ? { q: 'Who has gotten the best of me?', a: `${nm(worst[0].split('+'))}: you’re ${worst[1].w}–${worst[1].l} against ${him(worst[0].split('+'))}, every game type included.`, to: `/explore/h2h?a=${person}&b=${worst[0].split('+')[0]}`, toLabel: 'Head-to-head', basis: 'result' } : { q: 'Who has gotten the best of me?', a: [...vs.values()].some((r) => r.w + r.l >= 3) ? 'Nobody: you have a .500 or better record against every manager you’ve played at least 3 times.' : 'Not enough games against any one manager yet (3 needed).', basis: 'result' });
   }
   if (!moves) { for (const q of ['What was the best trade I ever made?', 'Which player has meant the most to my franchise?', 'How many games have lineup calls cost me?', 'Which draft picks still matter today?']) out.push({ q, a: need, basis: 'result', pending: true }); }
   else {
@@ -521,7 +523,7 @@ function buildReport(C: Ctx, person: string): Answer[] {
     let lost = 0, games = 0; const worstSeason = new Map<string, number>();
     if (players) for (const sd of mySeasons) { const t = teamOf(sd); const idx = wrIndex(moves.wr.filter((w) => w.season === sd.season)); for (const g of finalReg(all.games, sd.season).filter((x) => x.a.rosterId === t.rosterId || x.b.rosterId === t.rosterId)) { const [me, op] = sideOf(g, t.rosterId); const opt = bestLineup(idx.get(`${sd.season}|${g.weeks[0]}|${t.rosterId}`), slotsOf(sd), pos); if (opt == null) continue; games++; if (me.points < op.points && opt > op.points) { lost++; worstSeason.set(sd.season, (worstSeason.get(sd.season) ?? 0) + 1); } } }
     const ws = [...worstSeason].sort((a, b) => b[1] - a[1])[0];
-    out.push({ q: 'How many games have lineup calls cost me?', a: games ? `${plural(lost, 'regular-season loss', 'regular-season losses')} in ${plural(games, 'game')} with lineup data that the best possible lineup from your own roster would have won${ws ? ` (worst: ${ws[0]}, ${ws[1]})` : ''}. Hindsight, not a grade: nobody sets the perfect lineup.` : 'No lineup data yet.', to: `/explore/report?season=${mySeasons[mySeasons.length - 1]?.season ?? ''}&team=${mySeasons.length ? teamOf(mySeasons[mySeasons.length - 1]).rosterId : ''}`, toLabel: 'Manager report', basis: 'hypothetical' });
+    out.push({ q: 'How many games have lineup calls cost me?', a: games ? `${plural(lost, 'regular-season loss', 'regular-season losses')} in ${plural(games, 'game')} with lineup data that the best possible lineup from your own roster would have won${ws ? ` (worst: ${ws[0]}, ${ws[1]})` : ''}. Hindsight, not a grade: nobody sets the perfect lineup.` : 'No lineup data yet.', to: `/explore/report?season=${mySeasons[mySeasons.length - 1]?.season ?? ''}&team=${mySeasons.length ? teamOf(mySeasons[mySeasons.length - 1]).rosterId : ''}`, toLabel: 'The Perfect GM', basis: 'hypothetical' });
     // 6. draft picks that still matter
     const cur = all.seasons[0]; const ct = cur?.teams.find((t) => isMe(t.people));
     const roster = new Set(cur?.rosters.find((r) => r.roster_id === ct?.rosterId)?.players ?? []);
@@ -585,8 +587,8 @@ export function statTeamStories(C: Ctx, season: string, stats: WStats): Map<numb
       const flips = rescore(games, raw, stats, rules, 0, rules[0].dist).filter((g) => g.cur[0] !== g.cur[1] && (g.cur[0] > g.cur[1]) !== (g.test[0] > g.test[1]));
       const gained = new Map<number, number>(), lost = new Map<number, number>();
       for (const g of flips) { const w = g.cur[0] > g.cur[1] ? g.a : g.b, l = w === g.a ? g.b : g.a; gained.set(w, (gained.get(w) ?? 0) + 1); lost.set(l, (lost.get(l) ?? 0) + 1); }
-      for (const [rid, n] of gained) push(rid, { id: 'bonus-won', cat: 'records', basis: 'hypothetical', weight: 48 + n * 4, text: `The 50+ yard bonus decided ${plural(n, 'game')} in their favor: without it, ${n === 1 ? 'that one' : 'those'} would have been ${n === 1 ? 'a loss' : 'losses'}.`, to: `/explore/analytics?tab=bonus&season=${season}`, toLabel: '50+ yard bonus' });
-      for (const [rid, n] of lost) push(rid, { id: 'bonus-lost', cat: 'records', basis: 'hypothetical', weight: 48 + n * 4, text: `Lost ${plural(n, 'game')} to the 50+ yard bonus: without it, they’d have won.`, to: `/explore/analytics?tab=bonus&season=${season}`, toLabel: '50+ yard bonus' });
+      for (const [rid, n] of gained) push(rid, { id: 'bonus-won', cat: 'records', basis: 'hypothetical', weight: 48 + n * 4, text: `The 50+ yard bonus decided ${plural(n, 'game')} in ${his(sd.teams.find((t) => t.rosterId === rid)?.people ?? [])} favor: without it, ${n === 1 ? 'that one' : 'those'} would have been ${n === 1 ? 'a loss' : 'losses'}.`, to: `/explore/analytics?tab=bonus&season=${season}`, toLabel: '50+ yard bonus' });
+      for (const [rid, n] of lost) push(rid, { id: 'bonus-lost', cat: 'records', basis: 'hypothetical', weight: 48 + n * 4, text: `Lost ${plural(n, 'game')} to the 50+ yard bonus: without it, ${n === 1 ? 'that one is a win' : 'those are wins'}.`, to: `/explore/analytics?tab=bonus&season=${season}`, toLabel: '50+ yard bonus' });
     }
     return out;
   });
@@ -599,7 +601,7 @@ export function statPlayerStories(C: Ctx, pid: string, season: string, stats: WS
   let pts = 0, tdp = 0, games = 0, bonusN = 0;
   const rules = bonusRules(scoring);
   for (const [, m] of stats) { const st = m.get(pid); if (!st || !Object.keys(st).length) continue; const t = tdOf(st, scoring); pts += fantasyPoints(st, scoring); tdp += t.pts; games++; for (const r of rules) bonusN += st[r.key] ?? 0; }
-  if (games >= 4 && pts > 40 && tdp / pts >= 0.4) out.push({ id: `td-${season}`, cat: 'players', basis: 'result', weight: 42, season, players: [pid], text: `${season}: ${pct(tdp / pts)} of his fantasy points came from touchdowns. Boom or bust by design.`, to: `/explore/analytics?tab=td&season=${season}`, toLabel: 'TD dependency' });
+  if (games >= 4 && pts > 40 && tdp / pts >= 0.4) out.push({ id: `td-${season}`, cat: 'players', basis: 'result', weight: 42, season, players: [pid], text: `${season}: ${pct(tdp / pts)} of the fantasy points came from touchdowns. Boom or bust by design.`, to: `/explore/analytics?tab=td&season=${season}`, toLabel: 'TD dependency' });
   if (bonusN >= 3) out.push({ id: `bonus-${season}`, cat: 'records', basis: 'result', weight: 44, season, players: [pid], text: `${season}: ${plural(bonusN, '50+ yard bonus play')}.`, to: `/explore/analytics?tab=bonus&season=${season}`, toLabel: '50+ yard bonus' });
   return out;
 }
@@ -615,12 +617,14 @@ export function awardStories(C: Ctx, season: string, nflSeason?: string): { play
     const hasPP = moves.wr.some((w) => w.season === season && Object.keys(w.pp).length);
     const aw = seasonAwards({ season, sd, prev, games: all.games, regW, wr: moves.wr, events: moves.events, hasPP, isRookie: (pid) => isRookie(C.players?.[pid], season, nflSeason ?? season), n: 3 });
     const done = finalReg(all.games, season).length && Math.max(...finalReg(all.games, season).map((g) => g.weeks[0])) >= regW;
+    // the playoff race isn't finished until the championship is
+    const over = all.games.some((g) => g.season === season && g.type === 'playoff' && /^championship/i.test(g.label ?? '') && g.final);
     const lead = done ? 'Finished' : 'Running';
     const P = (pid: string, s: Omit<Story, 'players' | 'season'>) => players.set(pid, [...(players.get(pid) ?? []), { ...s, season, players: [pid] }]);
     const T = (rid: number, s: Omit<Story, 'team' | 'season'>) => teams.set(rid, [...(teams.get(rid) ?? []), { ...s, season, team: `${season}:${rid}` }]);
     const to = '/league/around';
     for (const [key, label] of [['mvp', 'MVP'], ['rookie', 'Rookie of the Year'], ['freeAgent', 'Free Agent Acquisition'], ['playoffMvp', 'Playoff MVP']] as const)
-      for (const r of (aw[key] as { x: { pid: string }; rank: number; v: number }[])) P(r.x.pid, { id: `aw-${key}`, cat: 'records', basis: done ? 'result' : 'estimate', weight: 66 - r.rank * 6, text: `${season} ${label} race: ${lead} ${ordinal(r.rank)} (${whole(r.v)} points).`, to, toLabel: 'Award leaders' });
+      for (const r of (aw[key] as { x: { pid: string }; rank: number; v: number }[])) P(r.x.pid, { id: `aw-${key}`, cat: 'records', basis: (key === 'playoffMvp' ? over : done) ? 'result' : 'estimate', weight: 66 - r.rank * 6, text: `${season} ${label} race: ${key === 'playoffMvp' ? (over ? 'Finished' : 'Running') : lead} ${ordinal(r.rank)} (${whole(r.v)} points).`, to, toLabel: 'Award leaders' });
     for (const [key, label] of [['moty', 'Manager of the Year'], ['unlucky', 'Unluckiest Team'], ['improved', 'Most Improved Team']] as const)
       for (const r of (aw[key] as { x: { t: { rosterId: number } }; rank: number }[])) T(r.x.t.rosterId, { id: `aw-${key}`, cat: 'records', basis: done ? 'result' : 'estimate', weight: 60 - r.rank * 6, text: `${season} ${label} race: ${lead} ${ordinal(r.rank)}.`, to, toLabel: 'Award leaders' });
     return { players, teams };

@@ -2,6 +2,7 @@
 // reasonable ways: a draft pick swaps for a player taken a few picks later in the same draft, a waiver add swaps
 // for a same-position player another GLDL team added within two weeks, and a trade sometimes never happens.
 // It is not hindsight: choices are random, not best-case, so the result can be better or worse than reality.
+import { pickLabel } from './moves';
 import type { MoveEvent } from './moves';
 
 export interface RandomChange { kind: 'Draft' | 'Waiver' | 'Trade skipped'; out: string[]; in: string[]; when: string; ts: number; story: string }
@@ -29,12 +30,12 @@ export function randomTimeline(actual: string[], ctx: RandomCtx, seed: number) {
   const changes: RandomChange[] = [];
   const drafts = ctx.events.filter((e) => e.kind === 'draft' && e.draft);
   for (const e of drafts) {
-    if (!ctx.mine(e.season, e.legs[0].to) || r() > p) continue;
+    if (!e.draft!.round || !ctx.mine(e.season, e.legs[0].to) || r() > p) continue;
     const pid = e.legs[0].asset.slice(7);
     const near = drafts.filter((x) => x.season === e.season && x.draft!.pickNo > e.draft!.pickNo && x.draft!.pickNo <= e.draft!.pickNo + 5).map((x) => x.legs[0].asset.slice(7)).filter(ctx.live);
     if (!near.length) continue;
     const alt = pick(near);
-    changes.push({ kind: 'Draft', out: [pid], in: [alt], when: `${e.season} draft`, ts: e.ts, story: `At pick ${e.draft!.round}.${String(e.draft!.slot).padStart(2, '0')} in ${e.season}, you take ${ctx.name(alt)} instead of ${ctx.name(pid)}.` });
+    changes.push({ kind: 'Draft', out: [pid], in: [alt], when: `${e.season} draft`, ts: e.ts, story: `At pick ${pickLabel(e.draft!)} in ${e.season}, you take ${ctx.name(alt)} instead of ${ctx.name(pid)}.` });
   }
   const adds = ctx.events.filter((e) => (e.kind === 'waiver' || e.kind === 'free_agent') && e.ts > 1e11);
   for (const e of adds) for (const l of e.legs) {

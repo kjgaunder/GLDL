@@ -1,25 +1,33 @@
-import { dp, pairDecimals, num, scoreLine } from './format';
+import { remainingFor, type GState } from './liveMore';
+import { dot, dp, pairDecimals, num, scoreLine } from './format';
 // Per-week player context: projections, opponents, live projected finals, and weekly superlatives.
 import type { SMatchup, SPlayer, SStatLine } from './sleeper';
 import { optimalLineup } from './analytics';
 import { playerName, playerPositions } from './allData';
 import { indexLines } from './scoring';
-import type { SeasonData } from './model';
+import { shortTeam, type SeasonData } from './model';
 import { ymdET } from './time';
 
 export type LineIndex = Map<string, { pts: number; line: SStatLine }>;
 export const lineIndex = indexLines;
 
-/** Actual points so far plus projections for starters who haven't played yet this week. */
+/** Actual points so far plus what the starters still have to come. With `state` (whose NFL games are on) a player in the
+ *  middle of his game counts for the rest of his projection too; without it, only the ones who haven't started do. */
 // projected is null when there is nothing to project from (no lineup yet, or no projection for any starter
 // still to play), so pages show "—" instead of a made-up 0 or a 50/50 win chance.
-export function teamProjection(m: SMatchup | undefined, proj: LineIndex | undefined, live: boolean, upcoming: boolean): { actual: number; projected: number | null } {
+export function teamProjection(m: SMatchup | undefined, proj: LineIndex | undefined, live: boolean, upcoming: boolean, state?: (pid: string) => GState): { actual: number; projected: number | null } {
   if (!m) return { actual: 0, projected: null };
   const actual = m.custom_points ?? m.points ?? 0;
   const starters = (m.starters ?? []).filter((pid) => pid && pid !== '0');
   if (!proj) return { actual, projected: upcoming || !starters.length ? null : actual };
   if (!starters.length) return { actual, projected: null };
   if (upcoming && !starters.some((pid) => proj.has(pid))) return { actual, projected: null };
+  // knowing whose games are on: the same projected finals as GLDL LIVE
+  if (live && state) {
+    let rem = 0, missing = 0;
+    (m.starters ?? []).forEach((pid, i) => { if (!pid || pid === '0') return; const r = remainingFor(m.starters_points?.[i] ?? m.players_points?.[pid] ?? 0, proj.get(pid)?.pts, state(pid)); if (r == null) missing++; else rem += r; });
+    return { actual, projected: missing > 2 ? null : Math.round((actual + rem) * 100) / 100 };
+  }
   const today = ymdET(new Date());
   let projected = 0;
   (m.starters ?? []).forEach((pid, i) => {
@@ -76,19 +84,19 @@ export function weeklySuperlatives(season: SeasonData, matchups: SMatchup[], pla
   const scores = rows.map((r) => r.act).sort((a, b) => a - b);
   const median = scores.length ? (scores[Math.floor((scores.length - 1) / 2)] + scores[Math.ceil((scores.length - 1) / 2)]) / 2 : 0;
   const hi = [...rows].sort((a, b) => b.act - a.act)[0], lo = [...rows].sort((a, b) => a.act - b.act)[0];
-  if (hi) { const t = team(hi.m.roster_id); out.push({ key: 'high', title: 'High score', who: t?.people ?? [], text: `${t?.teamName ?? 'Top team'} led the league.`, value: num(hi.act), rosterId: hi.m.roster_id, matchupId: hi.m.matchup_id }); }
-  if (lo && lo !== hi) { const t = team(lo.m.roster_id); out.push({ key: 'low', title: 'Low score', who: t?.people ?? [], text: `${t?.teamName ?? 'This team'} had the quietest week.`, value: num(lo.act), rosterId: lo.m.roster_id, matchupId: lo.m.matchup_id }); }
+  if (hi) { const t = team(hi.m.roster_id); out.push({ key: 'high', title: 'High score', who: t?.people ?? [], text: 'The best score in the league.', value: num(hi.act), rosterId: hi.m.roster_id, matchupId: hi.m.matchup_id }); }
+  if (lo && lo !== hi) { const t = team(lo.m.roster_id); out.push({ key: 'low', title: 'Low score', who: t?.people ?? [], text: 'The quietest week in the league.', value: num(lo.act), rosterId: lo.m.roster_id, matchupId: lo.m.matchup_id }); }
   const decided = pairs.filter((p) => Math.round(p.w.act * 100) !== Math.round(p.l.act * 100));
   const close = [...decided].sort((a, b) => (a.w.act - a.l.act) - (b.w.act - b.l.act))[0];
-  if (close) { const t = team(close.w.m.roster_id), o = team(close.l.m.roster_id); out.push({ key: 'close', title: 'Closest win', who: t?.people ?? [], text: `Beat ${o?.teamName ?? 'their opponent'} ${scoreLine(close.w.act, close.l.act).pair}.`, value: `+${scoreLine(close.w.act, close.l.act).margin}`, rosterId: close.w.m.roster_id, matchupId: close.w.m.matchup_id }); }
+  if (close) { const t = team(close.w.m.roster_id), o = team(close.l.m.roster_id); out.push({ key: 'close', title: 'Closest win', who: t?.people ?? [], text: `Beat ${o ? shortTeam(o.people) : 'the other team'} ${scoreLine(close.w.act, close.l.act).pair}.`, value: `+${scoreLine(close.w.act, close.l.act).margin}`, rosterId: close.w.m.roster_id, matchupId: close.w.m.matchup_id }); }
   const blow = [...decided].sort((a, b) => (b.w.act - b.l.act) - (a.w.act - a.l.act))[0];
-  if (blow && blow !== close) { const t = team(blow.w.m.roster_id), o = team(blow.l.m.roster_id); out.push({ key: 'blowout', title: 'Biggest blowout', who: t?.people ?? [], text: `Beat ${o?.teamName ?? 'their opponent'} ${scoreLine(blow.w.act, blow.l.act).pair}.`, value: `+${scoreLine(blow.w.act, blow.l.act).margin}`, rosterId: blow.w.m.roster_id, matchupId: blow.w.m.matchup_id }); }
+  if (blow && blow !== close) { const t = team(blow.w.m.roster_id), o = team(blow.l.m.roster_id); out.push({ key: 'blowout', title: 'Biggest blowout', who: t?.people ?? [], text: `Beat ${o ? shortTeam(o.people) : 'the other team'} ${scoreLine(blow.w.act, blow.l.act).pair}.`, value: `+${scoreLine(blow.w.act, blow.l.act).margin}`, rosterId: blow.w.m.roster_id, matchupId: blow.w.m.matchup_id }); }
   const lucky = decided.filter((p) => p.w.act < median).sort((a, b) => a.w.act - b.w.act)[0];
   if (lucky) { const t = team(lucky.w.m.roster_id); out.push({ key: 'lucky', title: 'Luckiest win', who: t?.people ?? [], text: `Won with ${num(lucky.w.act)}, below the ${num(median)} median.`, value: num(lucky.w.act), rosterId: lucky.w.m.roster_id, matchupId: lucky.w.m.matchup_id }); }
   const unlucky = decided.filter((p) => p.l.act > median).sort((a, b) => b.l.act - a.l.act)[0];
   if (unlucky) { const t = team(unlucky.l.m.roster_id); out.push({ key: 'unlucky', title: 'Toughest loss', who: t?.people ?? [], text: `Lost with ${num(unlucky.l.act)}, above the ${num(median)} median.`, value: num(unlucky.l.act), rosterId: unlucky.l.m.roster_id, matchupId: unlucky.l.m.matchup_id }); }
   const top = [...allStarters].sort((a, b) => b.pts - a.pts)[0];
-  if (top) { const t = team(top.r.m.roster_id); out.push({ key: 'top', title: 'Player of the week', who: t?.people ?? [], text: `${nm(top.pid)} put up ${num(top.pts)} for ${t?.teamName ?? 'his team'}.`, value: num(top.pts), pid: top.pid, rosterId: top.r.m.roster_id, matchupId: top.r.m.matchup_id }); }
+  if (top) { const t = team(top.r.m.roster_id); out.push({ key: 'top', title: 'Player of the week', who: t?.people ?? [], text: dot(`${nm(top.pid)} put up ${num(top.pts)} for ${t ? shortTeam(t.people) : 'his team'}`), value: num(top.pts), pid: top.pid, rosterId: top.r.m.roster_id, matchupId: top.r.m.matchup_id }); }
   if (players) {
     const worst = [...rows].sort((a, b) => (b.opt - b.act) - (a.opt - a.act))[0];
     if (worst && worst.opt - worst.act > 0.5) {
@@ -97,7 +105,7 @@ export function weeklySuperlatives(season: SeasonData, matchups: SMatchup[], pla
       out.push({ key: 'bench', title: 'Worst sit/start', who: t?.people ?? [], text: `Left ${num((worst.opt - worst.act))} points on the bench${bestBench ? `, led by ${nm(bestBench.pid)} (${num(bestBench.pts)})` : ''}.`, value: `−${num((worst.opt - worst.act))}`, rosterId: worst.m.roster_id, matchupId: worst.m.matchup_id });
     }
     const perfect = rows.filter((r) => r.opt > 0 && r.opt - r.act < 0.01);
-    if (perfect.length) out.push({ key: 'perfect', title: 'Perfect lineup', who: perfect.flatMap((r) => team(r.m.roster_id)?.people ?? []), text: perfect.length === 1 ? 'Started the best possible lineup. Every call was right.' : `${perfect.length} managers started their best possible lineup.`, value: '100%' });
+    if (perfect.length) out.push({ key: 'perfect', title: 'Perfect lineup', who: perfect.flatMap((r) => team(r.m.roster_id)?.people ?? []), text: perfect.length === 1 ? 'Started the best possible lineup. Every call was right.' : `${perfect.length} managers started the best lineup they could.`, value: '100%' });
   }
   const benchAll = rows.flatMap((r) => r.bench.map((b) => ({ ...b, r })));
   const bm = [...benchAll].sort((a, b) => b.pts - a.pts)[0];
@@ -120,8 +128,8 @@ export function weeklySuperlatives(season: SeasonData, matchups: SMatchup[], pla
   take('high', byAct, (r) => r.act, (r) => r.m.roster_id, undefined, '', (r) => r.m.matchup_id);
   take('low', [...byAct].reverse(), (r) => r.act, (r) => r.m.roster_id, undefined, '', (r) => r.m.matchup_id);
   const gap = (p: { w: Row; l: Row }) => p.w.act - p.l.act;
-  take('close', [...decided].sort((a, b) => gap(a) - gap(b)), gap, (p) => p.w.m.roster_id, (p) => `vs ${team(p.l.m.roster_id)?.teamName ?? 'opponent'}`, '+', (p) => p.w.m.matchup_id);
-  take('blowout', [...decided].sort((a, b) => gap(b) - gap(a)), gap, (p) => p.w.m.roster_id, (p) => `vs ${team(p.l.m.roster_id)?.teamName ?? 'opponent'}`, '+', (p) => p.w.m.matchup_id);
+  take('close', [...decided].sort((a, b) => gap(a) - gap(b)), gap, (p) => p.w.m.roster_id, (p) => `vs ${shortTeam(team(p.l.m.roster_id)?.people ?? []) || 'opponent'}`, '+', (p) => p.w.m.matchup_id);
+  take('blowout', [...decided].sort((a, b) => gap(b) - gap(a)), gap, (p) => p.w.m.roster_id, (p) => `vs ${shortTeam(team(p.l.m.roster_id)?.people ?? []) || 'opponent'}`, '+', (p) => p.w.m.matchup_id);
   take('lucky', decided.filter((p) => p.w.act < median).sort((a, b) => a.w.act - b.w.act), (p) => p.w.act, (p) => p.w.m.roster_id, undefined, '', (p) => p.w.m.matchup_id);
   take('unlucky', decided.filter((p) => p.l.act > median).sort((a, b) => b.l.act - a.l.act), (p) => p.l.act, (p) => p.l.m.roster_id, undefined, '', (p) => p.l.m.matchup_id);
   take('top', [...allStarters].sort((a, b) => b.pts - a.pts), (x) => x.pts, (x) => x.r.m.roster_id, (x) => nm(x.pid), '', (x) => x.r.m.matchup_id);

@@ -2,6 +2,7 @@ import { num, scoreLine } from './format';
 // Score records computed straight from individual matchups. Margins are compared in whole hundredths
 // (Sleeper scores have two decimals) so rounding can never reorder close games.
 import type { Game, Side } from './model';
+import { isSeries, weekly } from './games';
 import type { SMatchup, SPlayer } from './sleeper';
 import { optimalLineup } from './analytics';
 import { playerPositions } from './allData';
@@ -13,10 +14,11 @@ export interface RangeOpts { range: Range; season?: string; week?: number; from?
 export const cents = (x: number) => Math.round(x * 100);
 export const fromCents = (c: number) => num((c / 100));
 
-/** One-week games only (two-week finals are totals, not weekly scores), filtered by range and owner. */
+/** Finished games as single weeks, filtered by range and owner. A two-week playoff game (2022–2025) comes back as its
+ *  two weeks, each marked with `leg`. */
 export function gamesInRange(games: Game[], o: RangeOpts, regularWeeksOf: (season: string) => number): Game[] {
-  return games.filter((g) => {
-    if (!g.final || g.weeks.length !== 1) return false;
+  return weekly(games).filter((g) => {
+    if (!g.final) return false;
     if (o.owner && o.owner !== 'all' && !g.a.people.includes(o.owner) && !g.b.people.includes(o.owner)) return false;
     if (o.range === 'all') return true;
     if (g.season !== o.season) return false;
@@ -70,6 +72,10 @@ export function benchFor(m: SMatchup | undefined, slots: string[], players: Reco
 
 export function scoreRecords(games: Game[], opts: { limit?: number; bench?: (g: Game, s: Side) => BenchInfo | null; extra?: ExtraScore[] } = {}): RecCategory[] {
   const lim = opts.limit ?? 10;
+  // one week of a two-week round counts as a score, but it has no winner of its own
+  const pieces = games; games = pieces.filter((g) => !g.leg);
+  const series = [...new Set(pieces.flatMap((g) => (g.leg ? [g.leg.series] : [])))].filter(isSeries);
+  const pieceSides = pieces.flatMap((g) => [{ g, s: g.a, o: g.b }, { g, s: g.b, o: g.a }]);
   const sides = games.flatMap((g) => [{ g, s: g.a, o: g.b }, { g, s: g.b, o: g.a }]);
   const pair = (g: Game, first: Side, second: Side, firstRole: string, secondRole: string, value: string, sortKey: number, note?: string): RecRow => ({ game: g, first, second, firstRole, secondRole, value, sortKey, note });
   const result = (g: Game) => { const [w, l, tie] = winLose(g); return { w, l, tie, roleW: tie ? 'Tied' : 'Winner', roleL: tie ? 'Tied' : 'Loser' }; };
@@ -79,12 +85,12 @@ export function scoreRecords(games: Game[], opts: { limit?: number; bench?: (g: 
     rows: margins.map(({ g, r, m }) => pair(g, r.w, r.l, r.roleW, r.roleL, m === 0 ? 'Tie' : `by ${scoreLine(r.w.points, r.l.points).margin}`, m)).sort(byKey(1)).slice(0, lim) });
   cats.push({ key: 'blowouts', title: 'Biggest blowouts', how: 'Largest winning margin.',
     rows: margins.map(({ g, r, m }) => pair(g, r.w, r.l, r.roleW, r.roleL, `by ${scoreLine(r.w.points, r.l.points).margin}`, m)).sort(byKey(-1)).slice(0, lim) });
-  const teamRow = (x: typeof sides[number], label: string) => { const won = cents(x.s.points) > cents(x.o.points), tie = cents(x.s.points) === cents(x.o.points); return pair(x.g, x.s, x.o, `${label} · ${tie ? 'tied' : won ? 'won' : 'lost'}`, 'Opponent', fromCents(cents(x.s.points)), cents(x.s.points)); };
+  const teamRow = (x: typeof sides[number], label: string) => { const won = cents(x.s.points) > cents(x.o.points), tie = cents(x.s.points) === cents(x.o.points); return pair(x.g, x.s, x.o, x.g.leg ? label : `${label} · ${tie ? 'tied' : won ? 'won' : 'lost'}`, 'Opponent', fromCents(cents(x.s.points)), cents(x.s.points)); };
   // weekly scores with no game count too (a playoff bye): every team counts (league decision, Dec 2026)
   const extraRows: RecRow[] = (opts.extra ?? []).map((x) => ({ first: x.s, firstRole: x.bye ? 'Scored on a playoff bye' : 'Scored with no game', secondRole: '', value: fromCents(cents(x.s.points)), sortKey: cents(x.s.points), season: x.season, week: x.week }));
-  cats.push({ key: 'high', title: 'Highest team scores', how: 'Most points by one team in one week, byes included.', rows: [...sides.map((x) => teamRow(x, 'Scored')), ...extraRows].sort(byKey(-1)).slice(0, lim) });
-  cats.push({ key: 'low', title: 'Lowest team scores', how: 'Fewest points by one team in one week, byes included (zero-point forfeits excluded).', rows: [...sides.filter((x) => x.s.points > 0).map((x) => teamRow(x, 'Scored')), ...extraRows.filter((r) => r.sortKey > 0)].sort(byKey(1)).slice(0, lim) });
-  const comb = games.map((g) => { const r = result(g); const c = cents(g.a.points) + cents(g.b.points); return pair(g, r.w, r.l, r.roleW, r.roleL, fromCents(c), c); });
+  cats.push({ key: 'high', title: 'Highest team scores', how: 'Most points by one team in one week, playoffs and byes included.', rows: [...pieceSides.map((x) => teamRow(x, 'Scored')), ...extraRows].sort(byKey(-1)).slice(0, lim) });
+  cats.push({ key: 'low', title: 'Lowest team scores', how: 'Fewest points by one team in one week, playoffs and byes included (zero-point forfeits excluded).', rows: [...pieceSides.filter((x) => x.s.points > 0).map((x) => teamRow(x, 'Scored')), ...extraRows.filter((r) => r.sortKey > 0)].sort(byKey(1)).slice(0, lim) });
+  const comb = pieces.map((g) => { const r = result(g); const c = cents(g.a.points) + cents(g.b.points); return pair(g, r.w, r.l, g.leg ? 'Scored' : r.roleW, g.leg ? 'Scored' : r.roleL, fromCents(c), c); });
   cats.push({ key: 'combhigh', title: 'Highest combined scores', how: 'Both teams’ points added together.', rows: [...comb].sort(byKey(-1)).slice(0, lim) });
   cats.push({ key: 'comblow', title: 'Lowest combined scores', how: 'Both teams’ points added together.', rows: comb.filter((x) => x.sortKey > 0).sort(byKey(1)).slice(0, lim) });
   const losses = sides.filter((x) => cents(x.s.points) < cents(x.o.points));
@@ -95,6 +101,8 @@ export function scoreRecords(games: Game[], opts: { limit?: number; bench?: (g: 
   const upsets = wins.map((x) => { const aw = prior.get(`${x.g.id}|${x.s.rosterId}`), al = prior.get(`${x.g.id}|${x.o.rosterId}`); return aw != null && al != null && al > aw ? { x, gap: al - aw } : null; }).filter((u): u is NonNullable<typeof u> => !!u);
   cats.push({ key: 'upsets', title: 'Biggest upsets', how: 'The winner was averaging fewer points per game than the loser going into the week (needs two earlier games for both teams). Ranked by that gap. Sleeper doesn’t keep old projections, so this uses scoring averages instead.',
     rows: upsets.map(({ x, gap }) => pair(x.g, x.s, x.o, 'Underdog · won', 'Favourite · lost', `${gap.toFixed(0)} PPG gap`, Math.round(gap * 100), `${fromCents(cents(x.s.points))}–${fromCents(cents(x.o.points))}`)).sort(byKey(-1)).slice(0, lim) });
+  if (series.length) cats.push({ key: 'series', title: 'Playoff series', how: '2022–2025 playoff rounds lasted two weeks. These are the two-week totals, biggest winning total first.',
+    rows: series.map((g) => { const r = result(g); return pair(g, r.w, r.l, r.roleW, r.roleL, `by ${scoreLine(r.w.points, r.l.points).margin}`, cents(r.w.points)); }).sort(byKey(-1)).slice(0, lim) });
   if (opts.bench) {
     const bench = sides.map((x) => { const b = opts.bench!(x.g, x.s); return b ? { x, miss: cents(b.optimal) - cents(b.actual), b } : null; }).filter((v): v is NonNullable<typeof v> => !!v && v.miss > 0);
     cats.push({ key: 'bench', title: 'Largest bench mistakes', how: 'Points left on the bench: the best legal lineup from that roster minus the points actually started. Marked when it cost the game.',

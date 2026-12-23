@@ -1,3 +1,4 @@
+import { int } from './format';
 // Position stat columns, shared by Player stats, the player page and the week-by-week log.
 // Each position gets its own stats first, then the other kinds of work it can do (a back's receiving,
 // a quarterback's running, a receiver's carries or returns). A column nobody in view has a number for is hidden.
@@ -71,12 +72,12 @@ export function sumLines(lines: St[]): St {
 /** Display text: whole numbers for counts, one decimal for rates, a percent, or made/attempted. — when missing. */
 export function showStat(col: StatCol, s: St | null | undefined, perGame?: number): string {
   if (!s) return '—';
-  if (col.fmt === 'pair') { const p = col.pair!(s); return p ? `${Math.round(p[0])}/${Math.round(p[1])}` : '—'; }
+  if (col.fmt === 'pair') { const p = col.pair!(s); return p ? `${int(p[0])}/${int(p[1])}` : '—'; }
   const v = col.get(s); if (v == null) return '—';
   if (col.fmt === 'pct') return `${Math.round(v * 100)}%`;
   if (col.fmt === 'rate') return v.toFixed(1);
   const x = perGame ? v / perGame : v;
-  return perGame ? x.toFixed(1) : String(Math.round(x));
+  return perGame ? x.toFixed(1) : int(x);
 }
 /** Keep only columns where at least one line has a nonzero value. */
 export const liveCols = (cols: StatCol[], lines: (St | null | undefined)[]) => cols.filter((col) => lines.some((s) => s && (col.fmt === 'pair' ? (col.pair!(s)?.[1] ?? 0) > 0 : (col.get(s) ?? 0) !== 0)));

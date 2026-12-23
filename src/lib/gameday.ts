@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { SGame, SMatchup, SPlayer } from './sleeper';
 import { playerPositions } from './allData';
 import { useAuth } from './auth';
+import type { GState } from './liveMore';
 
 export type NflState = 'pre' | 'live' | 'done' | 'bye';
 
@@ -36,6 +37,13 @@ export const playerState = (pid: string, players: Record<string, SPlayer> | unde
   const team = players?.[pid]?.team ?? (/^[A-Z]{2,3}$/.test(pid) ? pid : null);
   return team ? status.get(team) ?? 'bye' : 'bye';
 };
+
+/** Each starter's state for the live projections (lib/liveMore): still to play, playing now, or done (a bye counts as
+ *  done). Undefined until both the schedule and the players are in. */
+export function starterState(players: Record<string, SPlayer> | undefined, status: Map<string, NflState>): ((pid: string) => GState) | undefined {
+  if (!players || !status.size) return undefined;
+  return (pid) => { const s = playerState(pid, players, status); return s === 'pre' ? 'to play' : s === 'live' ? 'playing' : 'done'; };
+}
 
 const KEY = 'gldl.myteam';
 const CHANGED = 'gldl:myteam';

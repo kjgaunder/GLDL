@@ -85,20 +85,29 @@ export const SLOT_ELIGIBLE: Record<string, string[]> = {
 export interface LineupPlayer { id: string; positions: string[]; points: number }
 
 /**
- * Best legal lineup for the season's starting slots. Slots are filled from most to least restrictive.
- * For nested slot sets (position ⊂ FLEX ⊂ SUPER_FLEX, as in GLDL) this greedy fill is optimal.
+ * Best legal lineup for the season's starting slots. Slots are filled from most to least restrictive, which is optimal
+ * when the slot sets are nested (position ⊂ FLEX ⊂ SUPER_FLEX); otherwise an exact match is found.
  */
 export function optimalLineup(players: LineupPlayer[], slots: string[]): { total: number; lineup: { slot: string; id: string | null; points: number }[]; nested: boolean } {
   const starting = slots.filter((s) => s !== 'BN' && s !== 'IR' && s !== 'TAXI');
   const order = [...starting].sort((a, b) => (SLOT_ELIGIBLE[a]?.length ?? 9) - (SLOT_ELIGIBLE[b]?.length ?? 9));
-  const used = new Set<string>();
-  const lineup = order.map((slot) => {
-    const elig = SLOT_ELIGIBLE[slot] ?? [slot];
-    const best = players.filter((p) => !used.has(p.id) && p.positions.some((x) => elig.includes(x))).sort((a, b) => b.points - a.points)[0];
-    if (best) used.add(best.id);
-    return { slot, id: best?.id ?? null, points: best?.points ?? 0 };
-  });
   const sets = [...new Set(starting)].map((s) => SLOT_ELIGIBLE[s] ?? [s]);
   const nested = sets.every((a) => sets.every((b) => a.every((x) => b.includes(x)) || b.every((x) => a.includes(x)) || !a.some((x) => b.includes(x))));
+  const ranked = [...players].sort((a, b) => b.points - a.points);
+  const fits = (p: LineupPlayer, slot: string) => { const elig = SLOT_ELIGIBLE[slot] ?? [slot]; return p.positions.some((x) => elig.includes(x)); };
+  const at: (LineupPlayer | null)[] = order.map(() => null);
+  if (nested) {
+    const used = new Set<string>();
+    order.forEach((slot, i) => { const best = ranked.find((p) => !used.has(p.id) && fits(p, slot)); if (best) { used.add(best.id); at[i] = best; } });
+  } else {
+    // 2023's overlapping flex spots (WR/RB, WR/TE, RB/WR/TE): take players from the top down whenever everyone chosen so far
+    // can still be given a spot, moving earlier picks to another spot they fit. For this kind of problem that is exact.
+    const seat = (p: LineupPlayer, seen: Set<number>): boolean => {
+      for (let i = 0; i < order.length; i++) { if (seen.has(i) || !fits(p, order[i])) continue; seen.add(i); if (!at[i] || seat(at[i]!, seen)) { at[i] = p; return true; } }
+      return false;
+    };
+    for (const p of ranked) if (at.some((x) => !x)) seat(p, new Set());
+  }
+  const lineup = order.map((slot, i) => ({ slot, id: at[i]?.id ?? null, points: at[i]?.points ?? 0 }));
   return { total: Math.round(lineup.reduce((s, l) => s + l.points, 0) * 100) / 100, lineup, nested };
 }

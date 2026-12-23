@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { PHASE_OVERRIDE } from '../data/league';
 import { sleeper, type SGame, type SLeague, type SNflState } from './sleeper';
 import { loadGames, loadSeason, resolveCurrentLeague, type SeasonGames, type SeasonData } from './model';
-import { useAsync, type AsyncState } from './hooks';
+import { useAfter, useAsync, type AsyncState } from './hooks';
 
 export type Phase = 'regular' | 'playoffs' | 'offseason' | 'unknown';
 
@@ -70,12 +70,12 @@ export function LeagueProvider({ children }: { children: ReactNode }) {
   const nfl = useMemo(() => (nflData === sn ? sleeperNfl : { ...sleeperNfl, data: nflData }), [sleeperNfl, nflData, sn]);
   const resolution = useAsync(() => resolveCurrentLeague(), []);
   const id = resolution.data?.id;
-  const current = useAsync((f) => (id ? loadSeason(id, false, f) : Promise.reject(new Error('waiting'))), [id], { visibleMs: 10 * 60_000 });
+  const current = useAfter(resolution, id, (f) => loadSeason(id!, false, f), [id], { visibleMs: 10 * 60_000 });
   const phase = derivePhase(nfl.data, current.data?.league);
   const week = weekFor(nfl.data, current.data?.league);
   const live = (phase === 'regular' || phase === 'playoffs') && week > 0 && week < 99;
-  const games = useAsync(
-    () => (current.data ? loadGames(current.data, week || 1, false) : Promise.reject(new Error('waiting'))),
+  const games = useAfter(current, current.data,
+    () => loadGames(current.data!, week || 1, false),
     [current.data?.leagueId, current.data?.fetchedAt, week],
     live ? { visibleMs: 45_000, hiddenMs: 5 * 60_000 } : undefined,
   );

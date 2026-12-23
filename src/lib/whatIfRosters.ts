@@ -27,7 +27,8 @@ export interface DraftAlt { event: MoveEvent; pid: string; mine: PlayerWeeks; mi
  */
 export function draftAlternatives(events: MoveEvent[], wr: WeekRoster[], isMine: (e: MoveEvent) => boolean, value: (pid: string) => number | null): DraftAlt[] {
   const drafts = events.filter((e) => e.kind === 'draft' && e.draft);
-  return drafts.filter(isMine).map((e) => {
+  // (supplemental picks can be the better choice someone passed on, but nobody is judged on his own)
+  return drafts.filter((e) => e.draft!.round > 0 && isMine(e)).map((e) => {
     const pid = e.legs[0].asset.slice(7);
     const later = drafts.filter((x) => x.season === e.season && x.draft!.pickNo > e.draft!.pickNo);
     let best: DraftAlt['alt'] = null;

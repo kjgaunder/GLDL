@@ -88,7 +88,8 @@ export function buildRecap(c: Ctx): Recap | null {
     if (!tied && rw && rl && rw - rl >= 4) { tags.push('Upset'); parts.push(`Upset alert: the No. ${rw} power-ranked team took down No. ${rl}.`); }
     if (c.rivalPairs?.has([...w.people, ...l.people].sort().join('|')) || (c.week === 1 && g.type === 'regular' && Number(c.season) >= 2026)) tags.push('Rivalry');
     if (g.type !== 'regular') tags.push(g.label ?? 'Playoffs');
-    if (!tied) parts.push(`${c.label(w.rosterId)} moves to ${c.record(w.rosterId)}; ${c.label(l.rosterId)} falls to ${c.record(l.rosterId)}.`);
+    // records are regular-season only: a playoff result doesn't move them
+    if (!tied && g.type === 'regular') parts.push(`${c.label(w.rosterId)} moves to ${c.record(w.rosterId)}; ${c.label(l.rosterId)} falls to ${c.record(l.rosterId)}.`);
     const stakes = (g.type !== 'regular' ? 40 : 0) + (rw && rl ? 20 - rw - rl : 0) + Math.max(0, 30 - margin) + (w.points + l.points) / 40;
     return { game: g, winner: tied ? null : w, loser: tied ? null : l, margin, text: parts.join(' '), tags, stakes };
   });

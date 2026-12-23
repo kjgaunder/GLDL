@@ -23,17 +23,17 @@ function seeds(teams: OTeam[], games: Played[], coin: string[] = [], headToHead 
 
 function normal(rng: Rng) { let u = 0, v = 0; while (!u) u = rng(); while (!v) v = rng(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
 
-export interface OddsRow { key: string; playoff: number; bye: number; seedDist: number[]; avgWins: number }
+export interface OddsRow { key: string; playoff: number; bye: number; seedDist: number[]; avgWins: number; /** for each game left: the chance if side a wins it, and if side b does (null when it never happened) */ given: [number | null, number | null][] }
 
 /**
  * Simulated odds: remaining games are scored from each team's season mean and standard deviation
  * (sd floored at 15 points; mean shrunk 30% toward the league average to account for small samples).
  */
-export function simulate(teams: OTeam[], played: Played[], remaining: Remaining[], runs = 5000, seed = 20261219, cut = 3, byeCut = 1, headToHead = true): OddsRow[] {
+export function simulate(teams: OTeam[], played: Played[], remaining: Remaining[], runs = 5000, seed = 20261219, cut = 3, byeCut = 1, headToHead = true, /** games to also try the other way round in every run, so what one result is worth isn't lost in the noise */ flip: number[] = []): OddsRow[] {
   const rng = mulberry32(seed);
   const avg = teams.reduce((s, t) => s + t.ppg, 0) / teams.length;
   const model = new Map(teams.map((t) => [t.key, { m: 0.7 * t.ppg + 0.3 * avg, s: Math.max(15, t.sd) }]));
-  const acc = new Map(teams.map((t) => [t.key, { p: 0, b: 0, w: 0, seeds: Array(6).fill(0) as number[] }]));
+  const acc = new Map(teams.map((t) => [t.key, { p: 0, b: 0, w: 0, seeds: Array(6).fill(0) as number[], g: remaining.map(() => [0, 0, 0, 0]) }]));
   for (let r = 0; r < runs; r++) {
     const sim: Played[] = remaining.map((g) => {
       const ma = model.get(g.a)!, mb = model.get(g.b)!;
@@ -43,9 +43,14 @@ export function simulate(teams: OTeam[], played: Played[], remaining: Remaining[
     for (const t of teams) {
       const a = acc.get(t.key)!, s = seedOf.get(t.key)!;
       if (s <= cut) a.p++; if (s <= byeCut) a.b++; if (s <= 6) a.seeds[s - 1]++; a.w += st.get(t.key)!.wins;
+      for (let i = 0; i < sim.length; i++) { const k = sim[i].aPts > sim[i].bPts ? 0 : 2, c = a.g[i]; c[k + 1]++; if (s <= cut) c[k]++; }
+    }
+    for (const i of flip) {
+      const was = sim[i]; sim[i] = { ...was, aPts: was.bPts, bPts: was.aPts }; const alt = seeds(teams, [...played, ...sim], [], headToHead).seedOf, k = was.aPts > was.bPts ? 2 : 0; sim[i] = was;
+      for (const t of teams) { const c = acc.get(t.key)!.g[i]; c[k + 1]++; if (alt.get(t.key)! <= cut) c[k]++; }
     }
   }
-  return teams.map((t) => { const a = acc.get(t.key)!; return { key: t.key, playoff: a.p / runs, bye: a.b / runs, seedDist: a.seeds.map((x) => x / runs), avgWins: a.w / runs }; });
+  return teams.map((t) => { const a = acc.get(t.key)!; return { key: t.key, playoff: a.p / runs, bye: a.b / runs, seedDist: a.seeds.map((x) => x / runs), avgWins: a.w / runs, given: a.g.map(([ia, na, ib, nb]) => [na ? ia / na : null, nb ? ib / nb : null] as [number | null, number | null]) }; });
 }
 
 export type Proof = 'clinched-bye' | 'clinched' | 'eliminated' | 'alive' | 'too-early';

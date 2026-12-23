@@ -3,7 +3,8 @@ import { num, scorePair, scoreLine } from './format';
 // History aggregation: per-manager records, head-to-head and the record book.
 import { HISTORY, type HistSeason } from '../data/history';
 import { PEOPLE, type PersonId } from '../data/league';
-import type { Game, Side, Team } from './model';
+import { standings as rankTeams, type Game, type Side, type Team } from './model';
+import { gameTag, isSeries, weekly } from './games';
 
 export interface ManagerLine {
   person: PersonId; seasons: string[]; wins: number; losses: number; ties: number; pf: number; knownPfSeasons: number;
@@ -11,11 +12,14 @@ export interface ManagerLine {
 }
 
 /** Season-level rows: PDF for completed seasons, live Sleeper teams for the season in progress. */
-export function seasonRows(live?: { season: string; teams: Team[] }): HistSeason[] {
+export function seasonRows(live?: { season: string; teams: Team[]; games?: Game[] }): HistSeason[] {
   if (!live) return HISTORY;
   return HISTORY.map((h) => {
     if (h.season !== live.season) return h;
-    const standings = live.teams.map((t) => ({ rank: null, people: t.people, team: t.teamName, wins: t.wins, losses: t.losses, pf: t.pf, division: (t.division ?? undefined) as 1 | 2 | undefined }));
+    // this season's place, by the season's own tiebreakers, once games have been played
+    const games = (live.games ?? []).filter((g) => g.season === live.season), order = live.teams.some((t) => t.wins + t.losses + t.ties) ? rankTeams(live.teams, games).overall : [];
+    const placeOf = (t: Team) => order.find((r) => r.team.key === t.key)?.rank ?? null;
+    const standings = live.teams.map((t) => ({ rank: placeOf(t), people: t.people, team: t.teamName, wins: t.wins, losses: t.losses, pf: t.pf, division: (t.division ?? undefined) as 1 | 2 | undefined }));
     return { ...h, standings, source: 'Sleeper (live)' };
   });
 }
@@ -101,26 +105,29 @@ export function noGameScores(games: Game[], raw: Record<string, { raw: Record<nu
 }
 
 export function recordBook(games: Game[], rows: HistSeason[], name: (p: PersonId[]) => string, limit = 10, extra: NoGameScore[] = []) {
-  const single = games.filter((g) => g.final && g.weeks.length === 1);
-  const sides = single.flatMap((g) => [{ g, s: g.a, o: g.b }, { g, s: g.b, o: g.a }]);
+  // single-week scores include each week of the old two-week playoff rounds; winning margins and losses only come from
+  // games one week decided (Kyle, Dec 2026)
+  const single = games.filter((g) => g.final && g.weeks.length === 1), pieces = weekly(games.filter((g) => g.final));
+  const sidesOf = (gs: Game[]) => gs.flatMap((g) => [{ g, s: g.a, o: g.b }, { g, s: g.b, o: g.a }]);
+  const sides = sidesOf(single);
   const best = <T,>(arr: T[], f: (x: T) => number) => [...arr].sort((x, y) => f(y) - f(x));
-  const scoring = best(sides, (x) => x.s.points);
+  const scoring = best(sidesOf(pieces), (x) => x.s.points);
   const res = (s: { points: number }, o: { points: number }) => (s.points > o.points ? 'won vs' : s.points < o.points ? 'lost to' : 'tied');
   const wl = (g: Game) => (g.a.points >= g.b.points ? [g.a, g.b] : [g.b, g.a]);
   const out: Record<string, RecordEntry[]> = {};
-  const fmtG = (g: Game) => `${g.season} Wk ${g.weeks.join('–')}${g.type !== 'regular' ? ` · ${g.label ?? g.type}` : ''}`;
+  const fmtG = (g: Game) => `${g.season} ${gameTag(g)}`;
   // games and no-game weeks together (a bye week's score counts too)
-  const weekly: { pts: number; e: RecordEntry }[] = [
-    ...scoring.map((x) => ({ pts: x.s.points, e: { label: fmtG(x.g), value: num(x.s.points), who: name(x.s.people), game: x.g, detail: `${res(x.s, x.o)} ${name(x.o.people)} (${num(x.o.points)})` } })),
+  const byWeek: { pts: number; e: RecordEntry }[] = [
+    ...scoring.map((x) => ({ pts: x.s.points, e: { label: fmtG(x.g), value: num(x.s.points), who: name(x.s.people), game: x.g, detail: x.g.leg ? `vs ${name(x.o.people)} (${num(x.o.points)}), one week of a two-week round` : `${res(x.s, x.o)} ${name(x.o.people)} (${num(x.o.points)})` } })),
     ...extra.map((x) => ({ pts: x.s.points, e: { label: `${x.season} Wk ${x.week}`, value: num(x.s.points), who: name(x.s.people), season: x.season, detail: x.bye ? 'playoff bye week (no game)' : 'no game that week' } })),
   ].sort((a, b) => b.pts - a.pts);
-  out['Highest single-week score'] = weekly.slice(0, limit).map((x) => x.e);
-  out['Lowest single-week score'] = [...weekly].reverse().filter((x) => x.pts > 0).slice(0, limit).map((x) => x.e);
+  out['Highest single-week score'] = byWeek.slice(0, limit).map((x) => x.e);
+  out['Lowest single-week score'] = [...byWeek].reverse().filter((x) => x.pts > 0).slice(0, limit).map((x) => x.e);
   const losers = sides.filter((x) => x.s.points < x.o.points), winners = sides.filter((x) => x.s.points > x.o.points);
   out['Most points in a loss'] = best(losers, (x) => x.s.points).slice(0, limit).map((x) => ({ label: fmtG(x.g), value: num(x.s.points), who: name(x.s.people), game: x.g, detail: `lost to ${name(x.o.people)} (${num(x.o.points)})` }));
   out['Fewest points in a win'] = [...best(winners, (x) => x.s.points)].reverse().filter((x) => x.s.points > 0).slice(0, limit).map((x) => ({ label: fmtG(x.g), value: num(x.s.points), who: name(x.s.people), game: x.g, detail: `beat ${name(x.o.people)} (${num(x.o.points)})` }));
-  const combined = single.map((g) => ({ g, c: g.a.points + g.b.points }));
-  out['Highest combined score'] = best(combined, (x) => x.c).slice(0, limit).map(({ g, c }) => ({ label: fmtG(g), value: num(c), who: (() => { const [w, l] = wl(g); return g.a.points === g.b.points ? `${name(g.a.people)} tied ${name(g.b.people)}` : `Winner ${name(w.people)} · Loser ${name(l.people)}`; })(), game: g, detail: (() => { const [w, l] = wl(g); return `${scorePair(w.points, l.points)}`; })() }));
+  const combined = pieces.map((g) => ({ g, c: g.a.points + g.b.points }));
+  out['Highest combined score'] = best(combined, (x) => x.c).slice(0, limit).map(({ g, c }) => ({ label: fmtG(g), value: num(c), who: (() => { const [w, l] = wl(g); return g.leg ? `${name(w.people)} and ${name(l.people)}` : g.a.points === g.b.points ? `${name(g.a.people)} tied ${name(g.b.people)}` : `Winner ${name(w.people)} · Loser ${name(l.people)}`; })(), game: g, detail: (() => { const [w, l] = wl(g); return `${scorePair(w.points, l.points)}`; })() }));
   // Margins in whole hundredths so floating-point noise can't reorder close games.
   const margins = single.map((g) => ({ g, m: Math.abs(Math.round(g.a.points * 100) - Math.round(g.b.points * 100)) / 100 }));
   out['Biggest blowouts'] = best(margins, (x) => x.m).slice(0, limit).map(({ g }) => { const [w, l] = wl(g); return { label: fmtG(g), value: `+${scoreLine(w.points, l.points).margin}`, who: `Winner ${name(w.people)}`, game: g, detail: `${scoreLine(w.points, l.points).pair} · Loser ${name(l.people)}` }; });
@@ -150,6 +157,9 @@ export function recordBook(games: Game[], rows: HistSeason[], name: (p: PersonId
   out['Most Points For in a season'] = best(seasonLines, (x) => x.r.pf!).slice(0, limit).map(({ s, r }) => ({ label: `${s.season} regular season`, value: num(r.pf!), who: name(r.people), season: s.season, detail: `${r.wins}-${r.losses}` }));
   const wp = (r: { wins: number | null; losses: number | null }) => (r.wins ?? 0) / Math.max(1, (r.wins ?? 0) + (r.losses ?? 0));
   out['Best regular-season record'] = best(seasonLines, (x) => wp(x.r) + x.r.pf! / 1e7).slice(0, limit).map(({ s, r }) => ({ label: `${s.season}`, value: `${r.wins}-${r.losses}`, who: name(r.people), season: s.season, detail: `${num(r.pf!)} PF` }));
+  // the old two-week playoff rounds, by total
+  const series = games.filter((g) => g.final && isSeries(g)).map((g) => ({ g, w: wl(g)[0], l: wl(g)[1] }));
+  if (series.length) out['Playoff series (two-week totals)'] = best(series, (x) => x.w.points).slice(0, limit).map(({ g, w, l }) => ({ label: fmtG(g), value: num(w.points), who: `Winner ${name(w.people)}`, game: g, detail: `${scoreLine(w.points, l.points).pair} · beat ${name(l.people)}` }));
   for (const list of Object.values(out)) for (const e of list) e.fmt = formatOf(e.game?.season ?? e.season ?? '');
   return out;
 }

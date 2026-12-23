@@ -21,6 +21,12 @@ export function draftCenter(cur: SeasonData, sg: SeasonGames | undefined, traded
   const nonPlayoff = st.overall.filter((r) => st.divs.some((d) => d.some((x) => x.team.key === r.team.key && x.rank >= 4))).map((r) => r.team);
   const bracket = sg ? divisionalBracket(cur, reg, cur.league.status === 'complete' ? 99 : week, sg.raw) : null;
   const finalOf = (key: string) => bracket?.placements[key];
+  // the finishes still possible for a non-playoff team: winning the opening Toilet Bowl game means 7th or 8th, losing it 9th or 10th
+  const rangeOf = (key: string): number | [number, number] | undefined => {
+    const f = finalOf(key); if (f) return f;
+    const o = bracket?.games.find((g) => g.id.startsWith('lb') && (g.winner?.key === key || g.loser?.key === key));
+    return o ? (o.winner?.key === key ? [7, 8] : [9, 10]) : undefined;
+  };
   const owner = (season: string, round: number, roster: number) => {
     const tp = traded.find((p) => p.season === season && p.round === round && p.roster_id === roster);
     const r = tp ? tp.owner_id : roster;
@@ -28,7 +34,7 @@ export function draftCenter(cur: SeasonData, sg: SeasonGames | undefined, traded
     return { team: t ? teamIdFor(t.people) : String(r), traded: !!tp && tp.owner_id !== roster };
   };
   const { picks, flags } = buildPicks(draftSeason, nonPlayoff.map((t) => ({ team: teamIdFor(t.people), roster: t.rosterId })),
-    Object.fromEntries(nonPlayoff.map((t) => [teamIdFor(t.people), finalOf(t.key)])), (r) => owner(draftSeason, 1, r), (id) => teamLabelById(cur.teams, id));
+    Object.fromEntries(nonPlayoff.map((t) => [teamIdFor(t.people), rangeOf(t.key)])), (r) => owner(draftSeason, 1, r), (id) => teamLabelById(cur.teams, id));
   if (!regDone) flags.unshift('Regular season is not complete; ranks may change');
   // G2
   const finals: Record<string, number> = {};

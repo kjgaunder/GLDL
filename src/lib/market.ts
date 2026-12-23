@@ -30,7 +30,13 @@ export function parseDynastyDealer(j: unknown, qbLift = 1.3): Map<string, number
   return m.size > 100 ? m : null;
 }
 
-async function get(url: string) { const r = await fetch(url, { headers: { Accept: 'application/json' } }); if (!r.ok) throw new Error(String(r.status)); return r.json(); }
+async function get(url: string) {
+  const stop = new AbortController(), id = setTimeout(() => stop.abort(), 9000);
+  try { const r = await fetch(url, { headers: { Accept: 'application/json' }, signal: stop.signal }); if (!r.ok) throw new Error(String(r.status)); return await r.json(); } finally { clearTimeout(id); }
+}
+/** Every value on the site waits for this one, so a source that hangs is given up on for this visit after a few seconds
+ *  (it's still saved for the next one if it turns up). */
+const WAIT = 7000;
 
 let inflight: Promise<Market | null> | null = null;
 export function loadMarket(): Promise<Market | null> {
@@ -43,6 +49,7 @@ export function loadMarket(): Promise<Market | null> {
     try { const v = parseDynastyDealer(await get(DD)); if (v) return save({ values: v, source: 'dynastydealer', label: 'Values by Dynasty Dealer', url: 'https://www.dynastydealer.com', fetchedAt: Date.now() }); } catch { /* none */ }
     return null;
   })();
+  const all = inflight; inflight = Promise.race([all, new Promise<null>((r) => setTimeout(() => r(null), WAIT))]);
   return inflight;
 }
 function save(m: Market) { try { localStorage.setItem(KEY, JSON.stringify({ ...m, values: [...m.values] })); } catch { /* storage full or off */ } return m; }

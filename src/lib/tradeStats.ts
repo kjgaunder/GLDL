@@ -2,6 +2,7 @@
 // Each asset node is counted once, for the team that held it, for the time it held it. A pick counts through
 // the player drafted with it, never both. Follow-up trades by the same team stay with that team; assets that
 // leave the team stop counting for it.
+import { startedByWeek } from './tradeLenses';
 import { flatten, isPick, nodeProduction, type MoveEvent, type TreeNode, type WeekRoster } from './moves';
 
 export interface SideReturn { roster: number; started: number; total: number; held: number; pending: number; assets: string[]; gave: string[]; nodes: TreeNode[] }
@@ -10,10 +11,11 @@ export function sideReturns(tt: { sides: { roster: number; received: TreeNode[];
   return tt.sides.map((s) => {
     const nodes = s.received.flatMap((n) => flatten(n)).filter((n) => n.holder === s.roster);
     const seen = new Set<string>();
-    let started = 0, total = 0;
+    let total = 0;
+    const started = [...startedByWeek(wr, s.roster, nodes).values()].reduce((a, x) => a + x, 0); // the same count as the trade page's
     for (const n of nodes) {
       const k = `${n.asset}|${n.since.ts}`; if (seen.has(k)) continue; seen.add(k);
-      const p = nodeProduction(wr, n); if (p) { started += p.started; total += p.total; }
+      const p = nodeProduction(wr, n); if (p) total += p.total;
     }
     const held = nodes.filter((n) => n.outcome.kind === 'held');
     const pending = held.filter((n) => isPick(n.asset)).length;
@@ -43,7 +45,7 @@ export function tradePartners(events: MoveEvent[]) {
  *  what happened to it, and what the team still holds because of it. */
 export interface ItemLine {
   asset: string; became: string | null; // the player a pick turned into
-  points: number; started: number; weeks: number; // with this team, directly (pick: through the drafted player)
+  points: number; started: number; weeks: number; starts: number; // with this team, directly (pick: through the drafted player)
   fate: 'held' | 'traded' | 'dropped' | 'pick' | 'unknown';
   fateEvent?: MoveEvent; flippedFor: string[]; // what came back when this team traded it on
   flipStarted: number; // lineup points this team later got from those flips
@@ -60,7 +62,7 @@ export function itemLines(side: { roster: number; received: TreeNode[] }, wr: We
     const seen = new Set<string>(); let flipStarted = 0;
     for (const x of later) { const k = `${x.asset}|${x.since.ts}`; if (seen.has(k)) continue; seen.add(k); const q = nodeProduction(wr, x); if (q) flipStarted += q.started; }
     const stillHeld = flatten(main).filter((x) => x.holder === side.roster && x.outcome.kind === 'held').map((x) => x.asset);
-    return { asset: n.asset, became, points: p?.total ?? 0, started: p?.started ?? 0, weeks: p?.weeks ?? 0, fate, fateEvent: o.kind === 'traded' || o.kind === 'dropped' ? o.event : undefined,
+    return { asset: n.asset, became, points: p?.total ?? 0, started: p?.started ?? 0, weeks: p?.weeks ?? 0, starts: p?.startedWeeks ?? 0, fate, fateEvent: o.kind === 'traded' || o.kind === 'dropped' ? o.event : undefined,
       flippedFor: o.kind === 'traded' ? o.received.map((c) => c.asset) : [], flipStarted, stillHeld: [...new Set(stillHeld)] };
   });
 }

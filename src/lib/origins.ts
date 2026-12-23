@@ -4,7 +4,7 @@ import type { MoveEvent, WeekRoster } from './moves';
 
 export type Origin = 'draft' | 'trade' | 'fa' | 'other';
 export const ORIGIN_LABEL: Record<Origin, string> = { draft: 'Draft', trade: 'Trade', fa: 'Free agency', other: 'Startup & other' };
-const cls = (k: MoveEvent['kind']): Origin => (k === 'draft' || k === 'supplemental' ? 'draft' : k === 'trade' ? 'trade' : k === 'waiver' || k === 'free_agent' ? 'fa' : 'other');
+const cls = (k: MoveEvent['kind']): Origin => (k === 'draft' || k === 'expansion' ? 'draft' : k === 'trade' ? 'trade' : k === 'waiver' || k === 'free_agent' ? 'fa' : 'other');
 const before = (e: { season: string; leg: number }, season: string, week: number) => e.season < season || (e.season === season && e.leg <= week);
 
 export interface Acq { pid: string; roster: number; origin: Origin; event: MoveEvent | null }

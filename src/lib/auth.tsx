@@ -6,7 +6,7 @@ const C = createContext<AuthCtx>({ ready: false, session: null, member: null, of
 
 // A returning owner shouldn't wait on the network to see the site (Dec 2026): when this device has a saved sign-in
 // and the member record it belonged to, the site opens at once and checks both in the background; if either is gone,
-// it falls back to the sign-in screen. Owner-only actions are always checked by the database itself.
+// it goes back to being signed out. Owner-only actions are always checked by the database itself.
 const MEMBER_KEY = 'gldl.member';
 const hasSavedToken = () => { try { return Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k)); } catch { return true; } };
 const savedUser = (): string | null => {
@@ -29,7 +29,7 @@ function quickMember(): Member | null {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [quick] = useState(quickMember);
-  // nobody has signed in on this device: the sign-in screen (or guest mode) can show without waiting for the library
+  // nobody has signed in on this device: the site can open without waiting for the library
   const [fresh] = useState(() => backendReady && !quick && !hasSavedToken() && !authInUrl());
   const [session, setSession] = useState<Session | null>(null);
   const [member, setMember] = useState<Member | null>(quick);

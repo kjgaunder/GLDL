@@ -19,20 +19,22 @@ const endOf = (n: TreeNode) => (n.outcome.kind === 'traded' || n.outcome.kind ==
 const inWindow = (n: TreeNode, season: string, week: number) => {
   const after = season > n.since.season || (season === n.since.season && week >= n.since.leg);
   const end = endOf(n);
-  const before = !end || season < end.season || (season === end.season && week < (end.leg || 99));
+  const before = !end || season < end.season || (season === end.season && week <= end.leg); // the week he left counts if he was still in that lineup, as in moves.production
   return after && before;
 };
 
-/** Starter points per (season, week) the side got from a set of its nodes (each node for its own holding window). */
-function startedByWeek(wr: WeekRoster[], roster: number, nodes: TreeNode[]) {
-  const out = new Map<string, number>();
-  const players = nodes.filter((n) => !isPick(n.asset));
+/** Starter points per (season, week) a side got from a set of its nodes (each node for its own holding window). */
+export function startedByWeek(wr: WeekRoster[], roster: number, nodes: TreeNode[]) {
+  const out = new Map<string, number>(), done = new Set<string>();
+  // a “loop” is a piece the tree has already followed somewhere else, with nothing to say when it left; it counts there
+  const players = nodes.filter((n) => !isPick(n.asset) && n.outcome.kind !== 'loop');
   for (const w of wr) {
     if (w.roster !== roster) continue;
     for (const n of players) {
-      const pid = n.asset.slice(7);
-      if (!w.starters.includes(pid) || !inWindow(n, w.season, w.week)) continue;
-      const k = `${w.season}|${w.week}`; out.set(k, (out.get(k) ?? 0) + (w.pp[pid] ?? 0));
+      const pid = n.asset.slice(7), k = `${w.season}|${w.week}`;
+      if (!w.starters.includes(pid) || done.has(`${k}|${pid}`) || !inWindow(n, w.season, w.week)) continue;
+      done.add(`${k}|${pid}`); // gone and back in one week is still one start
+      out.set(k, (out.get(k) ?? 0) + (w.pp[pid] ?? 0));
     }
   }
   return out;
@@ -54,10 +56,11 @@ export function tradeLenses(inp: { e: MoveEvent; sides: TradeSide[]; wr: WeekRos
     const stillHeld = all.filter((n) => n.outcome.kind === 'held');
     const vals = stillHeld.map((n) => ({ n, v: inp.valueNow(n.asset) }));
     const known = vals.some((x) => x.v != null);
-    const value = known ? vals.reduce((t, x) => t + (x.v ?? 0), 0) : null;
+    const none = stillHeld.length ? null : 0; // nothing left from the deal is a real zero, not a missing number
+    const value = known ? vals.reduce((t, x) => t + (x.v ?? 0), 0) : none;
     const picks = vals.filter((x) => isPick(x.n.asset));
     const pickValue = picks.reduce((t, x) => t + (x.v ?? 0), 0);
-    const future = known ? vals.filter((x) => isPick(x.n.asset) || inp.developing(x.n.asset.slice(7))).reduce((t, x) => t + (x.v ?? 0), 0) : null;
+    const future = known ? vals.filter((x) => isPick(x.n.asset) || inp.developing(x.n.asset.slice(7))).reduce((t, x) => t + (x.v ?? 0), 0) : none;
     // games decided: wins where the players from this deal outscored the winning margin
     let decided = 0;
     for (const [k, pts] of tree) {

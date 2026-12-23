@@ -1,12 +1,12 @@
 // Loads every linked Sleeper season once per page session (responses are cached in IndexedDB).
 import { walkChain, loadSeason, loadGames, lastSeasonWeek, type ChainEntry, type Game, type SeasonData, type SeasonGames } from './model';
 import { sleeper, TTL, type SDraft, type SDraftPick, type SPlayer, type STransaction, type SMatchup } from './sleeper';
-import { dropNamedRescinds, dropReversedTrades, normalize, splitOffseasonCuts, SUPPLEMENTAL, weekRosters, type MoveEvent, type SeasonMoves, type TreeCtx, type WeekRoster } from './moves';
+import { dropNamedRescinds, dropReversedTrades, normalize, splitOffseasonCuts, EXPANSION, weekRosters, type MoveEvent, type SeasonMoves, type TreeCtx, type WeekRoster } from './moves';
 import { RESCINDED_TRADES } from '../data/league';
 
 /** raw holds only weeks whose games are final (and within the fantasy schedule): every history, stat and player
  *  page reads it, so a week that hasn't kicked off can never count as a zero-point start (audit, Dec 2026).
- *  sched keeps every week Sleeper sent (the current week's posted matchups too), for schedules and odds. */
+ *  sched keeps every week Sleeper sent, the current week and the ones still to come included, for schedules and odds. */
 export interface AllData { chain: ChainEntry[]; seasons: SeasonData[]; games: Game[]; raw: Record<string, SeasonGames>; sched: Record<string, Record<number, SMatchup[]>>; errors: string[] }
 let memo: { key: string; p: Promise<AllData> } | null = null;
 
@@ -29,7 +29,7 @@ export function loadAll(currentId: string, currentWeek: number): Promise<AllData
         const last = lastSeasonWeek(s.league, s.season);
         // finished weeks only: before the season's current week (all of them once it's over), never past the title game
         const done = Object.fromEntries(Object.entries(g.raw).filter(([w]) => Number(w) < now && Number(w) <= last));
-        seasons.push(s); games.push(...g.games); raw[s.season] = { ...g, raw: done }; sched[s.season] = g.raw;
+        seasons.push(s); games.push(...g.games); raw[s.season] = { ...g, raw: done }; sched[s.season] = { ...g.ahead, ...g.raw };
       } catch (e) { errors.push(`${c.season}: ${(e as Error).message}`); }
     }));
     seasons.sort((a, b) => b.season.localeCompare(a.season));
@@ -69,7 +69,7 @@ export function loadMoves(all: AllData): Promise<MovesData> {
     const step2 = dropNamedRescinds(step1.kept, RESCINDED_TRADES, peopleOf, (pid) => playerName(players, pid));
     // 2026 offseason cuts: keeper cutdown vs league-required expansion cuts, by roster size from the final 2025
     // rosters (only where the same manager ran that roster in both seasons)
-    const s25 = all.seasons.find((x) => x.season === String(Number(SUPPLEMENTAL.season) - 1)), s26 = all.seasons.find((x) => x.season === SUPPLEMENTAL.season);
+    const s25 = all.seasons.find((x) => x.season === String(Number(EXPANSION.season) - 1)), s26 = all.seasons.find((x) => x.season === EXPANSION.season);
     const start = new Map<number, number>();
     for (const r of s25?.rosters ?? []) {
       const was = peopleOf(s25!.season, r.roster_id), now = s26 ? peopleOf(s26.season, r.roster_id) : [];
@@ -100,8 +100,10 @@ export function playerName(players: Record<string, SPlayer> | undefined, id: str
   if (/^[A-Z]{2,3}$/.test(id)) return `${id} D/ST`;
   return `Player ${id}`;
 }
+const FANTASY = new Set(['QB', 'RB', 'WR', 'TE', 'K', 'DEF']);
 export function playerPositions(players: Record<string, SPlayer> | undefined, id: string): string[] {
   const p = players?.[id];
-  if (p) return p.fantasy_positions?.length ? p.fantasy_positions : p.position ? [p.position] : [];
+  // a two-way player's fantasy position first (Travis Hunter is a WR here, not a DB)
+  if (p) { const all = p.fantasy_positions?.length ? p.fantasy_positions : p.position ? [p.position] : []; return all.length > 1 ? [...all].sort((a, b) => Number(!FANTASY.has(a)) - Number(!FANTASY.has(b))) : all; }
   return /^[A-Z]{2,3}$/.test(id) ? ['DEF'] : [];
 }

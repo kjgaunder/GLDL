@@ -1,5 +1,6 @@
 // Transactions, drafts, trade trees, player timelines and production tracking.
 import type { SDraft, SDraftPick, SMatchup, STransaction } from './sleeper';
+import { DRAFT_2026_ID, DRAFT_2026_LEAGUE, lottery2025, realPick, relabeled } from '../data/draftOrder';
 
 export type AssetId = string; // player:<id> | pick:<season>:<round>:<originalRosterId>
 export const playerAsset = (id: string): AssetId => `player:${id}`;
@@ -8,7 +9,11 @@ export const isPick = (a: AssetId) => a.startsWith('pick:');
 export const isPlayer = (a: AssetId) => a.startsWith('player:');
 export const parsePick = (a: AssetId) => { const [, season, round, orig] = a.split(':'); return { season, round: +round, orig: +orig }; };
 /** One name for a draft pick everywhere: "2029 round 2 pick", plus whose it was when that matters ("2029 round 2 pick (Kyle Gaunder’s)"). */
-export const pickName = (a: string, orig?: string) => { const p = parsePick(a as AssetId); return `${p.season} round ${p.round} pick${orig ? ` (${orig}’s)` : ''}`; };
+export const pickName = (a: string, orig?: string) => { const p = parsePick(a as AssetId); return p.round ? `${p.season} round ${p.round} pick${orig ? ` (${orig}’s)` : ''}` : `${p.season} supplemental pick ${p.orig}`; };
+/** A used pick's number: "4.01", or "Supp. 7" for a 2026 supplemental pick. */
+export const pickLabel = (d: { round: number; slot: number }) => (d.round ? `${d.round}.${String(d.slot).padStart(2, '0')}` : `Supp. ${d.slot}`);
+/** A 2026 supplemental pick: compensation for players lost in the expansion draft. Listed on its own, never graded. */
+export const isSupp = (d: { round: number } | undefined) => d?.round === 0;
 
 /** Order key: season, then timestamp (Sleeper ms), then week. Drafts use the draft start time. */
 export interface Stamp { season: string; leg: number; ts: number }
@@ -16,13 +21,14 @@ export const cmpStamp = (a: Stamp, b: Stamp) => a.season.localeCompare(b.season)
 
 export interface Leg { asset: AssetId; from: number | null; to: number | null }
 export interface MoveEvent extends Stamp {
-  id: string; kind: 'trade' | 'waiver' | 'free_agent' | 'commissioner' | 'draft' | 'import' | 'admin_pick' | 'supplemental' | 'expansion_cut' | 'offseason_cut';
+  id: string; kind: 'trade' | 'waiver' | 'free_agent' | 'commissioner' | 'draft' | 'import' | 'admin_pick' | 'expansion' | 'expansion_cut' | 'offseason_cut';
   /** Sleeper's own transaction type, kept so reclassified events can always be traced back to the source. */
   sourceType?: string;
   /** Sleeper's week stamp when it differs from the week the move completed (a trade offered weeks earlier) */
   sourceLeg?: number;
   legs: Leg[]; // for adds: from null; for drops: to null
-  draft?: { round: number; pickNo: number; slot: number; pick: AssetId };
+  /** a draft pick: its real round and spot in the round (round 0: supplemental), Sleeper's overall number, and whose pick it was */
+  draft?: { round: number; pickNo: number; slot: number; pick: AssetId; orig: number; /** place among the graded picks (supplemental picks don't count) */ n: number };
 }
 
 export interface SeasonMoves { season: string; transactions: STransaction[]; drafts: { draft: SDraft; picks: SDraftPick[] }[] }
@@ -40,21 +46,21 @@ export const STARTUP_DRAFT_ID = '850040544435503104';
 export const isStartupDraft = (d: { draft_id: string; season: string; settings?: { rounds?: number } }) =>
   d.draft_id === STARTUP_DRAFT_ID || (d.season === STARTUP_DRAFT_SEASON && d.draft_id !== '850048519787102208' && (d.settings?.rounds ?? 0) >= 10);
 /**
- * Feb 20, 2026: the supplemental draft for the three new teams (Colin, Curtis & Josiah, Creighton) was held in
+ * Feb 20, 2026: the expansion draft for the three new teams (Colin, Curtis & Josiah, Creighton) was held in
  * person; the commissioner then entered the picks in Sleeper as commissioner moves (verified against Sleeper,
- * Dec 2026). They are labeled as the supplemental draft, not as commissioner moves. Sleeper's entry order is kept,
+ * Dec 2026). They are labeled as the expansion draft, not as commissioner moves. Sleeper's entry order is kept,
  * but it may not be the order the picks were made in the room.
  */
-export const SUPPLEMENTAL = { season: '2026', from: Date.UTC(2026, 1, 20, 3, 0), to: Date.UTC(2026, 1, 20, 4, 30), rosters: [5, 9, 10] };
-export const isSupplemental = (season: string, type: string, ts: number, adds: Record<string, number> | undefined) =>
-  season === SUPPLEMENTAL.season && type === 'commissioner' && ts >= SUPPLEMENTAL.from && ts < SUPPLEMENTAL.to && Object.values(adds ?? {}).some((r) => SUPPLEMENTAL.rosters.includes(Number(r)));
-/** 2026 offseason, before the supplemental draft: every team first cut down to the usual 20 keepers, then the league
+export const EXPANSION = { season: '2026', from: Date.UTC(2026, 1, 20, 3, 0), to: Date.UTC(2026, 1, 20, 4, 30), rosters: [5, 9, 10] };
+export const isExpansionPick = (season: string, type: string, ts: number, adds: Record<string, number> | undefined) =>
+  season === EXPANSION.season && type === 'commissioner' && ts >= EXPANSION.from && ts < EXPANSION.to && Object.values(adds ?? {}).some((r) => EXPANSION.rosters.includes(Number(r)));
+/** 2026 offseason, before the expansion draft: every team first cut down to the usual 20 keepers, then the league
  *  required a few more cuts per existing team to make room for three new teams (Kyle, Dec 2026). Drop-only moves in
  *  that window are candidates; splitOffseasonCuts decides which ones were the keeper cutdown. */
 export const isExpansionCut = (season: string, ts: number, adds: Record<string, number> | null | undefined, drops: Record<string, number> | null | undefined, picks: number) =>
-  season === SUPPLEMENTAL.season && ts < SUPPLEMENTAL.from && !Object.keys(adds ?? {}).length && Object.keys(drops ?? {}).length > 0 && picks === 0;
+  season === EXPANSION.season && ts < EXPANSION.from && !Object.keys(adds ?? {}).length && Object.keys(drops ?? {}).length > 0 && picks === 0;
 export const KEEPER_LIMIT = 20;
-/** Sorts the pre-supplemental drop-only moves by roster size (starting from each team's final 2025 roster): a cut
+/** Sorts the drop-only moves before the expansion draft by roster size (starting from each team's final 2025 roster): a cut
  *  that left the roster at 20 or more was the normal keeper cutdown (an ordinary release, as in every other year);
  *  one made at 20 or fewer was a league-required expansion cut; one that went from above 20 to below it holds some
  *  of each (Sleeper doesn't say which player was which), so it's labeled as both. Rosters with no known starting
@@ -62,7 +68,7 @@ export const KEEPER_LIMIT = 20;
 export function splitOffseasonCuts(events: MoveEvent[], start: Map<number, number>): MoveEvent[] {
   const n = new Map(start);
   return events.map((e) => {
-    if (e.season !== SUPPLEMENTAL.season || e.ts >= SUPPLEMENTAL.from) return e;
+    if (e.season !== EXPANSION.season || e.ts >= EXPANSION.from) return e;
     let out = e;
     if (e.kind === 'expansion_cut') {
       const rids = [...new Set(e.legs.filter((l) => l.to == null && l.from != null).map((l) => l.from!))];
@@ -101,11 +107,11 @@ export function normalize(seasons: SeasonMoves[]): MoveEvent[] {
       const legs: Leg[] = [];
       for (const [pid, to] of Object.entries(t.adds ?? {})) legs.push({ asset: playerAsset(pid), from: t.type === 'trade' ? (t.drops?.[pid] ?? null) : null, to });
       for (const [pid, from] of Object.entries(t.drops ?? {})) if (!(t.adds && pid in t.adds && t.type === 'trade')) legs.push({ asset: playerAsset(pid), from, to: null });
-      for (const d of t.draft_picks ?? []) legs.push({ asset: pickAsset(d.season, d.round, d.roster_id), from: d.previous_owner_id, to: d.owner_id });
+      for (const d of t.draft_picks ?? []) legs.push({ asset: (s.season === DRAFT_2026_LEAGUE && d.season === '2026' ? relabeled(d.round, d.roster_id) : null) ?? pickAsset(d.season, d.round, d.roster_id), from: d.previous_owner_id, to: d.owner_id });
       const ts = t.status_updated ?? t.created;
-      // Commissioner edits that only move draft picks are administrative (e.g. making room for supplemental picks), not trades.
+      // Commissioner edits that only move draft picks are administrative (e.g. making room for new teams' picks), not trades.
       const adminPick = t.type === 'commissioner' && (t.draft_picks ?? []).length > 0 && !Object.keys(t.adds ?? {}).length && !Object.keys(t.drops ?? {}).length;
-      const kind: MoveEvent['kind'] = isRosterImport(s.season, t.type, t.created ?? ts) ? 'import' : isSupplemental(s.season, t.type, t.created ?? ts, t.adds ?? undefined) ? 'supplemental' : adminPick ? 'admin_pick' : t.type !== 'trade' && isExpansionCut(s.season, t.created ?? ts, t.adds, t.drops, (t.draft_picks ?? []).length) ? 'expansion_cut' : t.type;
+      const kind: MoveEvent['kind'] = isRosterImport(s.season, t.type, t.created ?? ts) ? 'import' : isExpansionPick(s.season, t.type, t.created ?? ts, t.adds ?? undefined) ? 'expansion' : adminPick ? 'admin_pick' : t.type !== 'trade' && isExpansionCut(s.season, t.created ?? ts, t.adds, t.drops, (t.draft_picks ?? []).length) ? 'expansion_cut' : t.type;
       // Sleeper's leg is the week a move was created; a trade accepted later belongs to the week it completed
       // (the Oct 9, 2026 Barkley trade was stamped Week 1, offered then and accepted in Week 5)
       const done = t.type === 'trade' && t.status_updated ? weekAt(starts, t.status_updated) : null;
@@ -115,11 +121,13 @@ export function normalize(seasons: SeasonMoves[]): MoveEvent[] {
     for (const { draft, picks } of s.drafts) {
       const slotMap = draft.slot_to_roster_id ?? {};
       for (const p of picks) {
-        const orig = Number(slotMap[String(p.draft_slot)] ?? p.roster_id);
-        const pick = pickAsset(draft.season, p.round, orig);
+        const real = draft.draft_id === DRAFT_2026_ID ? realPick(p.pick_no) : null;
+        const round = real?.round ?? p.round, slot = real?.slot ?? p.draft_slot;
+        const orig = real ? real.orig ?? Number(p.roster_id) : lottery2025(draft.draft_id, p.pick_no) ?? Number(slotMap[String(p.draft_slot)] ?? p.roster_id);
+        const pick = real?.asset ?? pickAsset(draft.season, p.round, orig);
         // The July 2022 startup "draft" only loaded the existing 2021 rosters into Sleeper: it is part of the import. The Aug 2022 rookie draft is real.
         if (isStartupDraft(draft)) { ev.push({ id: `draft-${draft.draft_id}-${p.pick_no}`, kind: 'import', season: draft.season, leg: 0, ts: (draft.start_time ?? 0) + p.pick_no, legs: [{ asset: playerAsset(p.player_id), from: null, to: Number(p.roster_id) }] }); continue; }
-        ev.push({ id: `draft-${draft.draft_id}-${p.pick_no}`, kind: 'draft', season: draft.season, leg: 0, ts: (draft.start_time ?? 0) + p.pick_no, legs: [{ asset: playerAsset(p.player_id), from: null, to: Number(p.roster_id) }], draft: { round: p.round, pickNo: p.pick_no, slot: p.draft_slot, pick } });
+        ev.push({ id: `draft-${draft.draft_id}-${p.pick_no}`, kind: 'draft', season: draft.season, leg: 0, ts: (draft.start_time ?? 0) + p.pick_no, legs: [{ asset: playerAsset(p.player_id), from: null, to: Number(p.roster_id) }], draft: { round, pickNo: p.pick_no, slot, pick, orig, n: real ? (round ? (round - 1) * 10 + slot : 0) : p.pick_no } });
       }
     }
   }
@@ -204,6 +212,9 @@ export function flatten(n: TreeNode, out: TreeNode[] = []): TreeNode[] {
 }
 
 // ---------- production ----------
+
+/** Sleeper files every move made before the season under Week 1. */
+export const preseason = (e: MoveEvent) => e.leg <= 1 && e.ts > 1e11 && new Date(e.ts).getMonth() < 8;
 
 export interface WeekRoster { season: string; week: number; roster: number; players: string[]; starters: string[]; pp: Record<string, number> }
 

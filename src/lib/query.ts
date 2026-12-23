@@ -9,3 +9,5 @@ export function liveParams(fallback: URLSearchParams | string = ''): URLSearchPa
   } catch { /* no window */ }
   return new URLSearchParams(fallback);
 }
+/** A season (or any other choice) from a link, if it's a real one. While the list is still loading the link is trusted. */
+export const known = (want: string | null, list: readonly string[] | undefined): string | undefined => (want != null && (!list || list.includes(want)) ? want : undefined);

@@ -51,7 +51,7 @@ export function buildStints(wr: WeekRoster[], events: MoveEvent[]): Stint[] {
 }
 
 /** How a player joined or left, in plain words. */
-export const howJoined = (e: MoveEvent | null) => (!e ? 'On the roster when the Sleeper data starts' : e.kind === 'draft' || e.kind === 'supplemental' ? 'Drafted' : e.kind === 'import' ? 'Startup draft' : e.kind === 'trade' ? 'Trade' : e.kind === 'waiver' ? 'Waiver claim' : e.kind === 'free_agent' ? 'Free-agent pickup' : 'Commissioner move');
+export const howJoined = (e: MoveEvent | null) => (!e ? 'On the roster when the Sleeper data starts' : e.kind === 'draft' || e.kind === 'expansion' ? 'Drafted' : e.kind === 'import' ? 'Startup draft' : e.kind === 'trade' ? 'Trade' : e.kind === 'waiver' ? 'Waiver claim' : e.kind === 'free_agent' ? 'Free-agent pickup' : 'Commissioner move');
 export const howLeft = (e: MoveEvent | null, current: boolean) => (current ? 'Still there' : !e ? 'Left (no move recorded)' : e.kind === 'trade' ? 'Traded' : e.kind === 'expansion_cut' ? 'Cut in the 2026 expansion' : e.kind === 'offseason_cut' ? 'Cut in the 2026 offseason (keeper cutdown and expansion)' : 'Released');
 export const wk = (r: WeekRef) => `${r.season} Wk ${r.week}`;
 

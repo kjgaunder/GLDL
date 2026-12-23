@@ -3,8 +3,9 @@
 import type { SMatchup, SPlayer } from './sleeper';
 import type { Game, Team } from './model';
 import { benchFor } from './scoreRecords';
+import { memoOn } from './memo';
 
-/** pf: the points actually scored in the same weeks maxPf covers, so efficiency compares like with like. */
+/** pf: what the starters scored in the same weeks maxPf covers, so lineup efficiency (pf ÷ maxPf) compares like with like. */
 export interface TeamMax { maxPf: number; maxPa: number; bench: number; pf: number; weeks: number; missingWeeks: number[] }
 
 /**
@@ -25,8 +26,9 @@ export function maxPoints(raw: Record<number, SMatchup[]>, weeks: number[], slot
       for (const [me, mb, ob] of [[x, bx, by], [y, by, bx]] as const) {
         const t = get(me.roster_id);
         if (!mb || !ob) { t.missingWeeks.push(w); continue; }
-        t.maxPf += mb.optimal; t.maxPa += ob.optimal; t.pf += me.custom_points ?? me.points ?? 0; t.weeks++;
         const starters = new Set(me.starters ?? []);
+        const started = Math.round([...starters].reduce((s, p) => s + (p && p !== '0' ? me.players_points?.[p] ?? 0 : 0), 0) * 100) / 100;
+        t.maxPf += Math.max(mb.optimal, started); t.maxPa += ob.optimal; t.pf += started; t.weeks++;
         t.bench += (me.players ?? []).filter((p) => !starters.has(p)).reduce((s, p) => s + (me.players_points?.[p] ?? 0), 0);
       }
     }
@@ -48,4 +50,15 @@ export function divisionRecord(team: Team, teams: Team[], games: Game[]): { w: n
     if (me.points > op.points) r.w++; else if (me.points < op.points) r.l++; else r.t++;
   }
   return r;
+}
+
+/** Lineup efficiency for a season, one calculation for the whole site: points started ÷ the best legal lineup, over the
+ *  regular-season weeks that are final. */
+export interface SeasonEff { rosterId: number; started: number; best: number; pct: number; rank: number; of: number; weeks: number }
+export function seasonEfficiency(sd: { season: string; league: { roster_positions: string[] } }, raw: Record<number, SMatchup[]> | undefined, games: Game[], players: Record<string, SPlayer> | undefined): Map<number, SeasonEff> {
+  const out = new Map<number, SeasonEff>(); if (!raw || !players) return out;
+  const weeks = [...new Set(games.filter((g) => g.season === sd.season && g.type === 'regular' && g.final).map((g) => g.weeks[0]))];
+  const rows = [...memoOn([raw, players, games], `eff:${sd.season}`, () => maxPoints(raw, weeks, sd.league.roster_positions, players))].filter(([, m]) => m.weeks > 0 && m.maxPf > 0).map(([rosterId, m]) => ({ rosterId, started: m.pf, best: m.maxPf, pct: m.pf / m.maxPf, weeks: m.weeks }));
+  for (const r of rows) out.set(r.rosterId, { ...r, rank: 1 + rows.filter((x) => x.pct > r.pct + 1e-9).length, of: rows.length });
+  return out;
 }

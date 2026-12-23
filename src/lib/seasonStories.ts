@@ -93,18 +93,18 @@ export function draftClass(c: StoryCtx, events: MoveEvent[], thruWeek: number) {
     for (const w of c.wr) if (w.season === season && w.week <= Math.min(wk, c.regWeeks) && w.players.includes(pid) && !seen.has(w.week)) seen.set(w.week, w.pp[pid] ?? 0);
     return [...seen.values()];
   };
-  const drafts = events.filter((e) => e.kind === 'draft' && e.draft);
+  const drafts = events.filter((e) => e.kind === 'draft' && e.draft && e.draft.round > 0); // supplemental picks aren't graded
   const picks = drafts.filter((e) => e.season === c.season);
   const earlier = drafts.filter((e) => e.season < c.season);
-  const earlierPts = earlier.map((e) => ({ n: e.draft!.pickNo, pts: ptsOf(e.legs[0].asset.slice(7), e.season, thruWeek).reduce((a, b) => a + b, 0) }));
+  const earlierPts = earlier.map((e) => ({ n: e.draft!.n, pts: ptsOf(e.legs[0].asset.slice(7), e.season, thruWeek).reduce((a, b) => a + b, 0) }));
   const seasonsBack = new Set(earlier.map((e) => e.season)).size;
   const rows: PickGrade[] = picks.map((e) => {
     const pid = e.legs[0].asset.slice(7), wk = ptsOf(pid, c.season, thruWeek), to = e.legs[0].to!;
     const own = c.wr.filter((w) => w.season === c.season && w.roster === to && w.week <= Math.min(thruWeek, c.regWeeks) && w.starters.includes(pid));
-    const near = earlierPts.filter((x) => Math.abs(x.n - e.draft!.pickNo) <= 3);
+    const near = earlierPts.filter((x) => Math.abs(x.n - e.draft!.n) <= 3);
     const expected = seasonsBack >= 2 && near.length >= 3 ? near.reduce((a, x) => a + x.pts, 0) / near.length : null;
     const pts = wk.reduce((a, b) => a + b, 0);
-    return { e, pid, pickNo: e.draft!.pickNo, round: e.draft!.round, slot: e.draft!.slot, to, pts: r2(pts), ppg: wk.length ? pts / wk.length : 0, best: wk.length ? Math.max(...wk) : 0, startsFor: own.length, deliveredFor: r2(own.reduce((a, w) => a + (w.pp[pid] ?? 0), 0)), expected: expected == null ? null : r2(expected), surplus: expected == null ? null : r2(pts - expected), finish: 0 };
+    return { e, pid, pickNo: e.draft!.n, round: e.draft!.round, slot: e.draft!.slot, to, pts: r2(pts), ppg: wk.length ? pts / wk.length : 0, best: wk.length ? Math.max(...wk) : 0, startsFor: own.length, deliveredFor: r2(own.reduce((a, w) => a + (w.pp[pid] ?? 0), 0)), expected: expected == null ? null : r2(expected), surplus: expected == null ? null : r2(pts - expected), finish: 0 };
   });
   [...rows].sort((a, b) => b.pts - a.pts).forEach((r, i) => { r.finish = i + 1; });
   if (rows.length && rows.every((r) => r.surplus == null)) for (const r of rows) r.surplus = r.pickNo - r.finish; // fallback: places gained vs draft order
@@ -122,16 +122,7 @@ export function gradeClasses(rows: PickGrade[], minPicks = 3) {
     .sort((a, b) => b.avg - a.avg).map((x, i) => ({ ...x, rank: i + 1 }));
 }
 
-// 7. Dynasty Outlook (current season only: it needs today's roster, ages and values)
-export type Window = 'Win Now' | 'Built to Last' | 'On the Rise' | 'Retool' | 'Rebuild';
-export function windowLabel(winRank: number, longRank: number, coreAge: number | null, teams = 10): Window {
-  const top = Math.ceil(teams * 0.3), mid = Math.ceil(teams * 0.6);
-  if (winRank <= top && longRank <= top && (coreAge ?? 27) <= 26.5) return 'Built to Last';
-  if (winRank <= top) return 'Win Now';
-  if (longRank <= top) return 'On the Rise';
-  if (winRank > mid && longRank > mid) return 'Rebuild';
-  return 'Retool';
-}
+// 7. Dynasty outlook: the direction rule lives in lib/direction; this is the age it reads.
 /** Starts-weighted average age of offensive starters (no K or DEF). */
 export function coreAge(starts: Start[], age: (pid: string) => number | undefined) {
   const s = starts.filter((x) => x.pos !== 'K' && x.pos !== 'DEF' && age(x.pid) != null);

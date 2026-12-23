@@ -1,6 +1,6 @@
 // Win probability for a two-team game, tied to each team so it can never land under the wrong name.
 import { winChance } from './scoring';
-import { personName } from './model';
+import { shortPerson } from './model';
 import type { PersonId } from '../data/league';
 
 export interface OddsSide { id: string; people: PersonId[]; points?: number; proj?: number }
@@ -57,9 +57,5 @@ export function roundedPair(p: number): [number, number] {
   return [a, 100 - a];
 }
 
-/** Short owner label: first names ("Kyle", "Curtis & Josiah"); adds last initials when both sides share a first name. */
-export function ownerLabel(people: PersonId[], other: PersonId[] = []) {
-  const first = (id: PersonId) => personName(id).split(' ')[0];
-  const otherFirst = new Set(other.map(first));
-  return people.map((id) => { const [f, l] = personName(id).split(' '); return otherFirst.has(f) && l ? `${f} ${l[0]}.` : f; }).join(' & ');
-}
+/** Short owner label, always saying which Kyle or Jake: "Kyle G.", "Curtis & Josiah". */
+export const ownerLabel = (people: PersonId[], _other: PersonId[] = []) => people.map(shortPerson).join(' & ');
