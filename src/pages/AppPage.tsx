@@ -40,10 +40,10 @@ function Install() {
   );
 }
 
-const DEFAULT: PushPrefs = { announcements: true, matchup: true, picks: true };
+// Weekly picks are optional, so nobody is reminded about them: that alert is always saved as off (Kyle, Dec 23 2026).
+const DEFAULT: PushPrefs = { announcements: true, matchup: true, picks: false };
 const LABELS: [keyof PushPrefs, string, string][] = [
   ['matchup', 'Lead changes in my matchup', 'During GLDL LIVE, when you take or lose the lead (and if a stat correction flips a game).'],
-  ['picks', 'Weekly picks reminder', 'About three hours before picks lock, if you haven’t picked that week.'],
   ['announcements', 'League announcements', 'When the League Officials post one.'],
 ];
 
@@ -66,7 +66,7 @@ function Alerts() {
   }, [member?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!endpoint) { setStatus(null); return; }
-    api.pushStatus(endpoint).then((s) => { setStatus(s); if (s) setPrefs(s.prefs); }, () => setStatus(null));
+    api.pushStatus(endpoint).then((s) => { setStatus(s); if (s) setPrefs({ ...s.prefs, picks: false }); }, () => setStatus(null));
   }, [endpoint]);
   const on = !!endpoint && !!status;
   const run = async (p: () => Promise<void>, ok?: string) => { setBusy(true); setMsg({}); try { await p(); if (ok) setMsg({ ok }); } catch (e) { setMsg({ err: (e as Error).message }); } setBusy(false); };
@@ -76,6 +76,8 @@ function Alerts() {
     setEndpoint(s.endpoint); setStatus(await api.pushStatus(s.endpoint));
   }, 'Alerts are on for this device.');
   const savePrefs = (next: PushPrefs) => { setPrefs(next); if (!on) return; void run(async () => { const s = await subscribe(key!); await api.savePush(s.endpoint, s.p256dh, s.auth, next, leagueId, team?.rosterId ?? null); }); };
+  // a device that signed up while the picks reminder existed: switch just that one off
+  useEffect(() => { if (status?.prefs.picks && key && Notification.permission === 'granted') savePrefs({ ...status.prefs, picks: false }); }, [status, key]); // eslint-disable-line react-hooks/exhaustive-deps
   const turnOff = () => run(async () => { const sub = await currentSubscription(); if (sub) { await api.removePush(sub.endpoint).catch(() => {}); await sub.unsubscribe(); } setEndpoint(null); setStatus(null); }, 'Alerts are off for this device.');
 
   let body: React.ReactNode;

@@ -271,7 +271,7 @@ Bigger items:
   quickly and offline from the last saved copy and never touches Sleeper, ESPN or the database). Phone app and
   alerts (/app) has the install button or the iPhone steps.
 - Phone alerts, each owner's choice per device: lead changes in their GLDL LIVE matchup (and a stat correction that
-  flips a game), the weekly picks reminder about three hours before the lock, and league announcements. The
+  flips a game), and league announcements. The
   database queues them (a trigger on GLDL LIVE's snapshots, plus a five-minute job) and a small Supabase Edge
   Function (supabase/functions/gldl-push, no libraries) encrypts and sends them the standard Web Push way. The
   private key is made in the official's browser and kept only in Supabase's secrets; the site keeps the public half.

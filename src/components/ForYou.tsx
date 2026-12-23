@@ -1,7 +1,7 @@
 // "Your team" on Home. First whatever needs doing (a lineup problem before kickoff, open weekly picks, a punishment),
 // then short facts that always come in the same order: the title, the last result, what's next, your players in the
 // news, a nemesis across from you, trades, what you're close to, and your latest move. Each one opens its page.
-import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAll, useMoves, usePlayers } from '../pages/exploreData';
 import { isNemesis } from '../lib/nemesis';
@@ -14,10 +14,6 @@ import { optimalLineup } from '../lib/analytics';
 import { playerName, playerPositions } from '../lib/allData';
 import { shortPerson, shortTeam, teamPeopleLabel, type SeasonData, type SeasonGames } from '../lib/model';
 import { margin, plural, scoreLine, scorePair, rate } from '../lib/format';
-import { useAuth } from '../lib/auth';
-import { api, backendReady, type WeekPicks } from '../lib/backend';
-import { isFixtureMode } from '../lib/fixtures';
-import { lockLabel, weekGames } from '../lib/picks';
 import { useAsync } from '../lib/hooks';
 import { sleeper } from '../lib/sleeper';
 import { kickoffs, type Kick } from '../lib/weather';
@@ -63,15 +59,6 @@ const lower = (x: string) => x.charAt(0).toLowerCase() + x.slice(1);
 export function ForYou({ cur, sg, week, me, title }: { cur: SeasonData; sg: SeasonGames; /** 0 in the offseason */ week: number; me: string; /** the viewer's chance at the title, once it can be worked out */ title?: TitleChance | null }) {
   const all = useAll(), moves = useMoves(all.data), players = usePlayers(), news = useNews(72).items;
   const team = cur.teams.find((t) => t.people.includes(me));
-  // this week's picks, for a reminder while they're open (owners only)
-  const { member } = useAuth();
-  const [pk, setPk] = useState<WeekPicks | null>(null);
-  useEffect(() => {
-    if (!member || !week || !backendReady || isFixtureMode()) return;
-    let alive = true;
-    api.weekPicks(cur.season, week).then((x) => { if (alive) setPk(x); }, () => {});
-    return () => { alive = false; };
-  }, [member?.id, cur.season, week]); // eslint-disable-line react-hooks/exhaustive-deps
   const [visit] = useState(() => previousVisit(cur.season, week));
   const kicks = useAsync(() => (week ? weekKicks(cur.season, week) : Promise.resolve([] as Kick[])), [cur.season, week]);
   const statuses = usePunishmentStatuses(), nem = useNemeses();
@@ -84,10 +71,6 @@ export function ForYou({ cur, sg, week, me, title }: { cur: SeasonData; sg: Seas
     if (P && mine0?.matchup_id != null && mine0.starters?.length && kicks.data && (kicks.data.some((k) => k.source === 'espn') || !weekStarted(ms0))) {
       const slots = (cur.league.roster_positions ?? []).filter((x) => !['BN', 'IR', 'TAXI'].includes(x)), issues = lineupIssues({ starters: mine0.starters, slots, players: P, kick: kickOf(kicks.data) });
       if (issues.length) needs.push({ k: 'lineup', title: 'Lineup check', text: `${issueSentence(issues, (p) => playerName(P, p))} Fix it in Sleeper before kickoff.`, to: '/kickoff?tab=kickoff&kick-tab=subs' });
-    }
-    if (pk?.lock_at && !pk.locked && Date.parse(pk.lock_at) > Date.now()) {
-      const n = weekGames(sg.games, cur.season, week).length, mine = pk.picks.filter((p) => p.mine).length;
-      if (n && mine < n) needs.push({ k: 'picks', title: 'Weekly picks', text: mine ? `${mine} of ${n} picked. Week ${week} locks ${lockLabel(pk.lock_at)}.` : `Make your Week ${week} picks before kickoff, ${lockLabel(pk.lock_at)}.`, to: '/picks' });
     }
     const pw = punishmentWatch(cur.season, sg.games, HISTORY.find((h) => h.season === cur.season), statuses);
     if (pw) {
@@ -143,7 +126,7 @@ export function ForYou({ cur, sg, week, me, title }: { cur: SeasonData; sg: Seas
       if (s) fact('stash', 'Still waiting', `${playerName(P, s.pid)} has sat on your bench ${plural(s.weeks, 'week')} without a start.`, `/explore/movement?tab=stash&who=${me}`);
     }
     return { needs, facts };
-  }, [team, sg, week, moves.data, players.data, me, cur, pk, kicks.data, visit, statuses, title, nem.data, news, all.data]);
+  }, [team, sg, week, moves.data, players.data, me, cur, kicks.data, visit, statuses, title, nem.data, news, all.data]);
   if (!team) return null;
   return (
     <section className="yt" style={{ ['--tc' as string]: teamColor(team.people) }}>

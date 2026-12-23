@@ -44,7 +44,7 @@ export default function OfficialAlerts() {
     <>
       <section className="card pad" style={{ marginBottom: 12 }}>
         <h3>Phone alerts</h3>
-        <p style={{ fontSize: 14, marginTop: 0 }}>Owners choose their own alerts on <Link to="/app">Phone app and alerts</Link>: lead changes in their GLDL LIVE matchup, the weekly picks reminder and league announcements. The league sends them through a small sender in Supabase (free), set up once in four steps.</p>
+        <p style={{ fontSize: 14, marginTop: 0 }}>Owners choose their own alerts on <Link to="/app">Phone app and alerts</Link>: lead changes in their GLDL LIVE matchup and league announcements. The league sends them through a small sender in Supabase (free), set up once in four steps.</p>
         {ov && <div className="al-ov"><span><b>{ov.devices}</b> device{ov.devices === 1 ? '' : 's'}</span><span><b>{ov.owners}</b> owner{ov.owners === 1 ? '' : 's'}</span><span>Sender: <b>{ov.sender_url ? 'connected' : 'not connected'}</b></span>{ov.waiting > 0 && <span><b>{ov.waiting}</b> waiting</span>}</div>}
         {msg.ok && <div className="notice info" role="status">{msg.ok}</div>}
         {msg.err && <div className="notice" role="status">{msg.err}</div>}

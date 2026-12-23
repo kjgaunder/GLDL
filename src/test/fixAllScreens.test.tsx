@@ -97,7 +97,7 @@ describe('phone app and alerts page', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Turn on alerts for this device' }));
     await waitFor(() => expect(calls.find((c) => c.fn === 'savePush')).toBeTruthy());
     const a = calls.find((c) => c.fn === 'savePush')!.args;
-    expect(a.slice(3)).toEqual([{ announcements: true, matchup: true, picks: true }, L, kyle.rosterId]);
+    expect(a.slice(3)).toEqual([{ announcements: true, matchup: true, picks: false }, L, kyle.rosterId]);
     expect(await screen.findByText(/Alerts are on for this device/)).toBeTruthy();
     expect(screen.getByText(/alert sender isn’t connected yet/)).toBeTruthy();
   });
