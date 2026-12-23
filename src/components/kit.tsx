@@ -1,6 +1,7 @@
 import { dp } from '../lib/format';
 // Shared building blocks: theme toggle, team badges, sortable data tables with column explanations, count-up numbers.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { usePrefersReducedMotion } from '../lib/hooks';
 import { personName } from '../lib/model';
 
@@ -61,7 +62,7 @@ export function Skeleton({ rows = 4, h = 44 }: { rows?: number; h?: number }) {
 }
 
 // ---------- info popover ----------
-export function Info({ title, text, light }: { title: string; text: string; light?: boolean }) {
+export function Info({ title, text, light, more }: { title: string; text: string; light?: boolean; /** a link for the full explanation (the stat glossary) */ more?: string }) {
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
@@ -81,14 +82,14 @@ export function Info({ title, text, light }: { title: string; text: string; ligh
   return (
     <>
       <button ref={btn} type="button" className="info-i" style={light ? { borderColor: 'var(--muted)', color: 'var(--muted)' } : undefined} aria-label={`What is ${title}?`} aria-expanded={open} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>i</button>
-      {open && <div className="pop" role="dialog" style={{ top: pos.top, left: pos.left }}><b>{title}</b>{text}</div>}
+      {open && <div className="pop" role="dialog" style={{ top: pos.top, left: pos.left }}><b>{title}</b>{text}{more && <Link className="pop-more" to={more} onClick={() => setOpen(false)}>How it’s worked out ›</Link>}</div>}
     </>
   );
 }
 
 // ---------- sortable data table ----------
 export interface Col<T> {
-  key: string; label: string; info?: string;
+  key: string; label: string; info?: string; /** stat glossary key: adds the full-explanation link to the ⓘ */ stat?: string;
   value?: (r: T) => number | string | null | undefined; // sort value
   render?: (r: T, i: number) => ReactNode;
   num?: boolean; hideMobile?: boolean; sortable?: boolean; desc?: boolean; // desc: sort high→low first
@@ -126,9 +127,8 @@ export function DataTable<T>({ rows, cols, rowKey, initial, rowClass, caption, l
           <thead><tr>{cols.map((c) => (
             <th key={c.key} scope="col" className={`${c.num ? 'num' : ''} ${c.hideMobile ? 'hide-m' : ''} ${isRank(c) ? 'rk' : ''}`} aria-sort={sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
               {c.sortable !== false && c.value
-                ? <button className="thbtn" onClick={() => click(c)} aria-sort={sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>{c.label}<span className="arr">{sort?.key === c.key ? (sort.dir === 'asc' ? '▲' : '▼') : '↕'}</span></button>
-                : c.label}
-              {c.info && <Info title={c.label} text={c.info} />}
+                ? <button className={`thbtn ${c.info ? 'has-info' : ''}`} title={c.info} onClick={() => click(c)} aria-sort={sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>{c.label}<span className="arr">{sort?.key === c.key ? (sort.dir === 'asc' ? '▲' : '▼') : '↕'}</span></button>
+                : <span className={c.info ? 'has-info' : undefined} title={c.info}>{c.label}</span>}
             </th>
           ))}</tr></thead>
           <tbody>{sorted.map((r, i) => (
@@ -138,7 +138,17 @@ export function DataTable<T>({ rows, cols, rowKey, initial, rowClass, caption, l
           ))}</tbody>
         </table>
       </div>
-      <div className="tbl-legend">Tap a column to sort · tap <b>i</b> for what it means{legend ? <> · {legend}</> : null}</div>
+      {/* one guide to the columns under the table, instead of an ⓘ beside every header (narrower tables on phones) */}
+      <div className="tbl-legend">
+        {cols.some((c) => c.sortable !== false && c.value) && <span>Tap a column to sort</span>}
+        {cols.some((c) => c.info) && (
+          <details className="tbl-guide">
+            <summary>What the columns mean</summary>
+            <dl>{cols.filter((c) => c.info).map((c) => <div key={c.key}><dt>{c.label}</dt><dd>{c.info}{c.stat && <> <Link to={`/explore/glossary#${c.stat}`}>More ›</Link></>}</dd></div>)}</dl>
+          </details>
+        )}
+        {legend ? <span>{legend}</span> : null}
+      </div>
     </>
   );
 }

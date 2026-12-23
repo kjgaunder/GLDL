@@ -1,105 +1,83 @@
 import { PageErrorBoundary } from './components/ErrorBoundary';
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { TapTitles } from './components/TapTitles';
+import { Crumbs } from './components/Crumbs';
+import { ToAnchor, ToCalendar, ToDraftHistory, ToPart, ToSame, ToSection, ToStrength, ToTabPart, ToVotes } from './components/ToSection';
+import { ViewBar } from './components/ViewBar';
 import { ScrollHints } from './components/ScrollHints';
 import { HashRouter, Link, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { LeagueProvider, useLeague } from './lib/context';
 import { BottomNav, Masthead } from './components/ui';
 import Home from './pages/Home';
-const League = lazy(() => import('./pages/League'));
-const Calendar = lazy(() => import('./pages/Calendar'));
+const CloseGames = lazy(() => import('./pages/Merged').then((m) => ({ default: m.CloseGames })));
+const PlayerMovement = lazy(() => import('./pages/Merged').then((m) => ({ default: m.PlayerMovement })));
+const SectionHub = lazy(() => import('./pages/SectionHub'));
+const C = (n: string) => lazy(() => import('./pages/Combined').then((m) => ({ default: (m as unknown as Record<string, React.ComponentType>)[n] })));
+const [TeamsPage, ScoresPage, PlayPage, PlayersPage, ValuesAllPage, StatsAllPage, WaiversPage, MeetingPage] = ['TeamsPage', 'ScoresPage', 'PlayPage', 'PlayersPage', 'ValuesAllPage', 'StatsAllPage', 'WaiversPage', 'MeetingPage'].map(C);
+const [StartSitPage, StandingsPage, StoriesPage, TradeHistoryPage, RecordBookPage, WhatIfAllPage] = ['StartSitPage', 'StandingsPage', 'StoriesPage', 'TradeHistoryPage', 'RecordBookPage', 'WhatIfAllPage'].map(C);
+// fourth round (Dec 22, 2026)
+const [AnalyticsPage, ComparePage, TradeCenterPage] = ['AnalyticsPage', 'ComparePage', 'TradeCenterPage'].map(C);
+// How titles are won and lost: the Hall of Fame's tab, its parts named by ?part=
+const TITLE_PARTS = ['dna', 'graveyard', 'byes'];
 const Rules = lazy(() => import('./pages/Rules'));
 const Draft = lazy(() => import('./pages/Draft'));
 const Status = lazy(() => import('./pages/Status'));
 const X = (n: string) => lazy(() => import('./pages/Explore').then((m) => ({ default: (m as unknown as Record<string, React.ComponentType>)[n] })));
-const [AllTime, ExploreHub, H2HPage, ManagerPage, Managers, Records, SeasonPage] = ['AllTime', 'ExploreHub', 'H2HPage', 'ManagerPage', 'Managers', 'Records', 'SeasonPage'].map(X);
+const [H2HPage, ManagerPage, Managers, SeasonPage] = ['H2HPage', 'ManagerPage', 'Managers', 'SeasonPage'].map(X);
 import { AuthProvider, useAuth } from './lib/auth';
 import { api, backendReady } from './lib/backend';
 import { setOverrides } from './lib/calendar';
 import { isFixtureMode } from './lib/fixtures';
-const Meeting = lazy(() => import('./pages/Meeting'));
 const Official = lazy(() => import('./pages/Official'));
-import { SignIn } from './pages/Owners';
-const O = (n: string) => lazy(() => import('./pages/Owners').then((m) => ({ default: (m as unknown as Record<string, React.ComponentType>)[n] })));
-const [Proposals, Vote] = ['Proposals', 'Vote'].map(O);
+// sign-in only shows to visitors who aren't signed in, so it loads on demand
+const SignIn = lazy(() => import('./pages/Owners').then((m) => ({ default: m.SignIn })));
 import { Skeleton } from './components/kit';
 const I = (n: string) => lazy(() => import('./pages/Insights').then((m) => ({ default: (m as unknown as Record<string, React.ComponentType>)[n] })));
-const [Drafts, Moves, Odds, PlayerPage, Power, TradePage, Trades] = ['Drafts', 'Moves', 'Odds', 'PlayerPage', 'Power', 'TradePage', 'Trades'].map(I);
+const [PlayerPage, TradePage] = ['PlayerPage', 'TradePage'].map(I);
 const Matchup = lazy(() => import('./pages/Matchup'));
 const TeamPage = lazy(() => import('./pages/Team'));
-const FreeAgents = lazy(() => import('./pages/FreeAgents'));
-const UsagePage = lazy(() => import('./pages/Usage'));
-const Scores = lazy(() => import('./pages/Scores'));
-const Keepers = lazy(() => import('./pages/Keepers'));
-const ScoreRecords = lazy(() => import('./pages/ScoreRecords'));
-const ValuesPage = lazy(() => import('./pages/ValuesPage'));
-const ComparePlayers = lazy(() => import('./pages/ComparePlayers'));
-const PlayerStats = lazy(() => import('./pages/PlayerStats'));
-const WhatIfRosters = lazy(() => import('./pages/WhatIfRosters'));
-const RecapPage = lazy(() => import('./pages/RecapPage'));
-const PlayoffPicture = lazy(() => import('./pages/PlayoffPicture'));
-const ScheduleLuck = lazy(() => import('./pages/ScheduleLuck'));
 const ManagerReport = lazy(() => import('./pages/ManagerReport'));
-const Exposure = lazy(() => import('./pages/Exposure'));
-const KickoffPlanner = lazy(() => import('./pages/KickoffPlanner'));
-const RosterOrigins = lazy(() => import('./pages/RosterOrigins'));
-const PickTrail = lazy(() => import('./pages/PickTrail'));
-const ScoringSandbox = lazy(() => import('./pages/ScoringSandbox'));
-const TradePartners = lazy(() => import('./pages/TradePartners'));
-const WaiverReturns = lazy(() => import('./pages/WaiverReturns'));
-const KeeperCuts = lazy(() => import('./pages/KeeperCuts'));
-const RecordWatch = lazy(() => import('./pages/RecordWatch'));
-const StillOnBoard = lazy(() => import('./pages/StillOnBoard'));
-const ByeEffect = lazy(() => import('./pages/ByeEffect'));
-const ScoreCorrections = lazy(() => import('./pages/ScoreCorrections'));
-const Nemeses = lazy(() => import('./pages/Nemeses'));
-const LineupContinuity = lazy(() => import('./pages/LineupContinuity'));
-const ChampionshipDNA = lazy(() => import('./pages/ChampionshipDNA'));
-const Graveyard = lazy(() => import('./pages/Graveyard'));
-const RosterChurn = lazy(() => import('./pages/RosterChurn'));
-const RevolvingDoor = lazy(() => import('./pages/RevolvingDoor'));
-const StashTracker = lazy(() => import('./pages/StashTracker'));
-const CarryIndex = lazy(() => import('./pages/CarryIndex'));
-const Heartbreak = lazy(() => import('./pages/Heartbreak'));
-const Villains = lazy(() => import('./pages/Villains'));
-const SpoilerReport = lazy(() => import('./pages/SpoilerReport'));
 const DivisionShuffle = lazy(() => import('./pages/DivisionShuffle'));
-const TdDependency = lazy(() => import('./pages/TdDependency'));
-const BonusTracker = lazy(() => import('./pages/BonusTracker'));
-const PositionalMonopoly = lazy(() => import('./pages/PositionalMonopoly'));
-const Expendables = lazy(() => import('./pages/Expendables'));
-const StartSit = lazy(() => import('./pages/BoomBust'));
-const Splits = lazy(() => import('./pages/Splits'));
-const ShareCenter = lazy(() => import('./pages/ShareCenter'));
-const OnePlayerAway = lazy(() => import('./pages/OnePlayerAway'));
-const Butterfly = lazy(() => import('./pages/Butterfly'));
 const TimeMachine = lazy(() => import('./pages/TimeMachine'));
-const AllTools = lazy(() => import('./pages/AllTools'));
-const WhatIfPage = lazy(() => import('./pages/WhatIfPage'));
-const AroundLeague = lazy(() => import('./pages/AroundLeague'));
+const Glossary = lazy(() => import('./pages/Glossary'));
+const AppPage = lazy(() => import('./pages/AppPage'));
 const Wrapped = lazy(() => import('./pages/Wrapped'));
-const Brackets = lazy(() => import('./pages/Brackets'));
 const Account = lazy(() => import('./pages/Account'));
-const NewsPage = lazy(() => import('./pages/News'));
-const PlayersHub = lazy(() => import('./pages/Players'));
-const Rosters = lazy(() => import('./pages/Rosters'));
-const TradeLab = lazy(() => import('./pages/TradeLab'));
-const TradeFinder = lazy(() => import('./pages/TradeFinder'));
-const TeamsIndex = lazy(() => import('./components/TeamOutlook').then((m) => ({ default: m.TeamsIndex })));
-const RivalryWeek = lazy(() => import('./pages/RivalryWeek'));
 const More = lazy(() => import('./pages/More'));
-const H2HLeague = lazy(() => import('./pages/H2HLeague'));
-const TradeHub = lazy(() => import('./pages/TradeCenter'));
 const Live = lazy(() => import('./pages/Live'));
-const Weather = lazy(() => import('./pages/Weather'));
 const HallOfFame = lazy(() => import('./pages/HallOfFame'));
-const DynastyPowerPage = lazy(() => import('./components/teamRanks').then((m) => ({ default: m.DynastyPower })));
-const NextSeason = lazy(() => import('./pages/NextSeason'));
 const DailySnapshot = lazy(() => import('./pages/DailySnapshot'));
 import { HubBar } from './components/hubs';
+import { AutoRail } from './components/JumpCards';
 
 /** New page: start at the top. Back or forward: return to where you were on that page, waiting briefly for
  *  its data to load so the page is tall enough to scroll there. */
+/** An address with an anchor (#proposals, #rivals) scrolls to it once the section has drawn (Dec 2026 combines). */
+function HashScroll() {
+  const { hash, pathname } = useLocation();
+  useEffect(() => {
+    if (!hash || hash.length < 2) return;
+    const id = decodeURIComponent(hash.slice(1));
+    // the section can draw before the parts above it have loaded: keep it at the top until the page stops growing
+    // (up to about ten seconds), unless the reader starts scrolling first
+    let stopped = false, n = 0, stable = 0;
+    const stop = () => { stopped = true; };
+    const evs = ['wheel', 'touchstart', 'keydown', 'mousedown'] as const;
+    evs.forEach((ev) => addEventListener(ev, stop, { passive: true }));
+    const t = setInterval(() => {
+      const e = document.getElementById(id);
+      if (stopped || n++ > 70 || (!e && n > 40)) { clearInterval(t); return; }
+      if (!e) return;
+      const off = Math.abs(e.getBoundingClientRect().top - (parseFloat(getComputedStyle(e).scrollMarginTop) || 0));
+      const atEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+      // at the foot of a short page the section can't reach the top: that's as far as it goes
+      if (off <= 4 || atEnd) { if (++stable > 6) clearInterval(t); } else { e.scrollIntoView({ block: 'start' }); stable = 0; }
+    }, 150);
+    return () => { clearInterval(t); evs.forEach((ev) => removeEventListener(ev, stop)); };
+  }, [hash, pathname]);
+  return null;
+}
+
 function ScrollTop() {
   const loc = useLocation();
   const nav = useNavigationType();
@@ -137,19 +115,32 @@ function ScrollTop() {
 function PageTitle() {
   const loc = useLocation();
   useEffect(() => {
-    let n = 0; let t: ReturnType<typeof setTimeout>;
+    // A page's heading can arrive late (data still loading) or the old page's can linger for a moment, so keep
+    // looking until the name has held still for three looks (about half a second), up to about three seconds,
+    // and correct the tab title and the recent list whenever it changes. The visit is counted once.
+    let n = 0, seen = '', still = 0, counted = false; let t: ReturnType<typeof setTimeout>;
     const look = () => {
       const h = document.querySelector('main h1')?.textContent?.trim();
-      if (h) {
-        document.title = loc.pathname === '/' ? 'GLDL · Great Lakes Dynasty League' : `${h} · GLDL`;
-        if (loc.pathname !== '/' && loc.pathname !== '/signin') try {
-          const to = loc.pathname + loc.search;
-          const prev = (JSON.parse(localStorage.getItem('gldl.recent') ?? '[]') as { to: string; label: string }[]).filter((x) => x.to.split('?')[0] !== loc.pathname);
-          localStorage.setItem('gldl.recent', JSON.stringify([{ to, label: h }, ...prev].slice(0, 8)));
-        } catch { /* storage blocked */ }
-        return;
+      // a page's crumb names it better than its heading ("Kyle Gaunder 2026", not just the team name)
+      const label = document.querySelector('main [data-crumb]')?.getAttribute('data-crumb') || h;
+      if (h && label) {
+        if (label === seen) still++;
+        else {
+          seen = label; still = 0;
+          document.title = loc.pathname === '/' ? 'GLDL · Great Lakes Dynasty League' : `${h} · GLDL`;
+          if (loc.pathname !== '/' && loc.pathname !== '/signin') try {
+            const to = loc.pathname + loc.search;
+            const prev = (JSON.parse(localStorage.getItem('gldl.recent') ?? '[]') as { to: string; label: string; t?: number }[]).filter((x) => x.to.split('?')[0] !== loc.pathname);
+            localStorage.setItem('gldl.recent', JSON.stringify([{ to, label, t: Date.now() }, ...prev].slice(0, 8)));
+            // visit counts drive the automatic Home tiles (league decision: most visited first)
+            const v = JSON.parse(localStorage.getItem('gldl.visits') ?? '{}') as Record<string, { n: number; label: string; t: number }>;
+            const k = loc.pathname; v[k] = { n: (v[k]?.n ?? 0) + (counted ? 0 : 1), label: h, t: Date.now() }; counted = true;
+            const keep = Object.entries(v).sort((a, b) => b[1].n - a[1].n).slice(0, 60);
+            localStorage.setItem('gldl.visits', JSON.stringify(Object.fromEntries(keep)));
+          } catch { /* storage blocked */ }
+        }
       }
-      if (n++ < 20) t = setTimeout(look, 150);
+      if (n++ < 20 && still < 3) t = setTimeout(look, 150);
     };
     t = setTimeout(look, 60);
     return () => clearTimeout(t);
@@ -176,13 +167,13 @@ function NotFound() {
 const GUEST = 'gldl.guest';
 const OWNER_ONLY = ['/proposals', '/vote', '/meeting', '/official', '/keepers', '/account'];
 function Gate({ children }: { children: React.ReactNode }) {
-  const { session, member, ready } = useAuth();
+  const { session, member, ready, provisional } = useAuth();
   const { pathname } = useLocation();
   const [guest, setGuest] = useState(() => { try { return localStorage.getItem(GUEST) === '1'; } catch { return false; } });
   const enterGuest = () => { try { localStorage.setItem(GUEST, '1'); } catch { /* storage blocked: guest for this visit */ } setGuest(true); };
   if (!backendReady || pathname === '/signin') return <>{children}</>;
   if (!ready) return <div style={{ paddingTop: 20 }}><Skeleton rows={4} /></div>;
-  if (session && member) return <>{children}</>;
+  if ((session || provisional) && member) return <>{children}</>;
   if (guest && !OWNER_ONLY.some((p) => pathname.startsWith(p))) return (
     <>
       <div className="notice info guestbar">Guest mode: you can look around everything. Voting, proposals and meeting tools are for owners. <Link to="/signin">Sign in or join</Link> · <button className="linkbtn" onClick={() => { try { localStorage.removeItem(GUEST); } catch { /* ignore */ } setGuest(false); }}>Leave guest mode</button></div>
@@ -194,7 +185,7 @@ function Gate({ children }: { children: React.ReactNode }) {
       <img src={`${import.meta.env.BASE_URL}shield.svg`} alt="" width={84} height={84} />
       <h1>Owners only</h1>
       <p className="muted">The GLDL site is for the league’s ten teams. Sign in, or create your account with the league code from the Commissioner.</p>
-      <SignIn />
+      <Suspense fallback={<Skeleton rows={2} h={40} />}><SignIn /></Suspense>
       <div style={{ marginTop: 14 }}><button className="chip" onClick={enterGuest}>Just looking? Continue as a guest</button></div>
       {guest && <p className="muted" style={{ fontSize: 13 }}>That page is for league owners. Sign in above, or <Link to="/">go back home</Link>.</p>}
     </div>
@@ -229,97 +220,109 @@ function Shell() {
         <Gate>
         <HubBar />
         <SnapshotGate />
+        <Crumbs />
+        <ViewBar />
+        <AutoRail path={loc.pathname + loc.search} />
         <PageErrorBoundary resetKey={loc.pathname + loc.search}>
         <Suspense fallback={<div style={{ paddingTop: 20 }}><Skeleton rows={6} /></div>}>
         <Routes>
           <Route path="/" element={<Home />} />
-          <Route path="/league" element={<League />} />
-          <Route path="/league/around" element={<AroundLeague />} />
+          <Route path="/league" element={<StandingsPage />} />
+          <Route path="/league/around" element={<StoriesPage />} />
           <Route path="/wrapped/:season/:rid" element={<Wrapped />} />
-          <Route path="/calendar" element={<Calendar />} />
-          <Route path="/explore" element={<ExploreHub />} />
+          <Route path="/calendar" element={<ToCalendar />} />
+          <Route path="/explore" element={<Navigate to="/hall" replace />} />
           <Route path="/explore/season/:season" element={<SeasonPage />} />
           <Route path="/hall" element={<HallOfFame />} />
-          <Route path="/weather" element={<Weather />} />
+          <Route path="/weather" element={<ToPart to="/kickoff" section="weather" embed="wx" />} />
           <Route path="/live" element={<Live />} />
-          <Route path="/trade-center" element={<TradeHub />} />
-          <Route path="/explore/alltime" element={<AllTime />} />
+          <Route path="/trade-center" element={<TradeCenterPage />} />
+          <Route path="/explore/alltime" element={<ToAnchor to="/explore/managers" anchor="alltime" />} />
           <Route path="/explore/managers" element={<Managers />} />
           <Route path="/explore/manager/:id" element={<ManagerPage />} />
           <Route path="/explore/h2h" element={<H2HPage />} />
-          <Route path="/explore/h2h/all" element={<H2HLeague />} />
-          <Route path="/explore/records" element={<Records />} />
-          <Route path="/explore/moves" element={<Moves />} />
-          <Route path="/explore/trades" element={<Trades />} />
+          <Route path="/explore/h2h/all" element={<ToAnchor to="/explore/h2h" anchor="grid" />} />
+          <Route path="/explore/records" element={<RecordBookPage />} />
+          <Route path="/explore/moves" element={<ToPart to="/explore/trades" section="moves" embed="mv" prefix />} />
+          <Route path="/explore/trades" element={<TradeHistoryPage />} />
           <Route path="/explore/trade/:id" element={<TradePage />} />
           <Route path="/explore/player/:pid" element={<PlayerPage />} />
-          <Route path="/explore/drafts" element={<Drafts />} />
-          <Route path="/explore/power" element={<Power />} />
-          <Route path="/explore/dynasty" element={<DynastyPowerPage />} />
-          <Route path="/explore/odds" element={<Odds />} />
-          <Route path="/explore/whatif" element={<WhatIfPage />} />
-          <Route path="/explore/whatif-rosters" element={<WhatIfRosters />} />
-          <Route path="/explore/recap" element={<RecapPage />} />
-          <Route path="/playoffs" element={<PlayoffPicture />} />
-          <Route path="/explore/luck" element={<ScheduleLuck />} />
+          <Route path="/explore/drafts" element={<ToDraftHistory />} />
+          <Route path="/explore/power" element={<ToStrength />} />
+          <Route path="/explore/dynasty" element={<ToPart to="/teams" section="teams" embed="dp" />} />
+          <Route path="/explore/odds" element={<ToPart to="/teams" section="odds" embed="odds" prefix />} />
+          <Route path="/explore/whatif" element={<ToPart to="/explore/whatif-rosters" section="sched" embed="wip" />} />
+          <Route path="/explore/whatif-rosters" element={<WhatIfAllPage />} />
+          <Route path="/explore/recap" element={<ToPart to="/league/around" section="recap" embed="recap" />} />
+          <Route path="/playoffs" element={<ToPart to="/league" section="picture" embed="pic" />} />
+          <Route path="/explore/luck" element={<ToPart to="/teams" section="luck" embed="luck" prefix />} />
           <Route path="/explore/report" element={<ManagerReport />} />
-          <Route path="/explore/exposure" element={<Exposure />} />
-          <Route path="/kickoff" element={<KickoffPlanner />} />
-          <Route path="/explore/origins" element={<RosterOrigins />} />
-          <Route path="/explore/picks" element={<PickTrail />} />
-          <Route path="/sandbox" element={<ScoringSandbox />} />
-          <Route path="/explore/partners" element={<TradePartners />} />
-          <Route path="/explore/waivers" element={<WaiverReturns />} />
-          <Route path="/explore/cuts" element={<KeeperCuts />} />
-          <Route path="/explore/watch" element={<RecordWatch />} />
-          <Route path="/explore/board" element={<StillOnBoard />} />
-          <Route path="/explore/byes" element={<ByeEffect />} />
-          <Route path="/explore/corrections" element={<ScoreCorrections />} />
-          <Route path="/explore/nemeses" element={<Nemeses />} />
-          <Route path="/explore/continuity" element={<LineupContinuity />} />
-          <Route path="/explore/dna" element={<ChampionshipDNA />} />
-          <Route path="/explore/graveyard" element={<Graveyard />} />
-          <Route path="/explore/churn" element={<RosterChurn />} />
-          <Route path="/explore/revolving" element={<RevolvingDoor />} />
-          <Route path="/explore/stash" element={<StashTracker />} />
-          <Route path="/explore/carry" element={<CarryIndex />} />
-          <Route path="/explore/heartbreak" element={<Heartbreak />} />
-          <Route path="/explore/villains" element={<Villains />} />
-          <Route path="/explore/spoilers" element={<SpoilerReport />} />
+          <Route path="/explore/exposure" element={<ToPart to="/explore/analytics" section="exposure" embed="expo" prefix />} />
+          <Route path="/kickoff" element={<StartSitPage />} />
+          <Route path="/explore/origins" element={<ToPart to="/explore/movement" section="origins" embed="orig" />} />
+          <Route path="/explore/picks" element={<ToDraftHistory part="trail" embed="trail" />} />
+          <Route path="/sandbox" element={<ToPart to="/rules" section="sandbox" embed="sbx" prefix />} />
+          <Route path="/explore/partners" element={<ToPart to="/explore/trades" section="partners" embed="partners" />} />
+          <Route path="/explore/waivers" element={<ToPart to="/free-agents" section="returns" embed="wr" />} />
+          <Route path="/explore/cuts" element={<ToPart to="/draft" section="keepers" embed="cuts" extra={{ 'keep-tab': 'past' }} />} />
+          <Route path="/explore/watch" element={<ToPart to="/explore/records" section="watch" embed="rw" prefix />} />
+          <Route path="/explore/board" element={<ToDraftHistory part="board" embed="board" prefix />} />
+          <Route path="/explore/byes" element={<ToTabPart to="/hall" tab="titles" parts={TITLE_PARTS} part="byes" embed="bye" />} />
+          <Route path="/explore/corrections" element={<ToPart to="/scores" section="corrections" embed="cor" />} />
+          <Route path="/explore/nemeses" element={<ToAnchor to="/explore/heartbreak" />} />
+          <Route path="/explore/continuity" element={<ToPart to="/explore/analytics" section="continuity" embed="cont" prefix />} />
+          <Route path="/explore/dna" element={<ToTabPart to="/hall" tab="titles" parts={TITLE_PARTS} />} />
+          <Route path="/explore/graveyard" element={<ToTabPart to="/hall" tab="titles" parts={TITLE_PARTS} part="graveyard" embed="gy" />} />
+          <Route path="/explore/churn" element={<ToSection to="/explore/movement" section="churn" embed="churn" />} />
+          <Route path="/explore/movement" element={<PlayerMovement />} />
+          <Route path="/explore/revolving" element={<ToSection to="/explore/movement" section="revolving" embed="rev" />} />
+          <Route path="/explore/stash" element={<ToSection to="/explore/movement" section="stash" embed="stash" />} />
+          <Route path="/explore/carry" element={<ToPart to="/explore/analytics" section="carry" embed="carry" prefix />} />
+          <Route path="/explore/heartbreak" element={<CloseGames />} />
+          <Route path="/explore/villains" element={<ToSection to="/explore/heartbreak" section="villains" embed="vil" alias={{ p: 'who' }} />} />
+          <Route path="/explore/spoilers" element={<ToPart to="/explore/heartbreak" section="spoilers" embed="spo" prefix alias={{ team: 'who' }} />} />
           <Route path="/explore/shuffle" element={<DivisionShuffle />} />
-          <Route path="/explore/td" element={<TdDependency />} />
-          <Route path="/explore/bonus" element={<BonusTracker />} />
-          <Route path="/explore/monopoly" element={<PositionalMonopoly />} />
-          <Route path="/explore/expendables" element={<Expendables />} />
-          <Route path="/players/boom" element={<StartSit />} />
-          <Route path="/players/splits" element={<Splits />} />
-          <Route path="/players/share" element={<ShareCenter />} />
-          <Route path="/explore/one-player" element={<OnePlayerAway />} />
-          <Route path="/explore/butterfly" element={<Butterfly />} />
+          <Route path="/explore/analytics" element={<AnalyticsPage />} />
+          <Route path="/explore/td" element={<ToSame to="/explore/analytics" def="td" />} />
+          <Route path="/explore/bonus" element={<ToPart to="/explore/analytics" section="bonus" embed="bonus" />} />
+          <Route path="/explore/monopoly" element={<ToPart to="/players/values" section="monopoly" embed="mono" prefix />} />
+          <Route path="/explore/expendables" element={<ToSpare />} />
+          <Route path="/players/boom" element={<ToPart to="/kickoff" section="boom" embed="boom" />} />
+          <Route path="/players/splits" element={<ToPart to="/players/stats" section="splits" embed="spl" />} />
+          <Route path="/players/share" element={<ToPart to="/players/stats" section="share" embed="shr" />} />
+          <Route path="/explore/one-player" element={<ToPart to="/explore/whatif-rosters" section="one" embed="opa" />} />
+          <Route path="/explore/butterfly" element={<ToPart to="/explore/trades" section="butterfly" embed="bf" />} />
           <Route path="/time-machine" element={<TimeMachine />} />
-          <Route path="/pages" element={<AllTools />} />
+          <Route path="/pages" element={<ToAnchor to="/s/office" anchor="g-every-page" />} />
+          <Route path="/explore/glossary" element={<Glossary />} />
+          <Route path="/compare" element={<ComparePage />} />
+          <Route path="/trivia" element={<ToPart to="/picks" section="trivia" embed="triv" />} />
+          <Route path="/picks" element={<PlayPage />} />
+          <Route path="/app" element={<AppPage />} />
           <Route path="/matchup/:season/:week/:mid" element={<Matchup />} />
           <Route path="/team/:season/:rid" element={<TeamPage />} />
-          <Route path="/free-agents" element={<FreeAgents />} />
-          <Route path="/explore/usage" element={<UsagePage />} />
-          <Route path="/scores" element={<Scores />} />
-          <Route path="/next-season" element={<NextSeason />} />
-          <Route path="/keepers" element={<Keepers />} />
-          <Route path="/explore/score-records" element={<ScoreRecords />} />
-          <Route path="/brackets" element={<Brackets />} />
+          <Route path="/free-agents" element={<WaiversPage />} />
+          <Route path="/explore/usage" element={<ToPart to="/teams" section="usage" embed="use" />} />
+          <Route path="/scores" element={<ScoresPage />} />
+          <Route path="/next-season" element={<ToPart to="/scores" section="next" embed="next" />} />
+          <Route path="/keepers" element={<ToPart to="/draft" section="keepers" embed="keep" />} />
+          <Route path="/explore/score-records" element={<ToPart to="/explore/records" section="scores" embed="sr" />} />
+          <Route path="/brackets" element={<ToPart to="/league" section="bracket" embed="brk" />} />
           <Route path="/account" element={<Account />} />
-          <Route path="/news" element={<NewsPage />} />
-          <Route path="/players" element={<PlayersHub />} />
-          <Route path="/players/values" element={<ValuesPage />} />
-          <Route path="/players/compare" element={<ComparePlayers />} />
-          <Route path="/players/stats" element={<PlayerStats />} />
-          <Route path="/rosters" element={<Rosters />} />
-          <Route path="/trade-lab" element={<TradeLab />} />
-          <Route path="/trade-finder" element={<TradeFinder />} />
-          <Route path="/teams" element={<TeamsIndex />} />
-          <Route path="/rivals" element={<RivalryWeek />} />
+          <Route path="/news" element={<ToPart to="/players" section="news" embed="news" />} />
+          <Route path="/players" element={<PlayersPage />} />
+          <Route path="/players/values" element={<ValuesAllPage />} />
+          <Route path="/players/compare" element={<ToPart to="/compare" section="players" embed="cp" />} />
+          <Route path="/players/stats" element={<StatsAllPage />} />
+          <Route path="/rosters" element={<ToPart to="/teams" section="rosters" embed="ros" />} />
+          <Route path="/trade-lab" element={<ToPart to="/trade-center" section="calc" embed="lab" prefix />} />
+          <Route path="/trade-block" element={<ToPart to="/trade-center" section="block" embed="tb" prefix />} />
+          <Route path="/trade-finder" element={<ToPart to="/trade-center" section="finder" embed="tf" prefix />} />
+          <Route path="/teams" element={<TeamsPage />} />
+          <Route path="/rivals" element={<ToAnchor to="/explore/h2h" anchor="rivals" />} />
           <Route path="/more" element={<More />} />
-          <Route path="/history" element={<Navigate to="/explore" replace />} />
+          <Route path="/s/:key" element={<SectionHub />} />
+          <Route path="/history" element={<Navigate to="/hall" replace />} />
           <Route path="/insights" element={<Navigate to="/league/around" replace />} />
           <Route path="/trades" element={<Navigate to="/explore/trades" replace />} />
           <Route path="/records" element={<Navigate to="/explore/records" replace />} />
@@ -328,9 +331,9 @@ function Shell() {
           <Route path="/rules/:id" element={<Rules />} />
           <Route path="/status" element={<Status />} />
           <Route path="/signin" element={<SignIn />} />
-          <Route path="/proposals" element={<Proposals />} />
-          <Route path="/vote" element={<Vote />} />
-          <Route path="/meeting" element={<Meeting />} />
+          <Route path="/proposals" element={<ToPart to="/meeting" section="proposals" embed="prop" />} />
+          <Route path="/vote" element={<ToVotes />} />
+          <Route path="/meeting" element={<MeetingPage />} />
           <Route path="/official" element={<Official />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
@@ -349,7 +352,7 @@ function Shell() {
 export default function App() {
   return (
     <HashRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-      <ScrollTop /><PageTitle /><TapTitles /><ScrollHints />
+      <ScrollTop /><HashScroll /><PageTitle /><TapTitles /><ScrollHints />
       <LeagueProvider><AuthProvider><Shell /></AuthProvider></LeagueProvider>
     </HashRouter>
   );
@@ -362,4 +365,12 @@ function SnapshotGate() {
   let done = false; try { done = Object.keys(localStorage).some((k) => k.startsWith('gldl.snap.') && k.endsWith(day)); } catch { /* storage off */ }
   if (!member || done || isFixtureMode() || !backendReady) return null;
   return <Suspense fallback={null}><DailySnapshot /></Suspense>;
+}
+
+/** The Expendables moved onto the Trade block (Dec 2026), which is part of the Trade center now; old links keep their
+ *  filters and land on its section. */
+function ToSpare() {
+  const { search } = useLocation();
+  const q = new URLSearchParams(search); q.set('tab', 'block');
+  return <Navigate to={`/trade-center?${q.toString()}#spare`} replace />;
 }

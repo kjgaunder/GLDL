@@ -2,6 +2,7 @@
 // Source of record for 2021 and for season-level designations (champions, punishments).
 // Sleeper game data fills in weekly results for 2022 onward.
 import type { PersonId } from './league';
+import type { Game } from '../lib/model';
 
 export interface HistRow {
   rank: number | null; // null = unknown
@@ -54,7 +55,7 @@ export const HISTORY: HistSeason[] = [
     runnerUp: { people: P('ryan-gaunder'), points: 232.9 }, championshipWeeks: '16–17',
     bottom: { label: 'Toilet Bowl loser', people: P('jake-taylor') }, punishment: 'Armpit Waxing',
     standings: [
-      { rank: 1, people: P('alex-warman'), wins: 11, losses: 2, pf: 2292.82 },
+      { rank: 1, people: P('alex-warman'), wins: 11, losses: 2, pf: 2292.62 } /* PDF printed 2292.82; officials confirmed Sleeper's 2292.62 (Dec 2026) */,
       { rank: 2, people: P('kyle-krager'), wins: 9, losses: 4, pf: 2295.32 },
       { rank: 3, people: P('kyle-gaunder'), wins: 9, losses: 4, pf: 2245.9 },
       { rank: 4, people: P('ryan-gaunder'), wins: 6, losses: 7, pf: 1990.64 },
@@ -114,7 +115,7 @@ export const HISTORY: HistSeason[] = [
       { rank: 7, people: P('jake-bushu'), wins: 4, losses: 9, pf: 1881.92 },
       { rank: 8, people: P('kyle-gaunder'), wins: 3, losses: 10, pf: 1653.84 },
     ],
-    notes: ['Two champions are recognized for 2022. Both designations are preserved.'],
+    notes: ['Two champions are recognized for 2022 (officials confirmed, Dec 2026): Ryan Gaunder won the final on Sleeper; Kyle Krager is co-champion by the Damar Hamlin designation. Both count as titles everywhere.'],
   },
   {
     season: '2021', teams: 8, coverage: 'partial', source: 'History PDF p.8 (played outside Sleeper)',
@@ -136,3 +137,22 @@ export const HISTORY: HistSeason[] = [
 ];
 
 export const USED_PUNISHMENTS = ['Beer Mile', 'Armpit Waxing'];
+
+/**
+ * A season that just finished: when Sleeper's Championship game is final but this file doesn't name the champion
+ * yet, fill in the champion and runner-up from the game (and, from 2026 on, last place from the Toilet Bowl Final),
+ * so banners, title counts, trophy shelves and trivia update on their own. Anything already written here wins.
+ */
+export function applyLiveResults(season: string, games: Game[]) {
+  const h = HISTORY.find((x) => x.season === season);
+  if (!h) return;
+  const decided = (g: Game) => g.season === season && g.final && !!g.winner && g.winner !== 'tie';
+  const ch = games.find((g) => g.label === 'Championship' && decided(g));
+  if (ch && !h.champions.length) {
+    const [w, l] = ch.winner === 'a' ? [ch.a, ch.b] : [ch.b, ch.a];
+    h.champions = [{ people: w.people, points: w.points }];
+    if (!h.runnerUp) h.runnerUp = { people: l.people, points: l.points };
+  }
+  const tb = games.find((g) => g.label === 'Toilet Bowl Final' && decided(g));
+  if (tb && !h.bottom) h.bottom = { label: 'Toilet Bowl loser', people: (tb.winner === 'a' ? tb.b : tb.a).people };
+}

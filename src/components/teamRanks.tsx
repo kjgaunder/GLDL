@@ -30,7 +30,7 @@ export function tagFor(win: number, long: number, n: number) {
 }
 
 export function useTeamRanks() {
-  const { A, teams, strengths } = useFinder();
+  const { A, teams, strengths, slots } = useFinder();
   const cur = A.cur;
   const R = useMemo(() => {
     if (!cur || !A.vals) return null;
@@ -39,7 +39,7 @@ export function useTeamRanks() {
     const sum = (xs: number[], k?: number) => [...xs].sort((a, b) => b - a).slice(0, k ?? xs.length).reduce((a, b) => a + b, 0);
     const raw = cur.teams.map((t) => {
       const list = teams.get(t.rosterId) ?? []; const pl = list.filter((a) => a.kind === 'player');
-      const st = startersOf(list);
+      const st = startersOf(list, slots);
       const posStart: Record<string, number> = { QB: 2, RB: 2, WR: 3, TE: 1 };
       const flexPool = ['RB', 'WR', 'TE'].flatMap((p) => pl.filter((a) => a.pos === p).sort((a, b) => (b.win ?? 0) - (a.win ?? 0)).slice(posStart[p]));
       const s: Record<RankKey, number> = {
@@ -58,7 +58,7 @@ export function useTeamRanks() {
     const rank = (k: RankKey, v: number) => raw.filter((r) => r.s[k] > v).length + 1;
     const rows = raw.map((r) => { const rk = Object.fromEntries(RANKS.map(([k]) => [k, rank(k, r.s[k])])) as Record<RankKey, number>; return { ...r, rk, tag: tagFor(rk.win, rk.long, n) }; });
     return { rows: rows.sort((a, b) => a.rk.win + a.rk.long - (b.rk.win + b.rk.long)), n, season: cur.season };
-  }, [cur, A.vals, teams, strengths]);
+  }, [cur, A.vals, teams, strengths, slots]);
   return { R, loading: A.loading };
 }
 
@@ -75,7 +75,7 @@ export function TeamRanksCard({ t }: { t: Team }) {
     <section>
       <div className="sechead"><h2>League ranks</h2><span className="eyebrow">Out of {R.n} · estimate</span></div>
       <div className="card pad"><span className={`dtag ${r.tag[1]}`}>{r.tag[0]}</span><RankTiles rk={r.rk} />
-        <div className="small muted" style={{ marginTop: 8 }}>{r.needs.length ? `Thin at ${r.needs.join(', ')}. ` : ''}From the site’s RosterAudit-based player values and real rosters and picks. <Link to="/explore/dynasty">All teams ›</Link></div></div>
+        <div className="small muted" style={{ marginTop: 8 }}>{r.needs.length ? `Thin at ${r.needs.join(', ')}. ` : ''}From the site’s RosterAudit-based player values and real rosters and picks. <Link to="/teams">All teams ›</Link></div></div>
     </section>
   );
 }

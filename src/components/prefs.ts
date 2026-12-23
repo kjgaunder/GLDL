@@ -18,3 +18,17 @@ export function awardsHidden(): boolean {
 export function setAwardsHidden(hidden: boolean) {
   try { if (hidden) localStorage.setItem(AWARDS_KEY, 'hidden'); else localStorage.removeItem(AWARDS_KEY); } catch { /* private mode */ }
 }
+
+/** Text size on this device (Dec 2026): standard, larger or largest. The whole site scales, like zooming in, and the
+ *  choice is applied before the first paint (index.html) so pages never jump. */
+export type TextSize = 0 | 1 | 2;
+const TEXT_KEY = 'gldl.text';
+const TEXT_ATTR = ['', 'lg', 'xl'] as const;
+export const TEXT_LABELS = ['Standard', 'Larger', 'Largest'] as const;
+export function textSize(): TextSize {
+  try { const v = localStorage.getItem(TEXT_KEY); return v === 'lg' ? 1 : v === 'xl' ? 2 : 0; } catch { return 0; }
+}
+export function setTextSize(n: TextSize) {
+  try { if (n) localStorage.setItem(TEXT_KEY, TEXT_ATTR[n]); else localStorage.removeItem(TEXT_KEY); } catch { /* private mode: this visit only */ }
+  if (n) document.documentElement.dataset.text = TEXT_ATTR[n]; else delete document.documentElement.dataset.text;
+}

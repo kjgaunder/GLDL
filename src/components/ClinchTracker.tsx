@@ -10,7 +10,7 @@ import { rulesForSeason } from '../data/seasonRules';
 
 export const TRACK_WEEKS = 4;
 
-export function ClinchTracker({ sd, games, raw, teamKey, title }: { sd: SeasonData; games: Game[]; raw: Record<number, SMatchup[]>; teamKey: string; title?: string }) {
+export function ClinchTracker({ sd, games, raw, teamKey, title, bare }: { sd: SeasonData; games: Game[]; raw: Record<number, SMatchup[]>; teamKey: string; title?: string; /** inside Home's Your week box: no card of its own */ bare?: boolean }) {
   const data = useMemo(() => {
     const regW = regularWeeks(sd.league);
     const done = games.filter((g) => g.type === 'regular' && g.final);
@@ -39,8 +39,8 @@ export function ClinchTracker({ sd, games, raw, teamKey, title }: { sd: SeasonDa
   const status = pr === 'clinched-bye' ? 'Clinched the bye' : pr === 'clinched' ? 'Clinched a playoff spot' : pr === 'eliminated' ? 'Eliminated' : `In the playoffs in ${Math.round(share * 100)}% of outcomes`;
   const tone = pr?.startsWith('clinched') ? 'good' : pr === 'eliminated' ? 'bad' : '';
   return (
-    <section className={`card ct ${tone}`}>
-      <div className="ct-top"><span className="eyebrow">{title ?? 'Playoff race'} · {data.left} week{data.left === 1 ? '' : 's'} left</span><Link to={`/playoffs?season=${sd.season}&team=${teamKey}${data.div ? `&div=${data.div}` : ''}`} className="small">Who to root for ›</Link></div>
+    <section className={bare ? `ct ct-bare ${tone}` : `card ct ${tone}`}>
+      <div className="ct-top"><span className="eyebrow">{title ?? 'Playoff race'} · {data.left} week{data.left === 1 ? '' : 's'} left</span><Link to={`/league?tab=picture&season=${sd.season}&team=${teamKey}${data.div ? `&div=${data.div}` : ''}`} className="small">Who to root for ›</Link></div>
       <b className="ct-status">{status}</b>
       {L && !L.already && <ul>{[L.clinch, L.bye, L.elim].filter(Boolean).map((x) => <li key={x}>{x}</li>)}{!L.clinch && !L.elim && <li>{short}’s spot won’t be settled in Week {L.week}.</li>}</ul>}
     </section>

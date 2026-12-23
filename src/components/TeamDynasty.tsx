@@ -62,7 +62,7 @@ export function PositionStrength({ t }: { t: Team }) {
         if (weak === strong) return null;
         return <section className="card pad call"><h3>Trade priority · {weak} {r(weak, 'st') > r(weak, 'dp') ? 'starters' : 'depth'}</h3>
           <p>{weak} is the weakest spot (starters #{r(weak, 'st')}, depth #{r(weak, 'dp')}); {strong} is the strongest (starters #{r(strong, 'st')}, depth #{r(strong, 'dp')}). Shop from {strong} for help at {weak}.</p>
-          <Link className="btn" to={`/trade-finder?mode=need&team=${t.rosterId}&pos=${weak}`}>Find trade partners ›</Link></section>;
+          <Link className="btn" to={`/trade-center?tab=finder&tf-mode=need&team=${t.rosterId}&tf-pos=${weak}`}>Find trade partners ›</Link></section>;
       })()}
     </>
   );
@@ -166,9 +166,9 @@ export function DraftCapital({ t }: { t: Team }) {
         <div className="bd-note">{keep + nextPicks > rosterSpots ? `Keeping ${keep} and using every pick is ${keep + nextPicks} players for ${rosterSpots} spots: ${keep + nextPicks - rosterSpots} more than fits. Move a pick to a later year or package two to move up.` : `${keep} keepers plus ${plural(nextPicks, 'pick')} fits in ${rosterSpots} spots, with ${rosterSpots - keep - nextPicks} to spare.`}</div>
         <div className="p-actions" style={{ marginTop: 8 }}>
           <span className="keep-step"><button className="chip" disabled={keep <= 0} onClick={() => setKeep(keep - 1)} aria-label="One fewer keeper">−</button><b>Try {keep} keepers</b><button className="chip" disabled={keep >= MAX_KEEPERS} onClick={() => setKeep(keep + 1)} aria-label="One more keeper">+</button></span>
-          <Link className="btn ghost" to={`/trade-finder?team=${t.rosterId}`}>Explore trades ›</Link>
+          <Link className="btn ghost" to={`/trade-center?tab=finder&team=${t.rosterId}`}>Explore trades ›</Link>
         </div>
-        <Link className="small" to="/keepers">Keeper tracker ›</Link>
+        <Link className="small" to="/draft?tab=keepers">Keeper tracker ›</Link>
       </section>}
     </>
   );

@@ -17,7 +17,7 @@ export function ShareCard({ pid, season }: { pid: string; season: string }) {
   if (!shown.length) return null;
   return (
     <section className="card pad">
-      <div className="ms-head"><h3>{season} share of his NFL team</h3><Link className="eyebrow" to={`/players/share?tab=teams&team=${s.team}`}>{s.team} breakdown ›</Link></div>
+      <div className="ms-head"><h3>{season} share of his NFL team</h3><Link className="eyebrow" to={`/players/stats?tab=share&shr-tab=teams&team=${s.team}`}>{s.team} breakdown ›</Link></div>
       <div className="sh-card">{shown.map(([l, v, sub]) => <div key={l}><span className="small muted">{l}</span><b>{pctTxt(v)}</b><span className="small muted">{sub}</span></div>)}</div>
       {s.tgt > 0 && <div className="sh-weeks">{ls.map((l) => { const t = U.data!.teams.get(l.week)?.get(l.team); const v = t?.tgt ? l.tgt / t.tgt : 0; return <span key={l.week} title={`Week ${l.week}: ${Math.round(v * 100)}% of ${l.team} targets`}><i style={{ height: `${Math.min(100, v * 250)}%` }} /><em>{l.week}</em></span>; })}</div>}
       <div className="small muted">{s.tgt > 0 ? 'Bars: his share of the team’s targets each week he played. ' : ''}Counted in the {plural(s.games, 'game')} he played.</div>

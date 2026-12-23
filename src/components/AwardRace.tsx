@@ -5,7 +5,7 @@ import type { Game, SeasonData } from '../lib/model';
 import { teamPeopleLabel } from '../lib/model';
 import type { WeekRoster } from '../lib/moves';
 import { playerName } from '../lib/allData';
-import { whole } from '../lib/format';
+import { whole, scoreLine } from '../lib/format';
 
 const COLORS = ['var(--gold)', 'var(--blue-2)', '#e0603a', '#7a8fa3', '#1f8a57'];
 type Race = 'mvp' | 'moty' | 'unlucky';
@@ -42,7 +42,7 @@ export function AwardRace({ sd, games, wr, regW, lastWk, players }: { sd: Season
   const changes = leaderBy.filter((l, i) => i === 0 || leaderBy[i - 1].id !== l.id).length - 1;
   return (
     <div className="ar card pad" style={{ marginTop: 10 }}>
-      <div className="sechead" style={{ marginTop: 0 }}><h3>Week-by-week race</h3><span className="tag tent">pace = projected</span></div>
+      <div className="sechead" style={{ marginTop: 0 }}><h3>Week-by-week race</h3><span className="tag tent"> pace = projected</span></div>
       {chips}
 
       {lines.map((l, i) => (
@@ -82,12 +82,16 @@ export function AwardSnapshot({ sd, games, wr, regW, lastWk, players }: { sd: Se
   if (!rows.length) return null;
   return (
     <div className="card pad aw-snap">
-      {rows.map((r) => (
-        <div key={r.award} className="ev">
-          <div><div className="eyebrow">{r.award}</div><div className="what">{r.lead}</div>{r.next && <div className="small muted">Next: {r.next} ({whole(r.nv!)}), {whole(r.v - r.nv!)} back</div>}</div>
-          <div className="mono" style={{ textAlign: 'right' }}><b>{whole(r.v)}</b>{live && <div className="small muted">pace {whole(pace(r.v))}</div>}</div>
-        </div>
-      ))}
+      {rows.map((r) => {
+        // the leader, the runner-up and the gap share decimals, so the gap is what the two numbers show
+        const sl = r.nv != null ? scoreLine(r.v, r.nv) : null;
+        return (
+          <div key={r.award} className="ev">
+            <div><div className="eyebrow">{r.award}</div><div className="what">{r.lead}</div>{r.next && sl && <div className="small muted">Next: {r.next} ({sl.b}), {sl.margin} back</div>}</div>
+            <div className="mono" style={{ textAlign: 'right' }}><b>{sl ? sl.a : whole(r.v)}</b>{live && <div className="small muted">pace {whole(pace(r.v))}</div>}</div>
+          </div>
+        );
+      })}
       <p className="muted small" style={{ margin: '6px 0 0' }}>{live ? `Through Week ${weeks} of ${regW}. Pace keeps each leader's average per week to Week ${regW}: a projection, not a result.` : `Regular season final (Week ${regW}). Officials confirm the winners at the meeting.`}</p>
     </div>
   );

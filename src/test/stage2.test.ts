@@ -55,8 +55,9 @@ describe('analytics', () => {
     expect([get('w').allPlayW, get('w').allPlayL]).toEqual([4, 2]); // wk1 beats all 3; wk2 60 beats only y
     // vs. the league median: wk1 100 > 85 (win), wk2 60 < 85 (loss)
     expect([get('w').medW, get('w').medL]).toEqual([1, 1]);
-    expect(get('w').expectedWins).toBeCloseTo(1);
-    expect(get('w').luck).toBeCloseTo(1);
+    // expected wins are all-play (league decision, Dec 2026): wk1 beat 3 of 3, wk2 beat 1 of 3 → 1.33
+    expect(get('w').expectedWins).toBeCloseTo(4 / 3);
+    expect(get('w').luck).toBeCloseTo(2 - 4 / 3);
     expect(get('z').allPlayW).toBe(2); // wk2 110 beats 60 and 50
   });
   it('remaining schedule strength uses opponents’ points per game', () => {

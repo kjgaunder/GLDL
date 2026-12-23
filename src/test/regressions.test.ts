@@ -573,3 +573,47 @@ describe('live win chance narrows as players finish (Dec 20 report)', () => {
     expect(o.a.pct!).toBeCloseTo(0.5, 5);
   });
 });
+
+import { num as numFmt } from '../lib/format';
+describe('margins never read as zero (2026 Wk 6 John Baird vs Kyle Gaunder: 0.45)', () => {
+  it('shows a sub-point margin with two decimals in whole-number mode', () => {
+    expect(numFmt(0.45)).toBe('0.45');
+    expect(numFmt(-0.3)).toBe('-0.30');
+    expect(numFmt(0)).toBe('0');
+    expect(numFmt(12.4)).toBe('12');
+  });
+});
+
+import { normalize } from '../lib/moves';
+describe('2026 expansion roster cuts', () => {
+  it('drop-only moves before the supplemental draft are league-required cuts, not manager moves', () => {
+    const tx = (id: string, type: string, ts: number, adds: Record<string, number> | null, drops: Record<string, number> | null) => ({ transaction_id: id, type, status: 'complete', created: ts, status_updated: ts, leg: 1, adds, drops, draft_picks: [] });
+    const ev = normalize([{ season: '2026', drafts: [], transactions: [
+      tx('cut', 'commissioner', Date.UTC(2026, 0, 15), null, { p1: 3 }),
+      tx('fa', 'free_agent', Date.UTC(2026, 0, 16), { p2: 3 }, { p3: 3 }),
+      tx('later', 'free_agent', Date.UTC(2026, 8, 1), null, { p4: 3 }),
+    ] } as never]);
+    expect(ev.find((e) => e.id === 'cut')!.kind).toBe('expansion_cut');
+    expect(ev.find((e) => e.id === 'fa')!.kind).toBe('free_agent');
+    expect(ev.find((e) => e.id === 'later')!.kind).toBe('free_agent');
+  });
+});
+
+import { splitOffseasonCuts, type MoveEvent } from '../lib/moves';
+describe('2026 offseason: keeper cutdown first, then expansion cuts (Kyle, Dec 22)', () => {
+  const cut = (id: string, day: number, n: number, rid = 3): MoveEvent => ({ id, kind: 'expansion_cut', sourceType: 'commissioner', season: '2026', leg: 1, ts: Date.UTC(2026, 0, day), legs: Array.from({ length: n }, (_, i) => ({ asset: `player:${id}${i}`, from: rid, to: null })) });
+  it('cuts down to 20 are ordinary releases; cuts below 20 are the league-required ones', () => {
+    const ev = splitOffseasonCuts([cut('a', 5, 3), cut('b', 6, 2), cut('c', 10, 2)], new Map([[3, 23]]));
+    expect(ev.map((e) => e.kind)).toEqual(['commissioner', 'expansion_cut', 'expansion_cut']);
+  });
+  it('one move that crosses 20 is labeled as both', () => {
+    expect(splitOffseasonCuts([cut('a', 5, 5)], new Map([[3, 23]]))[0].kind).toBe('offseason_cut');
+  });
+  it('a roster with no known starting size keeps the expansion label', () => {
+    expect(splitOffseasonCuts([cut('a', 5, 3, 7)], new Map([[3, 23]]))[0].kind).toBe('expansion_cut');
+  });
+  it('adds before a cut count toward the roster size', () => {
+    const add: MoveEvent = { id: 'fa', kind: 'free_agent', season: '2026', leg: 1, ts: Date.UTC(2026, 0, 4), legs: [{ asset: 'player:x', from: null, to: 3 }] };
+    expect(splitOffseasonCuts([add, cut('a', 5, 1)], new Map([[3, 20]]))[1].kind).toBe('commissioner');
+  });
+});

@@ -6,6 +6,7 @@ import { needsOf, NEED_SLOTS } from '../lib/tradeFinder';
 import { teamPeopleLabel, type Team } from '../lib/model';
 import { whole } from '../lib/format';
 import { Skeleton, TeamBadge } from './kit';
+import { finderHref } from '../lib/tradeLinks';
 
 const rankOf = (vals: number[], v: number) => vals.filter((x) => x > v).length + 1;
 const AGES: [string, (a: number) => boolean][] = [['24 & under', (a) => a <= 24], ['25–27', (a) => a >= 25 && a <= 27], ['28–30', (a) => a >= 28 && a <= 30], ['31+', (a) => a >= 31]];
@@ -65,7 +66,7 @@ export function TeamOutlook({ t }: { t: Team }) {
             <span className={`pos ${s.pos}`}>{s.pos}</span>
             <span className="to-bar"><i style={{ width: `${Math.min(100, (s.score / Math.max(1, ...[...strengths.values()].map((x) => x.find((y) => y.pos === s.pos)?.score ?? 0))) * 100)}%`, background: s.rank <= 3 ? 'var(--ok)' : s.rank > n / 2 ? 'var(--red)' : 'var(--blue-2)' }} /><span className="to-avg" style={{ left: `${(s.leagueAvg / Math.max(1, ...[...strengths.values()].map((x) => x.find((y) => y.pos === s.pos)?.score ?? 0))) * 100}%` }} /></span>
             <b className="mono small">#{s.rank}</b>
-            <Link className="small" to={`/trade-finder?mode=need&pos=${s.pos}&team=${t.rosterId}`}>{s.rank > n / 2 ? 'Upgrade ›' : ''}</Link>
+            <Link className="small" to={`/trade-center?tab=finder&tf-mode=need&tf-pos=${s.pos}&team=${t.rosterId}`}>{s.rank > n / 2 ? 'Upgrade ›' : ''}</Link>
           </div>
         ))}<p className="muted small" style={{ marginBottom: 0 }}>Uses the top {Object.entries(NEED_SLOTS).map(([p, k]) => `${k} ${p}`).join(', ')} by this season's rating, which is what a GLDL lineup with flex and superflex really starts. The line is the league average.</p></div>
       </section>
@@ -84,13 +85,13 @@ export function TeamOutlook({ t }: { t: Team }) {
             <h3 style={{ marginTop: 0 }}>Thin spots</h3>
             {needs.length ? <p className="small">{needs.join(', ')} rank in the bottom half.</p> : <p className="small">No bottom-half positions.</p>}
             {partners.length > 0 && <p className="small" style={{ margin: 0 }}>Teams with extra there: {partners.map((p, i) => <span key={p.rid}>{i > 0 && ', '}<b>{nameOf(p.rid)}</b> ({p.help.join(', ')})</span>)}</p>}
-            <div className="chips" style={{ marginTop: 8 }}><Link className="chip on" to={`/trade-finder?team=${t.rosterId}${needs[0] ? `&mode=need&pos=${needs[0]}` : ''}`}>Open the trade finder</Link><Link className="chip" to={`/trade-finder?team=${t.rosterId}&mode=partners`}>Best partners</Link></div>
+            <div className="chips" style={{ marginTop: 8 }}><Link className="chip on" to={finderHref({ team: t.rosterId, mode: needs[0] ? 'need' : null, pos: needs[0] ?? null })}>Open the trade finder</Link><Link className="chip" to={`/trade-center?tab=finder&team=${t.rosterId}&tf-mode=partners`}>Best partners</Link></div>
           </div>
           <div className="card pad">
             <h3 style={{ marginTop: 0 }}>Offseason checklist</h3>
             <div className="ev"><div className="what small">Keeper cuts</div><span className="mono small">{rosterN} on roster · {Math.max(0, rosterN - 20)} to cut</span></div>
             <div className="ev"><div className="what small">Draft picks</div><span className="mono small">{(teams.get(t.rosterId) ?? []).filter((a) => a.kind === 'pick').length} owned</span></div>
-            <div className="chips" style={{ marginTop: 8 }}><Link className="chip" to="/keepers">Plan keepers</Link><Link className="chip" to="/draft?tab=capital">Pick values</Link></div>
+            <div className="chips" style={{ marginTop: 8 }}><Link className="chip" to="/draft?tab=keepers">Plan keepers</Link><Link className="chip" to="/draft?tab=capital">Pick values</Link></div>
           </div>
         </div>
       </section>

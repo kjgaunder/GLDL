@@ -1,4 +1,4 @@
-import { dp, decMode, setDecMode, pairDecimals, DEC_LABELS, DEC_SHORT } from '../lib/format';
+import { decMode, setDecMode, pairDecimals, DEC_LABELS, DEC_SHORT, num, lineDecimals, scoreLine } from '../lib/format';
 import { tabFor, type Tab } from './hubs';
 import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
 import { showProj, setShowProj } from './prefs';
@@ -10,6 +10,8 @@ import { relTime } from '../lib/time';
 import type { Resolved } from '../lib/calendar';
 import { personName } from '../lib/model';
 import { isFixtureMode, isSnapshotBuild } from '../lib/fixtures';
+import { useMyPerson } from '../lib/gameday';
+import { useLeague } from '../lib/context';
 import { Num, TeamBadge, ThemeToggle } from './kit';
 import { gameOdds, ownerLabel, roundedPair, type SideOdds } from '../lib/matchodds';
 
@@ -18,10 +20,10 @@ export const asset = (p: string) => base + p;
 
 const NAV: { to: string; tab: Tab; label: string; icon: ReactNode }[] = [
   { to: '/', tab: 'home', label: 'Home', icon: <path d="M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6h-6v6H4a1 1 0 01-1-1z" /> },
-  { to: '/league', tab: 'league', label: 'League', icon: <path d="M4 20V10h4v10M10 20V4h4v16M16 20v-7h4v7" /> },
-  { to: '/players', tab: 'players', label: 'Players', icon: <><circle cx="12" cy="7" r="4" /><path d="M4 21v-1a6 6 0 0112 0v1M17 11l2 2 3-4" /></> },
-  { to: '/trade-center', tab: 'trades', label: 'Trades', icon: <path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7" /> },
-  { to: '/hall', tab: 'history', label: 'History', icon: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></> },
+  { to: '/s/league', tab: 'league', label: 'League', icon: <path d="M4 20V10h4v10M10 20V4h4v16M16 20v-7h4v7" /> },
+  { to: '/s/players', tab: 'players', label: 'Players', icon: <><circle cx="12" cy="7" r="4" /><path d="M4 21v-1a6 6 0 0112 0v1M17 11l2 2 3-4" /></> },
+  { to: '/s/trades', tab: 'trades', label: 'Trades', icon: <path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7" /> },
+  { to: '/s/history', tab: 'history', label: 'History', icon: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></> },
 ];
 
 export function Masthead({ seasonLabel }: { seasonLabel?: string }) {
@@ -38,11 +40,12 @@ export function Masthead({ seasonLabel }: { seasonLabel?: string }) {
           {NAV.map((n) => <NavLink key={n.to} to={n.to} end={n.to === '/'} className={() => (n.tab === tab ? 'on' : '')}>{n.tab === 'trades' ? 'Trades & Draft' : n.label}</NavLink>)}
         </nav>
         <div className="mast-tools">
+          <MyTeamButton />
           <SearchButton />
           <button className="theme-btn dec-btn" aria-pressed={decMode() > 0} aria-label={`Numbers: ${DEC_LABELS[decMode()]}. Tap to change.`} title={`${DEC_LABELS[decMode()]}: tap to change`} onClick={() => setDecMode(((decMode() + 1) % 3) as 0 | 1 | 2)}>{DEC_SHORT[decMode()]}</button>
           {seasonLabel && <span className="season-pill" aria-label="Current season">{seasonLabel}</span>}
           <ThemeToggle />
-          <Link to="/more" className={`theme-btn office-btn ${tab === 'office' ? 'on' : ''}`} aria-label="League office: rules, calendar, votes, meeting, account" title="League office" aria-current={tab === 'office' ? 'page' : undefined}>
+          <Link to="/s/office" className={`theme-btn office-btn ${tab === 'office' ? 'on' : ''}`} aria-label="League office: rules, calendar, votes, meeting, account" title="League office" aria-current={tab === 'office' ? 'page' : undefined}>
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
           </Link>
         </div>
@@ -51,6 +54,19 @@ export function Masthead({ seasonLabel }: { seasonLabel?: string }) {
       {isFixtureMode() && <div className="fixture-banner" role="status">{isSnapshotBuild ? 'PREVIEW · snapshot of real Sleeper data from Dec 19, 2026 · the deployed site loads live scores' : 'TEST FIXTURE MODE · snapshot of real Sleeper data from Dec 19, 2026 · not live'}</div>}
     </header>
   );
+}
+
+/** One tap to your own team page (league decision, Dec 2026). Shows once the site knows who you are. */
+function MyTeamButton() {
+  const [me] = useMyPerson();
+  const { current } = useLeague();
+  const { pathname } = useLocation();
+  const cur = current.data;
+  const t = me && cur ? cur.teams.find((x) => x.people.includes(me as PersonId)) : undefined;
+  if (!t || !cur) return null;
+  const to = `/team/${cur.season}/${t.rosterId}`;
+  const on = pathname === to;
+  return <Link to={to} className={`myteam-btn ${on ? 'on' : ''}`} aria-label={`My team: ${t.teamName}`} title={`My team: ${t.teamName}`} aria-current={on ? 'page' : undefined}><TeamBadge people={t.people} size="sm" /><span>My team</span></Link>;
 }
 
 const SearchOverlay = lazy(() => import('./Search'));
@@ -105,11 +121,11 @@ export function Person({ id, plain }: { id: PersonId; plain?: boolean }) {
   const p = personById(id);
   const name = personName(id);
   const former = p?.former;
-  if (plain || id.startsWith('unmapped:')) return <span className={former ? 'former' : ''}>{name}{id.startsWith('unmapped:') && <span className="tag">unmapped</span>}</span>;
-  return <Link to={`/explore/manager/${id}`} className={former ? 'former' : ''} style={{ color: 'inherit' }}>{name}{former && <span className="tag">former</span>}</Link>;
+  if (plain || id.startsWith('unmapped:')) return <span className={former ? 'former' : ''}>{name}{id.startsWith('unmapped:') && <span className="tag"> unmapped</span>}</span>;
+  return <Link to={`/explore/manager/${id}`} className={former ? 'former' : ''} style={{ color: 'inherit' }}>{name}{former && <span className="tag"> former</span>}</Link>;
 }
 export function People({ ids, plain, badge }: { ids: PersonId[]; plain?: boolean; badge?: boolean }) {
-  const names = <>{ids.map((id, i) => <span key={id}>{i > 0 && ' & '}<Person id={id} plain={plain} /></span>)}{ids.length > 1 && <span className="tag joint">joint</span>}</>;
+  const names = <>{ids.map((id, i) => <span key={id}>{i > 0 && ' & '}<Person id={id} plain={plain} /></span>)}{ids.length > 1 && <span className="tag joint"> joint</span>}</>;
   return badge ? <span className="who"><TeamBadge people={ids} size="sm" /><span>{names}</span></span> : names;
 }
 
@@ -120,7 +136,7 @@ export function MatchRows({ a, b, done, winner, aFrom, bFrom, noScores }: { a: M
     <div className={`mrow ${done && winner === side ? 'win' : ''} ${done && winner && winner !== side && winner !== 'tie' ? 'lose' : ''}`}>
       <span className="seed">{s?.seed ?? ''}</span>
       {s ? <span className="t">{s.teamName}<span className="m"><People ids={s.people} plain /></span></span> : <span className="t tbd">{from ?? 'TBD'}</span>}
-      {noScores ? <span className="sc">{done && winner === side ? '✓' : ''}</span> : <span className="sc">{s && s.points != null ? s.points.toFixed(dp()) : '—'}</span>}
+      {noScores ? <span className="sc">{done && winner === side ? '✓' : ''}</span> : <span className="sc">{s && s.points != null ? num(s.points) : '—'}</span>}
     </div>
   );
   return <>{row(a, 'a', aFrom)}{row(b, 'b', bFrom)}</>;
@@ -138,18 +154,21 @@ export interface GSide extends MSide { proj?: number; rosterId?: number }
  * Scoreboard card. Teams sit side by side; everything about a team (name, owners, score, projection,
  * chance to win) stays in that team's column, so a percentage can never be read under the wrong name.
  */
-export function MatchCard({ head, status, a, b, winner, to, mine, foot }: { head: string; status: 'live' | 'final' | 'scheduled'; a: GSide; b: GSide; winner?: 'a' | 'b' | 'tie' | null; to?: string; mine?: boolean; foot?: ReactNode }) {
+export function MatchCard({ head, status, a, b, winner, to, mine, foot }: { head: string; status: 'live' | 'final' | 'scheduled' | 'awaiting'; a: GSide; b: GSide; winner?: 'a' | 'b' | 'tie' | null; to?: string; mine?: boolean; foot?: ReactNode }) {
   const ida = String(a.rosterId ?? a.key ?? `a:${a.people.join('+')}`), idb = String(b.rosterId ?? b.key ?? `b:${b.people.join('+')}`);
-  const odds = gameOdds({ id: ida, people: a.people, points: a.points, proj: a.proj }, { id: idb, people: b.people, points: b.points, proj: b.proj }, status,
+  const odds = gameOdds({ id: ida, people: a.people, points: a.points, proj: a.proj }, { id: idb, people: b.people, points: b.points, proj: b.proj }, status === 'awaiting' ? 'scheduled' : status,
     winner === 'a' ? ida : winner === 'b' ? idb : winner === 'tie' ? 'tie' : null);
   const oa = odds[ida], ob = odds[idb];
   const [pctA, pctB] = oa.pct != null ? roundedPair(oa.pct) : [null, null];
   const pa = a.points ?? 0, pb = b.points ?? 0;
-  // Whole numbers, unless rounding would make two different scores look tied.
-  const dec = pairDecimals(pa, pb);
+  // Whole numbers, unless rounding would make two different scores look tied, or (once points are on the board)
+  // make the "won by" / "up" margin disagree with the two scores shown.
+  const started = status === 'live' || status === 'final';
+  const dec = started ? lineDecimals(pa, pb) : pairDecimals(pa, pb);
+  const lineGap = scoreLine(pa, pb).margin;
   const decidedSide = oa.outcome === 'clinched' ? 'a' : ob.outcome === 'clinched' ? 'b' : null;
   // Points apart, never shown as a misleading 0: an extra decimal when the lead is under half a point.
-  const gap = (x: number, y: number) => { const m = Math.abs(x - y); const t = m.toFixed(dp()); return Number(t) === 0 && m > 0 ? m.toFixed(2) : t; };
+  const gap = (x: number, y: number) => { const m = Math.abs(x - y); const t = num(m); return Number(t) === 0 && m > 0 ? m.toFixed(2) : t; };
   const live = status === 'live';
   const lead: 'a' | 'b' | null = status === 'final' ? (oa.outcome === 'won' ? 'a' : ob.outcome === 'won' ? 'b' : null)
     : decidedSide ?? (status === 'live' && a.points != null && b.points != null ? (pa > pb ? 'a' : pb > pa ? 'b' : null) : null);
@@ -168,20 +187,20 @@ export function MatchCard({ head, status, a, b, winner, to, mine, foot }: { head
         <span className="m"><People ids={s.people} plain /></span>
         {badge && <span className={`gbadge ${status === 'final' || o.outcome === 'clinched' ? 'won' : ''}`}>{badge}</span>}
         <span className="pts">{s.points != null ? <Num value={s.points} decimals={dec} /> : '—'}</span>
-        {status !== 'final' && s.proj != null && o.outcome == null && <span className={`proj ${projLead === me ? 'proj-lead' : ''}`}>proj {s.proj.toFixed(dp())}</span>}
+        {status !== 'final' && s.proj != null && o.outcome == null && <span className={`proj ${projLead === me ? 'proj-lead' : ''}`}>proj {num(s.proj)}</span>}
         {(status === 'final' || o.outcome || (showProj() && pct != null)) && <span className="odds">{status === 'final' ? <><b>{who}</b> · {o.outcome === 'won' ? 'Won' : o.outcome === 'lost' ? 'Lost' : 'Tied'}</> : <><b>{who}</b> · {pctText(pct, o)}</>}</span>}
       </div>
     );
   };
   const nameOf = (x: 'a' | 'b') => (x === 'a' ? ownerLabel(a.people, b.people) : ownerLabel(b.people, a.people));
   const state = status === 'final'
-    ? (lead ? <><b>{nameOf(lead)}</b> won by {gap(pa, pb)}</> : <>Tied at {pa.toFixed(dp())}</>)
-    : decidedSide ? <><b>{nameOf(decidedSide)}</b> has clinched it · up {gap(pa, pb)}</>
-    : live ? <>{lead ? <><b>{nameOf(lead)}</b> up {gap(pa, pb)}</> : <>Tied</>}{projLead && a.proj != null && b.proj != null ? <> · <b>{nameOf(projLead)}</b> projected to win by {gap(a.proj, b.proj)}</> : null}</>
+    ? (lead ? <><b>{nameOf(lead)}</b> won by {lineGap}</> : <>Tied at {num(pa)}</>)
+    : decidedSide ? <><b>{nameOf(decidedSide)}</b> has clinched it · up {lineGap}</>
+    : live ? <>{lead ? <><b>{nameOf(lead)}</b> up {lineGap}</> : <>Tied</>}{projLead && a.proj != null && b.proj != null ? <> · <b>{nameOf(projLead)}</b> projected to win by {gap(a.proj, b.proj)}</> : null}</>
     : projLead && a.proj != null && b.proj != null ? <><b>{nameOf(projLead)}</b> projected to win by {gap(a.proj, b.proj)}</> : null;
   const inner = (
     <>
-      <div className="gh"><span>{head}</span><span>{status === 'live' ? <><span className="livedot" />Live</> : status === 'final' ? 'Final' : 'Upcoming'}</span></div>
+      <div className="gh"><span>{head}</span><span>{status === 'live' ? <><span className="livedot" />Live</> : status === 'final' ? 'Final' : status === 'awaiting' ? <span title="Set by last week's results; Sleeper hasn't posted it yet">Anticipated</span> : 'Scheduled'}</span></div>
       <div className="gface">
         {col(a, oa, pctA, b, 'l', 'a')}
         <div className="gmid" aria-hidden="true">{status === 'final' ? 'FINAL' : 'vs'}</div>
@@ -206,7 +225,7 @@ export function h2hLink(a: PersonId[], b: PersonId[]) { return `/explore/h2h?a=$
 
 
 export function EventRow({ e }: { e: Resolved }) {
-  const cert = e.certainty === 'confirmed' ? <span className="tag conf">confirmed</span> : e.certainty === 'tentative' ? <span className="tag tent">tentative</span> : <span className="tag approx">approx.</span>;
+  const cert = e.certainty === 'confirmed' ? <span className="tag conf"> confirmed</span> : e.certainty === 'tentative' ? <span className="tag tent"> tentative</span> : <span className="tag approx"> approx.</span>;
   return (
     <div className="ev" id={`ev-${e.id}`}>
       <div><div className="what">{e.title}{cert}</div><div className="when">{e.whenLabel}</div>{e.note && <div className="muted" style={{ fontSize: 12.5 }}>{e.note}</div>}</div>

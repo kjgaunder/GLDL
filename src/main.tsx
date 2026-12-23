@@ -10,6 +10,11 @@ import '@fontsource/public-sans/latin-700';
 import '@fontsource/public-sans/latin-800';
 import './styles.css';
 import App from './App';
+import { authInUrl, db } from './lib/backend';
+import { startPwa } from './lib/pwa';
 
 installAutoSort();
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+startPwa();
+const start = () => createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+// An email sign-in link puts its hand-off in the address; let the sign-in library read it before the page router changes it.
+if (authInUrl()) db().then((c) => c.auth.getSession()).catch(() => {}).finally(start); else start();

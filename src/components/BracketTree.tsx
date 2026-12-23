@@ -1,4 +1,4 @@
-import { dp } from '../lib/format';
+import { num } from '../lib/format';
 // A drawn bracket: rounds left to right, with lines joining each game to the one its winner plays next.
 import { Link } from 'react-router-dom';
 import type { BGame, Seeded } from '../lib/bracket';
@@ -13,7 +13,7 @@ function Slot({ s, from, pts, win, done, noScores, teams }: { s: Seeded | null; 
   return (
     <div className={`bt-slot ${done ? (win ? 'w' : 'l') : ''}`}>
       {t ? <><span className="bt-seed">{s!.seed}</span><span className="bt-name">{teamPeopleLabel(t.people)}</span></> : <><span className="bt-seed" /><span className="bt-name muted">{from ?? 'TBD'}</span></>}
-      {!noScores && pts != null && <span className="bt-pts mono">{pts.toFixed(dp())}</span>}
+      {!noScores && pts != null && <span className="bt-pts mono">{num(pts)}</span>}
     </div>
   );
 }
@@ -28,9 +28,9 @@ export function BMini({ g, teams, raw, season, noScores, title, note }: Props & 
   const href = ma && mb && ma.matchup_id != null && ma.matchup_id === mb.matchup_id ? matchupLink(season, g.week, ma.matchup_id) : undefined;
   const body = (
     <>
-      <div className="bt-head"><span>{title ?? g.label}</span>{g.status === 'live' && <span className="tag live">LIVE</span>}</div>
-      <Slot s={g.a} from={g.aFrom} pts={g.score?.a} win={wa} done={done} noScores={noScores} teams={teams} />
-      <Slot s={g.b} from={g.bFrom} pts={g.score?.b} win={!wa} done={done} noScores={noScores} teams={teams} />
+      <div className="bt-head"><span>{title ?? g.label}</span>{g.status === 'live' ? <span className="tag live"> LIVE</span> : g.status === 'awaiting' ? <span className="tag tent" title="Set by last week's results; Sleeper hasn't posted it yet"> Anticipated</span> : null}</div>
+      <Slot s={g.a} from={g.aFrom} pts={g.status === 'live' || done ? g.score?.a : undefined} win={wa} done={done} noScores={noScores} teams={teams} />
+      <Slot s={g.b} from={g.bFrom} pts={g.status === 'live' || done ? g.score?.b : undefined} win={!wa} done={done} noScores={noScores} teams={teams} />
       {note && <div className="bt-note">{note}</div>}
     </>
   );

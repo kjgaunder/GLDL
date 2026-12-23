@@ -71,13 +71,10 @@ export const DIVISIONS: { name: string; members: PersonId[][] }[] = [
 export const PHASE_OVERRIDE: null | 'regular' | 'playoffs' | 'offseason' = null;
 
 // Items officials need to review. Shown on the Diagnostics page and next to affected data.
+/** Settled by officials (Dec 2026): 2022 co-champions, Alex's 2025 PF (Sleeper), award formulas, Jacob's unidentified
+ *  2022–24 team, and Record > PF > PA standings for the 8-team seasons. */
 export const OFFICIAL_FLAGS: { id: string; area: string; text: string }[] = [
-  { id: 'co-champs-2022', area: '2022 final', text: 'Sleeper scored the 2022 final 310.36–309.02 for Ryan Gaunder. The history PDF names both Ryan Gaunder and Kyle Krager champions (Damar Hamlin designation), while the 2024 rulebook’s winner history lists Kyle Krager as champion and Ryan Gaunder as runner-up. Both titles are shown; the head-to-head log counts the game by Sleeper\'s score. Officials can override.' },
-  { id: 'b2-awards', area: 'Award criteria', text: 'Most Improved ("most additional wins and points"), Free Agent Acquisition and Rookie of the Year need precise criteria. Leaders are marked pending official selection.' },
-  { id: 'pf-2025-alex', area: '2025 standings', text: 'Alex Warman’s 2025 Points For: the history PDF says 2292.82, Sleeper’s roster total says 2292.62. Records computed from Sleeper use 2292.62; the season table shows the PDF figure. Officials can confirm which is right.' },
   { id: 'history-2021', area: '2021 season', text: '2021 was played outside Sleeper. Ranks 1–4, records and points are unknown; only the champion, runner-up, last place and ranks 5–8 are documented.' },
-  { id: 'rules-2022-2025', area: 'Rules before 2026', text: 'Only the 2024 rulebook is documented for the eight-team seasons. Its standings order (Record > Points For > Points Against, no head-to-head) is used for 2022–2025 calculations such as playoff odds rewinds. Season results themselves come from Sleeper and the history PDF.' },
-  { id: 'jacob-fallback', area: 'Owner map', text: 'Jacob Gaunder\'s Sleeper account disappeared from some old leagues. When exactly one team in a season has no identifiable manager and the history PDF lists Jacob that season, the site credits that team to Jacob and marks it as assumed.' },
   { id: 'league-name', area: 'Sleeper names', text: 'Seasons 2022–2025 were named "Legendary Dynasty 1" in Sleeper; 2026 is "Great Lakes Dynasty League". GLDL is used throughout.' },
 ];
 

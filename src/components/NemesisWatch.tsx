@@ -20,7 +20,7 @@ export function NemesisWatch({ games, raw, a, b, before, players }: { games: Gam
     <section className="card nw">
       <h3>Nemesis watch</h3>
       {rows.map(({ x, p }) => (
-        <Link key={x.pid + p} to={`/explore/nemeses?who=${p}&type=all`} className="nm-lg"><span><b>{playerName(players, x.pid)}</b><small>vs {personName(p)} · {plural(x.games, 'start')}</small></span><span className="small">{whole(x.ppg)} vs {whole(x.otherPpg!)} PPG elsewhere</span><em className="down">+{margin(x.diff!)}</em></Link>
+        <Link key={x.pid + p} to={`/explore/heartbreak?tab=nem-against&who=${p}&nem-type=all`} className="nm-lg"><span><b>{playerName(players, x.pid)}</b><small>vs {personName(p)} · {plural(x.games, 'start')}</small></span><span className="small">{whole(x.ppg)} vs {whole(x.otherPpg!)} PPG elsewhere</span><em className="down">+{margin(x.diff!)}</em></Link>
       ))}
       <p className="small muted">Past GLDL starts only. A hot streak against one team, not a prediction.</p>
     </section>

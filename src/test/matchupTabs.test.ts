@@ -74,7 +74,7 @@ describe('trade deal styles', () => {
 
 import { lineupPpg } from '../pages/PlayerDeals';
 describe('lineup points per game', () => {
-  it('uses only the spots a lineup really uses (QB 2, RB 3, WR 4, TE 2)', () => {
+  it('uses GLDL’s real lineup: a third QB can’t fill a Flex spot', () => {
     const info: Record<string, { pos: string; ppg: number }> = { a: { pos: 'QB', ppg: 20 }, b: { pos: 'QB', ppg: 15 }, c: { pos: 'QB', ppg: 10 }, d: { pos: 'TE', ppg: 8 } };
     expect(lineupPpg(['a', 'b', 'c', 'd'], (id) => info[id])).toBe(43);
   });

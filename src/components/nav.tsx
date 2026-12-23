@@ -1,33 +1,132 @@
+import { liveParams } from '../lib/query';
 // Navigation helpers shared by the detail pages: tabs inside a page, "Related" cards at the bottom,
 // and a Sleeper-style player row.
-import type { ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { createContext, useContext, type AnchorHTMLAttributes, type ReactNode } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { pagePath } from '../lib/merged';
 import { ArrowRight } from './icons';
+import { jumpTo } from './JumpCards';
 import { playerName } from '../lib/allData';
 
-export interface TabDef { key: string; label: string; count?: number }
+export interface TabDef { key: string; label: string; count?: number; /** heading when the parts are stacked on a merged page */ title?: string }
 
 /** Tabs kept in the address (?tab=) so the back button and shared links land on the same tab. */
-export function usePageTab(tabs: TabDef[], param = 'tab'): [string, ReactNode] {
+/** Set by a merged page around each page it hosts, so the hosted page's tabs use their own address key. */
+export const EmbedCtx = createContext('');
+/** On a merged page, a hosted page either stacks its parts (the default) or keeps its own row of tabs (`tabs`),
+ *  with the tab kept in the address under the page's own key. */
+export const EmbedTabsCtx = createContext(false);
+export function Embedded({ name, children, tabs }: { name: string; children: ReactNode; tabs?: boolean }) {
+  return <EmbedCtx.Provider value={name}><EmbedTabsCtx.Provider value={!!tabs}><div className="embedded">{children}</div></EmbedTabsCtx.Provider></EmbedCtx.Provider>;
+}
+/** The address key a page uses for its own tab: "tab" alone, or "<name>-tab" when a merged page hosts it. */
+export function useTabParam(paramIn = 'tab') { const embed = useContext(EmbedCtx); return embed ? `${embed}-${paramIn}` : paramIn; }
+/** A filter's address key: its own name, or "<name>-<key>" on a merged page that hosts two pages using the same
+ *  names (season, manager and team stay shared on purpose). */
+export function useParamKey() { const embed = useContext(EmbedCtx); return (k: string) => (embed && !SHARED_KEYS.has(k) ? `${embed}-${k}` : k); }
+/** A link to one of this page's own tabs that keeps the rest of the address. On a combined page the hosted page's
+ *  tab has its own key, so the combined page stays on this part. `u` changes filters too. */
+export function useTabHref(paramIn = 'tab') {
+  const key = useTabParam(paramIn);
+  const [sp] = useSearchParams();
+  return (tab: string, u: Record<string, string | null> = {}) => {
+    const n = new URLSearchParams(sp);
+    n.set(key, tab);
+    for (const [k, v] of Object.entries(u)) { if (v == null) n.delete(k); else n.set(k, v); }
+    return `?${n.toString()}`;
+  };
+}
+/** Start the page's filters over (a new season or draft picked). Alone on its page this replaces the whole address
+ *  query; hosted on a merged page it only changes this page's keys (its tab under its own key), so the other parts
+ *  and the merged page's own place are kept. */
+export function useResetParams(map: (k: string) => string = (k) => k) {
+  const embed = useContext(EmbedCtx);
+  const [, setSp] = useSearchParams();
+  return (u: Record<string, string | null | undefined>) => setSp((p) => {
+    const n = embed ? liveParams(p) : new URLSearchParams();
+    for (const [k, v] of Object.entries(u)) { const key = k === 'tab' ? (embed ? `${embed}-tab` : 'tab') : map(k); if (v == null) n.delete(key); else n.set(key, v); }
+    return n;
+  }, { replace: true });
+}
+/** Tabs, or (when the page is hosted on a merged page) every part stacked in one scroll with its own heading.
+ *  panel(key, node): the part's content; besides(key): "every part except key" (filters, notes);
+ *  on(key): "this part is showing" (a control that belongs to one part). */
+export function usePageTab(tabs: TabDef[], paramIn = 'tab'): [string, ReactNode, (key: string, node: ReactNode, fold?: boolean, heading?: ReactNode) => ReactNode, (key: string) => boolean, (key: string) => boolean] {
+  const embed = useContext(EmbedCtx);
+  const keepTabs = useContext(EmbedTabsCtx);
+  const param = embed ? `${embed}-${paramIn}` : paramIn;
+  const stacked = !!embed && !keepTabs; // hosted and stacking its parts
   const [sp, setSp] = useSearchParams();
   const cur = tabs.some((t) => t.key === sp.get(param)) ? sp.get(param)! : tabs[0].key;
   const bar = (
     <div className="page-tabs" role="tablist">
       {tabs.map((t) => (
         <button key={t.key} role="tab" aria-selected={cur === t.key} className={cur === t.key ? 'on' : ''}
-          onClick={() => setSp((p) => { const n = new URLSearchParams(p); if (t.key === tabs[0].key) n.delete(param); else n.set(param, t.key); return n; }, { replace: true })}>
+          onClick={() => setSp((p) => { const n = liveParams(p); if (t.key === tabs[0].key) n.delete(param); else n.set(param, t.key); return n; }, { replace: true })}>
           {t.label}{t.count != null && <span className="pt-count">{t.count}</span>}
         </button>
       ))}
     </div>
   );
-  return [cur, bar];
+  // stacked: every part draws with its own heading; "how it works" parts fold up at the end
+  const panel = (key: string, node: ReactNode, fold?: boolean, heading?: ReactNode): ReactNode => {
+    if (!stacked) return cur === key ? node : null;
+    if (!node) return null;
+    const t = tabs.find((x) => x.key === key); const title = heading ?? t?.title ?? t?.label ?? key;
+    return fold
+      ? <details className="emb-how jump-target" id={`sec-${embed}-${key}`}><summary>{title}</summary>{node}</details>
+      : <div className="emb-panel jump-target" id={`sec-${embed}-${key}`}><h3 className="emb-h">{title}</h3>{node}</div>;
+  };
+  const besides = (key: string) => (stacked ? true : cur !== key);
+  const on = (key: string) => (stacked ? true : cur === key);
+  return [cur, stacked ? null : bar, panel, besides, on];
+}
+
+/** Address parameters for a page that may be hosted on a merged page: its own keys get the host's prefix so two
+ *  hosted pages never share a filter by accident; season, manager (who) and team stay shared on purpose, so the
+ *  viewing bar and every part of a merged page follow one choice. */
+export const SHARED_KEYS = new Set(['season', 'who', 'team']);
+export interface Params { get: (k: string) => string | null; has: (k: string) => boolean }
+/** `scope` reads and writes another hosted page's filters on the same merged page (a link from one part to another). */
+export function useScopedParams(scope?: string) {
+  const ctx = useContext(EmbedCtx); const embed = scope ?? ctx;
+  const [sp, setSp] = useSearchParams();
+  const key = (k: string) => (embed && !SHARED_KEYS.has(k) ? `${embed}-${k}` : k);
+  const apply = (n: URLSearchParams, u: Record<string, string | null>) => { for (const [k, v] of Object.entries(u)) { if (v == null) n.delete(key(k)); else n.set(key(k), v); } return n; };
+  const setMany = (u: Record<string, string | null>) => setSp((p) => apply(liveParams(p), u), { replace: true });
+  const set = (k: string, v: string | null) => setMany({ [k]: v });
+  const partTab = (part: string) => (embed ? `${embed}-${part}` : part);
+  /** this page's address with some filters changed, opening one part (a link that also works in a new tab) */
+  const href = (u: Record<string, string | null>, part?: string) => { const n = apply(new URLSearchParams(sp), u); if (part) n.set('tab', partTab(part)); return `?${n.toString()}`; };
+  /** change filters and bring one part into view (stacked parts scroll; tabs switch) */
+  const show = (u: Record<string, string | null>, part?: string) => {
+    setSp((p) => { const n = apply(liveParams(p), u); if (part) n.set('tab', partTab(part)); return n; }, { replace: !part });
+    if (part && embed) jumpTo(`${embed}-${part}`);
+  };
+  const P: Params = { get: (k) => sp.get(key(k)), has: (k) => sp.has(key(k)) };
+  return { P, get: P.get, set, setMany, href, show, embed };
+}
+/** A section's season picker that follows the page's season (the address's ?season=, which the viewing bar sets):
+ *  two sections on one page can never show different seasons by accident. */
+export function useUrlSeason(def: string, allowed?: string[]): [string, (s: string) => void] {
+  const S = useScopedParams();
+  const want = S.get('season');
+  const season = want && (!allowed || allowed.includes(want)) ? want : def;
+  return [season, (v: string) => S.set('season', v === def ? null : v)];
+}
+
+/** A link inside a hosted page: changes filters, keeps the rest of the address, and scrolls to the part. */
+export function PartLink({ u, part, scope, children, onClick, ...rest }: { u: Record<string, string | null>; part?: string; scope?: string; children: ReactNode } & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>) {
+  const S = useScopedParams(scope);
+  return <Link {...rest} to={S.href(u, part)} onClick={(e) => { onClick?.(e); if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); S.show(u, part); }}>{children}</Link>;
 }
 
 export interface RelatedItem { to: string; title: string; sub?: string }
 /** "Related" cards at the end of a page: the obvious next places to go from here. */
 export function Related({ items, title = 'Related' }: { items: (RelatedItem | null | undefined | false)[]; title?: string }) {
-  const list = items.filter(Boolean) as RelatedItem[];
+  const { pathname } = useLocation();
+  // a card for the page you're already on (a part of a combined page, say) is left out
+  const list = (items.filter(Boolean) as RelatedItem[]).filter((r) => pagePath(r.to) !== pathname);
   if (!list.length) return null;
   return (
     <section className="related">

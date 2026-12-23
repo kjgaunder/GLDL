@@ -79,7 +79,7 @@ export function DraftCapital({ cur }: { cur: SeasonData }) {
           {open === r.t.rosterId && (
             <div className="cap-list">
               {r.picks.map((p) => <div key={p.id} className="ev"><div className="what">{p.label}<span className="muted small"> · {p.sub}</span></div><span className="mono">{whole(p.value)}</span></div>)}
-              <Link className="eyebrow" to="/trade-lab">Use these picks in the trade calculator ›</Link>
+              <Link className="eyebrow" to="/trade-center?tab=calc">Use these picks in the trade calculator ›</Link>
             </div>
           )}
         </div>
@@ -163,7 +163,7 @@ export function PastFirstRounds({ cur, events, vals, players }: { cur: SeasonDat
           </div>
         );
       })}
-      <p className="muted small" style={{ marginBottom: 0 }}>Value is today's trade value. "#N of round" ranks the first-rounders by what they're worth now. <Link to="/explore/drafts">Every pick and class grade ›</Link></p>
+      <p className="muted small" style={{ marginBottom: 0 }}>Value is today's trade value. "#N of round" ranks the first-rounders by what they're worth now. <Link to="/draft?tab=history&part=classes">Every pick and class grade ›</Link></p>
     </div>
   );
 }
