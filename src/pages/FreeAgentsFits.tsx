@@ -3,7 +3,7 @@
 // and the Watchlist. Read-only: claims still happen in Sleeper.
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { whole } from '../lib/format';
+import { plural, whole } from '../lib/format';
 import { playerName, playerPositions } from '../lib/allData';
 import { teamPeopleLabel, type SeasonData } from '../lib/model';
 import type { SGame, SMatchup, SPlayer, SStatLine } from '../lib/sleeper';
@@ -67,22 +67,20 @@ export function PlayerCard({ r, weeks, onBench, open, toggle, watched, setWatche
     <article className={`card ww-card ${open ? 'open' : ''}`}>
       <div className="ww-top">
         {!isDef && img ? <img className="ww-shot" src={`https://sleepercdn.com/content/nfl/players/thumb/${r.pid}.jpg`} alt="" loading="lazy" onError={() => setImg(false)} /> : <span className="ww-shot none" aria-hidden="true">{r.pos}</span>}
-        <div className="ww-main">
-          <Link to={`/explore/player/${r.pid}`} className="ww-name">{r.name}</Link>
-          <div className="muted small">{r.nfl} · {r.pos}{r.opp ? ` · ${r.opp}` : ''}{r.inj && <span className="tag tent" style={{ marginLeft: 6 }}>{r.inj}</span>}</div>
-          {r.owner ? <div className="small">On {r.owner}</div> : touches != null && !['QB', 'K', 'DEF'].includes(r.pos) ? <div className="small">{touches} touches last week</div> : r.recent != null ? <div className="small">{whole(r.recent)} pts lately</div> : null}
-        </div>
-        <div className="ww-side"><div className="ww-proj">{r.proj != null ? <><b>{whole(r.proj)}</b> <span className="muted">proj.</span></> : <span className="muted small">no proj.</span>}</div>
-        <button className={`ww-mark ${watched ? 'on' : ''}`} onClick={setWatched} aria-pressed={watched} aria-label={watched ? `Remove ${r.name} from your watchlist` : `Add ${r.name} to your watchlist`}><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z" /></svg></button></div>
+        <button type="button" className="ww-open" onClick={toggle} aria-expanded={open}>
+          <b>{r.name}</b>
+          <small>{r.pos}, {r.nfl}{r.opp ? ` ${r.opp}` : ''}{r.inj ? <em>, {r.inj.toLowerCase() === 'ir' ? 'IR' : r.inj.toLowerCase()}</em> : null}{r.owner ? `. On ${r.owner}` : touches != null && !['QB', 'K', 'DEF'].includes(r.pos) ? `. ${plural(touches, 'touch', 'touches')} last week` : r.recent != null ? `. ${whole(r.recent)} points lately` : ''}</small>
+        </button>
+        <span className="ww-proj">{r.proj != null ? <><b>{whole(r.proj)}</b><small>proj.</small></> : <small>no proj.</small>}</span>
+        <button type="button" className={`ww-mark ${watched ? 'on' : ''}`} onClick={setWatched} aria-pressed={watched} aria-label={watched ? `Remove ${r.name} from your watchlist` : `Add ${r.name} to your watchlist`}><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z" /></svg></button>
       </div>
-      <button className="ww-more" onClick={toggle} aria-expanded={open}>{open ? 'Hide details ▲' : 'Player details ▼'}</button>
       {open && <div className="ww-detail">
         <div className="ww-sub">Last week{weeks[0] ? ` (Week ${weeks[0].week})` : ''}</div>
         <Usage line={lw?.line} pos={r.pos} pid={r.pid} />
         <PlayoffSchedule pid={r.pid} compact />
         <div className="ww-sub">Last {last3.length || 3} games · fantasy points</div>
         {last3.length ? <div className="ww-last">{last3.map(({ w, x }) => <div key={w}><span>W{w}</span><b>{whole(x!.pts)}</b></div>)}</div> : <div className="small muted">No games in the recent weeks.</div>}
-        <div className="ww-links"><Link to={`/explore/player/${r.pid}?tab=gamelog`}>Game log ›</Link>{onBench && <Link to={`/compare?tab=players&p=${r.pid},${onBench}`}>Compare with bench ›</Link>}</div>
+        <div className="ww-links"><Link to={`/explore/player/${r.pid}`}>His page ›</Link><Link to={`/explore/player/${r.pid}?tab=gamelog`}>Game log ›</Link>{onBench && <Link to={`/compare?tab=players&p=${r.pid},${onBench}`}>Compare with bench ›</Link>}</div>
       </div>}
     </article>
   );

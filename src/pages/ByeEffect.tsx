@@ -5,11 +5,11 @@ import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAll, usePlayers } from './exploreData';
 import { playerName } from '../lib/allData';
-import { DIVISIONAL_FROM, standings, teamPeopleLabel, type Game, type SeasonData, shortTeam } from '../lib/model';
+import { DIVISIONAL_FROM, standings, teamPeopleLabel, type Game, type SeasonData, shortTeam, shortLabel } from '../lib/model';
 import { playoffSeason, summarize, type PSeason, type PTeam } from '../lib/byeEffect';
 import { usePageTab } from '../components/nav';
 import { DataStatus } from '../components/ui';
-import { gameHref } from '../lib/gameLink';
+import { gameHref } from '../lib/games';
 import type { AllData } from '../lib/allData';
 import { Skeleton } from '../components/kit';
 import { margin, vsScore, whole } from '../lib/format';
@@ -49,7 +49,7 @@ export default function ByeEffect() {
         <div className="sob-h"><h2 className="ww-h">Season results</h2><select aria-label="Order" value={newest ? 'new' : 'old'} onChange={(e) => set('order', e.target.value === 'old' ? 'old' : null)}><option value="new">Newest first</option><option value="old">Oldest first</option></select></div>
         <Seasons list={filtered} bye={tab === 'byes'} raw={all.data.raw} players={players.data} />
       </>}
-      {tab === 'finals' && <Finals list={filtered} raw={all.data.raw} />}
+      {tab === 'finals' && <Finals list={filtered} />}
       <p className="small muted">A bye team’s week-off score is what its lineup actually scored that week. It isn’t an official game, so it never counts in the standings or record book.</p>
     </>
   );
@@ -115,7 +115,7 @@ function Seasons({ list, bye, raw, players }: { raw?: AllData['raw']; players?: 
 
 function TeamBlock({ x, t, raw, players }: { x: { ps: PSeason; seeds: Map<string, { label: string }> }; t: PTeam; raw?: AllData['raw']; players?: Record<string, import('../lib/sleeper').SPlayer> }) {
   const [lineup, setLineup] = useState(false);
-  const name = teamPeopleLabel(t.people); const first = name.split(' ')[0];
+  const name = teamPeopleLabel(t.people); const first = shortLabel(name);
   const m = t.byeWeek ? raw?.[x.ps.season]?.raw[t.byeWeek]?.find((y) => y.roster_id === t.rosterId) : undefined;
   return (
     <div className="sob-mb bye-team">
@@ -123,7 +123,7 @@ function TeamBlock({ x, t, raw, players }: { x: { ps: PSeason; seeds: Map<string
       <div className="bye-tbl"><span className="hd">Week</span><span className="hd">Round</span><span className="hd">Score</span>
         {t.bye && <><span>{t.byeWeek}</span><span>Bye</span><b>{t.byeScore == null ? '—' : `${whole(t.byeScore)}${t.byeFinal ? '' : ' so far'}*`}</b></>}
         {gamesOf(x, t).map((g) => { const me = g.a.key === t.key ? g.a : g.b, op = g.a.key === t.key ? g.b : g.a; const w = g.winner && g.winner !== 'tie' ? (g.winner === 'a' ? g.a : g.b).key === t.key : null; return (
-          <span key={g.id} className="bye-g"><span>{g.weeks.join('–')}</span><span>{(g.label ?? '').replace(/ · Division \d/, '')} vs {shortTeam(op.people)}</span><b className={w == null ? '' : w ? 'up' : 'down'}><Link to={gameHref(g, raw?.[x.ps.season]?.raw)}>{vsScore(me.points, op.points)}–{vsScore(op.points, me.points)}</Link>{w == null ? '' : w ? ' W' : ' L'}</b></span>); })}
+          <span key={g.id} className="bye-g"><span>{g.weeks.join('–')}</span><span>{(g.label ?? '').replace(/ · Division \d/, '')} vs {shortTeam(op.people)}</span><b className={w == null ? '' : w ? 'up' : 'down'}><Link to={gameHref(g)}>{vsScore(me.points, op.points)}–{vsScore(op.points, me.points)}</Link>{w == null ? '' : w ? ' W' : ' L'}</b></span>); })}
       </div>
       {t.bye && <p className="bye-foot">{t.byeScore == null ? 'Sleeper has no lineup for this team in its bye week.' : '*What the lineup actually scored in the week off. Not an official game.'}</p>}
       {t.whatIf && <div className="bye-wi"><h4>What if {first} had played?</h4><p className="small">Week {t.byeWeek}: next opponent {teamPeopleLabel(t.whatIf.opp)} scored {vsScore(t.whatIf.oppScore, t.byeScore!)}</p><p><b>{first} would have {t.whatIf.margin > 0 ? 'won' : t.whatIf.margin < 0 ? 'trailed' : 'tied'}{t.whatIf.margin ? ` by ${margin(Math.abs(t.whatIf.margin))}` : ''}.</b> Hypothetical: the bye-week lineup as set, against what that opponent really scored.</p></div>}
@@ -135,7 +135,7 @@ function TeamBlock({ x, t, raw, players }: { x: { ps: PSeason; seeds: Map<string
 }
 const gamesOf = (x: { ps: PSeason }, t: PTeam) => x.ps.games.filter((g) => g.a.key === t.key || g.b.key === t.key);
 
-function Finals({ list, raw }: { raw?: AllData['raw']; list: { ps: PSeason; sd: SeasonData; seeds: Map<string, { label: string }> }[] }) {
+function Finals({ list }: { list: { ps: PSeason; sd: SeasonData; seeds: Map<string, { label: string }> }[] }) {
   const fin = list.filter((x) => x.ps.titleGame);
   const byeIn = fin.filter((x) => x.ps.teams.some((t) => t.bye && t.reachedFinal && x.ps.titleGame!.final));
   const byeWon = fin.filter((x) => x.ps.teams.some((t) => t.bye && t.wonTitle));
@@ -150,7 +150,7 @@ function Finals({ list, raw }: { raw?: AllData['raw']; list: { ps: PSeason; sd: 
             <div className="small">{x.ps.season} · Week {g.weeks.join('–')} · {g.label}</div>
             {[[g.a, tA, g.b], [g.b, tB, g.a]].map(([s, t, o]) => { const S = s as Game['a'], O = o as Game['a'], T = t as PTeam | undefined; const w = g.final && g.winner && g.winner !== 'tie' && (g.winner === 'a' ? g.a : g.b).key === S.key; return (
               <div key={S.key} className={`bye-fr ${w ? 'w' : ''}`}><b>{teamPeopleLabel(S.people)}</b><span className="small">{x.seeds.get(S.key)?.label ?? ''}{T?.bye ? ' · had a bye' : ' · played the first round'}</span><em>{g.final ? vsScore(S.points, O.points) : '—'}</em></div>); })}
-            <Link className="small" to={gameHref(g, raw?.[x.ps.season]?.raw)}>Box score ›</Link>
+            <Link className="small" to={gameHref(g)}>Box score ›</Link>
           </div>); })}
       </div>
     </>

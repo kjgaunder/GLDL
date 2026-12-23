@@ -8,10 +8,11 @@ import { memoOn } from '../lib/memo';
 import { playerName, playerPositions } from '../lib/allData';
 import { shortTeam } from '../lib/model';
 import { margin, whole } from '../lib/format';
+import { mPeople, mShort, useInjuries, useNemeses } from '../lib/gmData';
 
 export function LeagueWrap({ season, week }: { season: string; week: number }) {
   const { all, players, events } = useDamage();
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState(false), tax = useInjuries().data, nem = useNemeses().data;
   const lines = useMemo(() => {
     if (!events || !all.data || !players.data) return [];
     const wk = events.filter((e) => e.season === season && e.weeks.includes(week));
@@ -29,8 +30,13 @@ export function LeagueWrap({ season, week }: { season: string; week: number }) {
     if (bench) out.push({ k: 'bench', title: 'Left it on the bench', text: `${shortTeam(bench.loser.people)} had a lineup worth ${whole(bench.bench!.opt)} on the roster and lost with ${whole(bench.loser.points)}.`, to: `/explore/report` });
     const fp = wk.filter((e) => e.former && e.former.pts >= 15).sort((a, b) => b.former!.pts - a.former!.pts)[0];
     if (fp) out.push({ k: 'former', title: 'Revenge game', text: `${playerName(players.data, fp.former!.pid)}, a former ${shortTeam(fp.loser.people)} player, scored ${whole(fp.former!.pts)} against them.`, to: `/explore/movement?tab=revolving` });
+    // what a healthy lineup would have changed, and a nemesis doing it again
+    const S = tax?.seasons.find((x) => x.season === season), flip = S?.teams.flatMap((t) => t.weeks.filter((w) => w.w === week && w.won === false && w.would?.[1] && w.out.length).map((w) => ({ t, w }))).sort((a, b) => b.w.cost - a.w.cost)[0];
+    if (flip) out.push({ k: 'hurt', title: 'Lost to the injury report', text: `Healthy, ${mShort(flip.t.m)} most likely wins. Out: ${flip.w.out.map((p) => playerName(players.data, p)).join(', ')}.`, to: `/team/${season}/${flip.t.rid}?tab=injuries` });
+    const again = nem?.teams.flatMap((t) => t.list.flatMap((x) => x.meets.filter((y) => y.season === season && y.week === week && y.decided && x.n >= 3).map((y) => ({ t, x, y })))).sort((a, b) => b.x.score - a.x.score)[0];
+    if (again) out.push({ k: 'nem', title: 'Nemesis strikes again', text: `${playerName(players.data, again.x.pid)} scored ${whole(again.y.pts)} against ${mShort(again.t.m)}, more than enough to decide it. In ${again.x.n} meetings he averages ${whole(again.x.avg)}.`, to: `/explore/heartbreak?tab=nem-against&who=${mPeople(again.t.m)[0]}` });
     return out;
-  }, [events, all.data, players.data, season, week]);
+  }, [events, all.data, players.data, season, week, tax, nem]);
   if (!lines.length) return null;
   const share = () => {
     const text = `GLDL League Wrap, ${season} Week ${week}\n` + lines.map((l) => `${l.title}: ${l.text}`).join('\n') + `\n${location.origin}${location.pathname}#/explore/recap?season=${season}&week=${week}`;

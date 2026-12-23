@@ -1,3 +1,4 @@
+import { seenText } from './lib/seen';
 import { PageErrorBoundary } from './components/ErrorBoundary';
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { TapTitles } from './components/TapTitles';
@@ -7,10 +8,13 @@ import { ViewBar } from './components/ViewBar';
 import { ScrollHints } from './components/ScrollHints';
 import { HashRouter, Link, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { LeagueProvider, useLeague } from './lib/context';
-import { BottomNav, Masthead } from './components/ui';
+import { BottomNav, Masthead, realError } from './components/ui';
+import { retryNow } from './lib/sleeper';
+import { MyRows } from './components/MyRows';
 import Home from './pages/Home';
 const CloseGames = lazy(() => import('./pages/Merged').then((m) => ({ default: m.CloseGames })));
 const PlayerMovement = lazy(() => import('./pages/Merged').then((m) => ({ default: m.PlayerMovement })));
+const MyTeam = lazy(() => import('./pages/MyTeam'));
 const SectionHub = lazy(() => import('./pages/SectionHub'));
 const C = (n: string) => lazy(() => import('./pages/Combined').then((m) => ({ default: (m as unknown as Record<string, React.ComponentType>)[n] })));
 const [TeamsPage, ScoresPage, PlayPage, PlayersPage, ValuesAllPage, StatsAllPage, WaiversPage, MeetingPage] = ['TeamsPage', 'ScoresPage', 'PlayPage', 'PlayersPage', 'ValuesAllPage', 'StatsAllPage', 'WaiversPage', 'MeetingPage'].map(C);
@@ -18,7 +22,7 @@ const [StartSitPage, StandingsPage, StoriesPage, TradeHistoryPage, RecordBookPag
 // fourth round (Dec 22, 2026)
 const [AnalyticsPage, ComparePage, TradeCenterPage] = ['AnalyticsPage', 'ComparePage', 'TradeCenterPage'].map(C);
 // How titles are won and lost: the Hall of Fame's tab, its parts named by ?part=
-const TITLE_PARTS = ['dna', 'graveyard', 'byes'];
+const TITLE_PARTS = ['dna', 'expected', 'graveyard', 'byes'];
 const Rules = lazy(() => import('./pages/Rules'));
 const Draft = lazy(() => import('./pages/Draft'));
 const Status = lazy(() => import('./pages/Status'));
@@ -36,7 +40,7 @@ const I = (n: string) => lazy(() => import('./pages/Insights').then((m) => ({ de
 const [PlayerPage, TradePage] = ['PlayerPage', 'TradePage'].map(I);
 const Matchup = lazy(() => import('./pages/Matchup'));
 const TeamPage = lazy(() => import('./pages/Team'));
-const ManagerReport = lazy(() => import('./pages/ManagerReport'));
+const PerfectGM = lazy(() => import('./pages/PerfectGM'));
 const DivisionShuffle = lazy(() => import('./pages/DivisionShuffle'));
 const TimeMachine = lazy(() => import('./pages/TimeMachine'));
 const Glossary = lazy(() => import('./pages/Glossary'));
@@ -120,7 +124,7 @@ function PageTitle() {
     // and correct the tab title and the recent list whenever it changes. The visit is counted once.
     let n = 0, seen = '', still = 0, counted = false; let t: ReturnType<typeof setTimeout>;
     const look = () => {
-      const h = document.querySelector('main h1')?.textContent?.trim();
+      const h = seenText(document.querySelector('main h1'));
       // a page's crumb names it better than its heading ("Kyle Gaunder 2026", not just the team name)
       const label = document.querySelector('main [data-crumb]')?.getAttribute('data-crumb') || h;
       if (h && label) {
@@ -163,31 +167,20 @@ function NotFound() {
   );
 }
 
-/** Whole site is owners-only once the backend is configured. */
-const GUEST = 'gldl.guest';
-const OWNER_ONLY = ['/proposals', '/vote', '/meeting', '/official', '/keepers', '/account'];
-function Gate({ children }: { children: React.ReactNode }) {
+/** Anyone can look around (league decision, Dec 2026). Votes, proposals, the meeting, your account and the Official
+ *  panel are for managers: signing in there opens the page you asked for. The database checks every action again. */
+const OWNER_PAGES: [string, string][] = [['/proposals', 'Proposals'], ['/vote', 'Votes'], ['/meeting', 'The annual meeting'], ['/official', 'The Official panel'], ['/account', 'Your account']];
+function OwnerGate({ children }: { children: React.ReactNode }) {
   const { session, member, ready, provisional } = useAuth();
   const { pathname } = useLocation();
-  const [guest, setGuest] = useState(() => { try { return localStorage.getItem(GUEST) === '1'; } catch { return false; } });
-  const enterGuest = () => { try { localStorage.setItem(GUEST, '1'); } catch { /* storage blocked: guest for this visit */ } setGuest(true); };
-  if (!backendReady || pathname === '/signin') return <>{children}</>;
+  const page = OWNER_PAGES.find(([p]) => pathname.startsWith(p));
+  if (!backendReady || !page || ((session || provisional) && member)) return <>{children}</>;
   if (!ready) return <div style={{ paddingTop: 20 }}><Skeleton rows={4} /></div>;
-  if ((session || provisional) && member) return <>{children}</>;
-  if (guest && !OWNER_ONLY.some((p) => pathname.startsWith(p))) return (
-    <>
-      <div className="notice info guestbar">Guest mode: you can look around everything. Voting, proposals and meeting tools are for owners. <Link to="/signin">Sign in or join</Link> · <button className="linkbtn" onClick={() => { try { localStorage.removeItem(GUEST); } catch { /* ignore */ } setGuest(false); }}>Leave guest mode</button></div>
-      {children}
-    </>
-  );
   return (
     <div className="gate rise">
-      <img src={`${import.meta.env.BASE_URL}shield.svg`} alt="" width={84} height={84} />
-      <h1>Owners only</h1>
-      <p className="muted">The GLDL site is for the league’s ten teams. Sign in, or create your account with the league code from the Commissioner.</p>
-      <Suspense fallback={<Skeleton rows={2} h={40} />}><SignIn /></Suspense>
-      <div style={{ marginTop: 14 }}><button className="chip" onClick={enterGuest}>Just looking? Continue as a guest</button></div>
-      {guest && <p className="muted" style={{ fontSize: 13 }}>That page is for league owners. Sign in above, or <Link to="/">go back home</Link>.</p>}
+      <h1>{page[1]}</h1>
+      <p className="muted">This page is for the league’s managers. Sign in and it opens right here. Everything else on the site is open to look around: <Link to="/">go to Home</Link>.</p>
+      <Suspense fallback={<Skeleton rows={2} h={40} />}><SignIn inline /></Suspense>
     </div>
   );
 }
@@ -205,6 +198,14 @@ function usePrefetchSections() {
   }, []);
 }
 
+/** Sleeper isn't answering and nothing is saved to show: said once, at the top of whatever page is open. The page
+ *  fills in by itself when it's back. (Home says so in its own panel.) */
+function SleeperDown() {
+  const { resolution, current, games } = useLeague(), { pathname } = useLocation(), down = [resolution, current, games].filter((s) => s.data === undefined && realError(s));
+  if (!down.length || pathname === '/') return null;
+  return <div className="notice" role="status"><b>Sleeper isn’t answering right now.</b> Rosters, scores and history come from there, so this page can’t fill in yet. It tries again on its own. <button type="button" className="linkbtn" onClick={() => { retryNow(); down[0].refresh(true); }}>Try now</button></div>;
+}
+
 function Shell() {
   usePrefetchSections();
   const { current } = useLeague();
@@ -217,16 +218,18 @@ function Shell() {
       <a href="#main" className="skip">Skip to content</a>
       <Masthead seasonLabel={s ? `${s} SEASON` : undefined} />
       <main id="main" tabIndex={-1}>
-        <Gate>
-        <HubBar />
+        <OwnerGate>
+        <div className="topline"><HubBar /><ViewBar /></div>
         <SnapshotGate />
+        <SleeperDown />
         <Crumbs />
-        <ViewBar />
+        <MyRows />
         <AutoRail path={loc.pathname + loc.search} />
         <PageErrorBoundary resetKey={loc.pathname + loc.search}>
         <Suspense fallback={<div style={{ paddingTop: 20 }}><Skeleton rows={6} /></div>}>
         <Routes>
           <Route path="/" element={<Home />} />
+          <Route path="/my" element={<MyTeam />} />
           <Route path="/league" element={<StandingsPage />} />
           <Route path="/league/around" element={<StoriesPage />} />
           <Route path="/wrapped/:season/:rid" element={<Wrapped />} />
@@ -251,12 +254,12 @@ function Shell() {
           <Route path="/explore/power" element={<ToStrength />} />
           <Route path="/explore/dynasty" element={<ToPart to="/teams" section="teams" embed="dp" />} />
           <Route path="/explore/odds" element={<ToPart to="/teams" section="odds" embed="odds" prefix />} />
-          <Route path="/explore/whatif" element={<ToPart to="/explore/whatif-rosters" section="sched" embed="wip" />} />
+          <Route path="/explore/whatif" element={<ToPart to="/explore/whatif-rosters" section="sched" embed="wip" prefix />} />
           <Route path="/explore/whatif-rosters" element={<WhatIfAllPage />} />
-          <Route path="/explore/recap" element={<ToPart to="/league/around" section="recap" embed="recap" />} />
+          <Route path="/explore/recap" element={<ToPart to="/league/around" section="recap" embed="recap" prefix />} />
           <Route path="/playoffs" element={<ToPart to="/league" section="picture" embed="pic" />} />
           <Route path="/explore/luck" element={<ToPart to="/teams" section="luck" embed="luck" prefix />} />
-          <Route path="/explore/report" element={<ManagerReport />} />
+          <Route path="/explore/report" element={<PerfectGM />} />
           <Route path="/explore/exposure" element={<ToPart to="/explore/analytics" section="exposure" embed="expo" prefix />} />
           <Route path="/kickoff" element={<StartSitPage />} />
           <Route path="/explore/origins" element={<ToPart to="/explore/movement" section="origins" embed="orig" />} />
@@ -339,9 +342,9 @@ function Shell() {
         </Routes>
         </Suspense>
         </PageErrorBoundary>
-        </Gate>
+        </OwnerGate>
       </main>
-      <footer className="foot">GLDL · Est. 2021 · Stevensville, MI · Data from Sleeper (read-only) · Lineups, trades and the draft stay in Sleeper · <Link to="/status">Connection check</Link> · <Link to="/signin">Owner sign-in</Link></footer>
+      <footer className="foot">GLDL · Est. 2021 · Stevensville, MI · Data from Sleeper (read-only) · Lineups, trades and the draft stay in Sleeper · <Link to="/status">Connection check</Link> · <Link to="/signin">Manager sign-in</Link></footer>
       <BottomNav />
     </>
   );

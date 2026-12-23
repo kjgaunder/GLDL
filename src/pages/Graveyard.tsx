@@ -1,3 +1,4 @@
+import { cap, he, his } from '../lib/pronoun';
 import { liveParams } from '../lib/query';
 // Championship Graveyard: the best GLDL teams that didn't win the title. Ranked by a season-adjusted rating,
 // with a card for each team (record, seed, best players, best week, how it ended, the missed chance) and
@@ -11,7 +12,7 @@ import { personName, teamPeopleLabel, shortTeam } from '../lib/model';
 import { FINISH_LABEL, GRAVE_PARTS, strength, teamSeasons, type TeamSeason } from '../lib/seasonTeams';
 import { optimalLineup } from '../lib/analytics';
 import { isTitleRace } from '../lib/byeEffect';
-import { gameHref } from '../lib/gameLink';
+import { gameHref } from '../lib/games';
 import { usePageTab } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
@@ -45,7 +46,7 @@ export default function Graveyard() {
       {tab !== 'how' && <div className="pp-sel">
         <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value === 'all' ? null : e.target.value)}><option value="all">All finished seasons</option>{seasons.map((s) => <option key={s} value={s}>{s}</option>)}</select>
         <select aria-label="How it ended" value={fin} onChange={(e) => set('fin', e.target.value === 'all' ? null : e.target.value)}><option value="all">Every non-champion</option><option value="playoff">Made the playoffs</option><option value="missed">Missed the playoffs</option></select>
-        <select aria-label="Manager" value={who} onChange={(e) => set('who', e.target.value || null)}><option value="">All managers</option>{people.map((p) => <option key={p} value={p}>{personName(p)}</option>)}</select>
+        <select aria-label="Manager" value={who} onChange={(e) => set('who', e.target.value || null)}><option value="">Everyone</option>{people.map((p) => <option key={p} value={p}>{personName(p)}</option>)}</select>
       </div>}
       {!done.length && tab !== 'how' ? <div className="card empty">No finished GLDL seasons in the Sleeper data yet. The Graveyard fills in when a season ends.</div> : <>
         {tab === 'rank' && <Rankings rows={rows} S={S} all={ts} raw={all.data.raw} players={players.data} posOf={posOf} sort={(sp.get('sort') as Key) || 'rating'} setSort={(k) => set('sort', k === 'rating' ? null : k)} />}
@@ -118,10 +119,10 @@ function SeasonCard({ t, S, all, raw, players, posOf }: { t: TeamSeason; S: Str;
       {bestWeek && <p><b>Best week:</b> Week {bestWeek.week}, {whole(bestWeek.pts)} points.</p>}
       {e && me && opp ? <div className="bye-wi">
         <h4>How it ended</h4>
-        <p>{e.label} · Week {e.weeks.join('–')}: <Link to={gameHref(e, (A?.raw ?? {})[t.season]?.raw)}>{scoreLine(me.points, opp.points).pair}</Link> to {teamPeopleLabel(opp.people)}, by {scoreLine(me.points, opp.points).margin}.</p>
-        {missed && <p className="sob-say need">{(() => { const sl = scoreLine(missed.opt, opp.points); return missed.gain > opp.points - me.points ? `The best legal lineup that week scored ${sl.a} to their ${sl.b}, enough to win by ${sl.margin}. Biggest missed opportunity.` : missed.gain > 0.005 ? `The best legal lineup scored ${sl.a} to their ${sl.b}, still ${sl.margin} short.` : 'They started the best lineup they had.'; })()}</p>}
+        <p>{e.label} · Week {e.weeks.join('–')}: <Link to={gameHref(e)}>{scoreLine(me.points, opp.points).pair}</Link> to {teamPeopleLabel(opp.people)}, by {scoreLine(me.points, opp.points).margin}.</p>
+        {missed && <p className="sob-say need">{(() => { const sl = scoreLine(missed.opt, opp.points); return missed.gain > opp.points - me.points ? `The best legal lineup that week scored ${sl.a} to ${shortTeam(opp.people)}’s ${sl.b}, enough to win by ${sl.margin}. Biggest missed opportunity.` : missed.gain > 0.005 ? `The best legal lineup scored ${sl.a} to ${shortTeam(opp.people)}’s ${sl.b}, still ${sl.margin} short.` : `${cap(he(t.people))} started the best lineup ${he(t.people)} had.`; })()}</p>}
         {rivals.length > 0 && <p className="small"><b>What if (hypothetical):</b> that week’s {whole(me.points)} would have beaten {beat} of the {rivals.length} other playoff teams.</p>}
-        {later.length > 0 && <p className="small"><b>Later rounds (hypothetical):</b> {later.map((g) => { const o = g.a.key === opp.key ? g.b : g.a; const m = (A?.raw ?? {})[t.season]?.raw[g.weeks[0]]?.find((x) => x.roster_id === t.rosterId); const mine = m ? m.custom_points ?? m.points ?? null : null; return mine == null || !m?.starters?.length ? `${g.label}: no lineup recorded` : `${g.label}: their lineup scored ${whole(mine)} vs ${shortTeam(o.people)}’s ${whole(o.points)} (${mine > o.points ? 'would have won' : 'would have lost'})`; }).join('; ')}.</p>}
+        {later.length > 0 && <p className="small"><b>Later rounds (hypothetical):</b> {later.map((g) => { const o = g.a.key === opp.key ? g.b : g.a; const m = (A?.raw ?? {})[t.season]?.raw[g.weeks[0]]?.find((x) => x.roster_id === t.rosterId); const mine = m ? m.custom_points ?? m.points ?? null : null; return mine == null || !m?.starters?.length ? `${g.label}: no lineup recorded` : `${g.label}: ${his(t.people)} lineup scored ${whole(mine)} vs ${shortTeam(o.people)}’s ${whole(o.points)} (${mine > o.points ? 'would have won' : 'would have lost'})`; }).join('; ')}.</p>}
       </div> : !t.playoff ? <p className="sob-say">Missed the playoffs{all.some((x) => x.season === t.season && x.playoff && x.pf < t.pf) ? `, while outscoring ${all.filter((x) => x.season === t.season && x.playoff && x.pf < t.pf).length} playoff team(s)` : ''}.</p> : null}
     </div>
   );

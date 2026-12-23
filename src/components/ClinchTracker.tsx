@@ -2,41 +2,25 @@
 // eliminated, and what clinches or eliminates them next week. Hidden at other times.
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { pairWeek, regularWeeks, teamPeopleLabel, DIVISIONAL_FROM, type Game, type SeasonData } from '../lib/model';
-import type { SMatchup } from '../lib/sleeper';
+import { regularWeeks, teamPeopleLabel, type Game, type SeasonData, shortLabel } from '../lib/model';
 import { analyze, raceLines } from '../lib/playoffPicture';
-import { proveStatus, type OTeam, type Played, type Remaining } from '../lib/odds';
-import { rulesForSeason } from '../data/seasonRules';
+import { chance, lastWeekDone, oddsAfter, oddsView, proofsAfter } from '../lib/playoffOdds';
 
 export const TRACK_WEEKS = 4;
 
-export function ClinchTracker({ sd, games, raw, teamKey, title, bare }: { sd: SeasonData; games: Game[]; raw: Record<number, SMatchup[]>; teamKey: string; title?: string; /** inside Home's Your week box: no card of its own */ bare?: boolean }) {
+export function ClinchTracker({ sd, games, teamKey, title, bare }: { sd: SeasonData; games: Game[]; teamKey: string; title?: string; /** inside Home's Your week box: no card of its own */ bare?: boolean }) {
   const data = useMemo(() => {
-    const regW = regularWeeks(sd.league);
-    const done = games.filter((g) => g.type === 'regular' && g.final);
-    const lastDone = Math.max(0, ...done.map((g) => g.weeks[0]));
-    const left = regW - lastDone;
-    if (left <= 0 || left > TRACK_WEEKS) return null;
-    const remaining: Remaining[] = [];
-    for (let w = lastDone + 1; w <= regW; w++) for (const p of pairWeek(sd, w, raw[w] ?? [])) remaining.push({ a: p.a.key, b: p.b.key, week: w });
-    if (!remaining.length || remaining.length > 16) return null;
-    const divisional = Number(sd.season) >= DIVISIONAL_FROM;
-    const cut = divisional ? 3 : sd.league.settings.playoff_teams || 4, byeCut = divisional ? 1 : 0;
-    const h2h = rulesForSeason(sd.season).headToHead;
-    const teams: OTeam[] = sd.teams.map((t) => ({ key: t.key, div: divisional ? t.division ?? 1 : 1, ppg: 100, sd: 20 }));
-    const played: Played[] = done.map((g) => ({ a: g.a.key, b: g.b.key, aPts: g.a.points, bPts: g.b.points }));
-    const pic = analyze(teams, played, remaining, cut, byeCut, h2h);
-    const proof = proveStatus(teams, played, remaining, cut, byeCut, h2h);
-    return { pic, proof, byeCut, left, div: teams.find((t) => t.key === teamKey)?.div };
-  }, [sd, games, raw, teamKey]);
+    const wk = lastWeekDone(sd, games), left = regularWeeks(sd.league) - wk; if (left <= 0 || left > TRACK_WEEKS) return null;
+    const v = oddsView(sd, games, wk); if (!v.remaining.length || v.remaining.length > 16) return null;
+    return { pic: analyze(v.teams, v.played, v.remaining, v.cut, v.byeCut, v.h2h), share: oddsAfter(sd, games, wk).get(teamKey)?.playoff ?? 0, proof: proofsAfter(sd, games, wk), byeCut: v.byeCut, left, div: v.teams.find((t) => t.key === teamKey)?.div };
+  }, [sd, games, teamKey]);
   if (!data) return null;
   const t = sd.teams.find((x) => x.key === teamKey); if (!t) return null;
   const nm = (k: string) => teamPeopleLabel(sd.teams.find((x) => x.key === k)!.people);
-  const short = t.people.length > 1 ? nm(teamKey) : nm(teamKey).split(' ')[0];
-  const share = data.pic.share.get(teamKey) ?? 0;
+  const short = t.people.length > 1 ? nm(teamKey) : shortLabel(nm(teamKey));
   const pr = data.proof.get(teamKey);
   const L = raceLines(data.pic, teamKey, nm, short, data.byeCut);
-  const status = pr === 'clinched-bye' ? 'Clinched the bye' : pr === 'clinched' ? 'Clinched a playoff spot' : pr === 'eliminated' ? 'Eliminated' : `In the playoffs in ${Math.round(share * 100)}% of outcomes`;
+  const status = pr === 'clinched-bye' ? 'Clinched the bye' : pr === 'clinched' ? 'Clinched a playoff spot' : pr === 'eliminated' ? 'Eliminated' : `${chance(data.share)} to make the playoffs`;
   const tone = pr?.startsWith('clinched') ? 'good' : pr === 'eliminated' ? 'bad' : '';
   return (
     <section className={bare ? `ct ct-bare ${tone}` : `card ct ${tone}`}>

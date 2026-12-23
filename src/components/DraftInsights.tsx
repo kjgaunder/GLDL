@@ -5,7 +5,6 @@ import { Link } from 'react-router-dom';
 import { cryptoRng, simulateDraw, type LotteryPick } from '../lib/lottery';
 import { teamPeopleLabel, type SeasonData } from '../lib/model';
 import { playerName } from '../lib/allData';
-import { parsePick } from '../lib/moves';
 import { pickValue } from '../lib/values';
 import { useAssets } from '../pages/TradeLab';
 import { whole, plural } from '../lib/format';
@@ -136,34 +135,6 @@ export function PickTradeActivity({ cur, events }: { cur: SeasonData; events: { 
         </div>
       ))}
       <p className="muted small" style={{ marginBottom: 0 }}>Counts every pick that changed hands in a trade since 2022, including picks later traded again.</p>
-    </div>
-  );
-}
-
-/** First rounds of past drafts: who picked whom, and what that player is worth now. */
-export function PastFirstRounds({ cur, events, vals, players }: { cur: SeasonData; events: { kind: string; season: string; legs: { asset: string; to: number | null }[]; draft?: { round: number; pickNo: number; slot: number; pick: string } }[]; vals?: Map<string, { value: number; pos: string }>; players?: Record<string, never> }) {
-  const seasons = [...new Set(events.filter((e) => e.kind === 'draft').map((e) => e.season))].sort().reverse();
-  const [s, setS] = useState(seasons[0] ?? '');
-  if (!seasons.length) return null;
-  const name = (rid: number | null) => teamPeopleLabel(cur.teams.find((t) => t.rosterId === rid)?.people ?? []) || `Roster ${rid}`;
-  const firsts = events.filter((e) => e.kind === 'draft' && e.season === (s || seasons[0]) && e.draft?.round === 1).sort((a, b) => a.draft!.pickNo - b.draft!.pickNo);
-  const ranked = [...firsts].map((e) => vals?.get(e.legs[0].asset.slice(7))?.value ?? 0).sort((a, b) => b - a);
-  return (
-    <div className="card pad">
-      <div className="chips" style={{ marginBottom: 6 }}>{seasons.map((x) => <button key={x} className={`chip ${x === (s || seasons[0]) ? 'on' : ''}`} onClick={() => setS(x)}>{x}</button>)}</div>
-      {firsts.map((e) => {
-        const pid = e.legs[0].asset.slice(7); const v = vals?.get(pid)?.value;
-        const orig = parsePick(e.draft!.pick).orig; const by = e.legs[0].to;
-        const rank = v != null ? ranked.indexOf(v) + 1 : null;
-        return (
-          <div key={pid} className="ev">
-            <div className="what"><span className="mono small">1.{String(e.draft!.pickNo).padStart(2, '0')}</span> <Link to={`/explore/player/${pid}`}>{playerName(players, pid)}</Link>
-              <span className="muted small"> · {name(by)}{orig !== by ? ` (via ${name(orig)})` : ''}</span></div>
-            <span className="mono small">{v != null ? `${whole(v)}${rank ? ` · #${rank} of round` : ''}` : '—'}</span>
-          </div>
-        );
-      })}
-      <p className="muted small" style={{ marginBottom: 0 }}>Value is today's trade value. "#N of round" ranks the first-rounders by what they're worth now. <Link to="/draft?tab=history&part=classes">Every pick and class grade ›</Link></p>
     </div>
   );
 }

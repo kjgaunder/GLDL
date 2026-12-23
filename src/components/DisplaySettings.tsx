@@ -9,7 +9,7 @@ export function DisplaySettings() {
     <div className="card pad">
       <b>Numbers</b>
       <div className="chips" role="radiogroup" aria-label="Numbers" style={{ margin: '8px 0 6px' }}>{([0, 1, 2] as DecMode[]).map((m) => <button key={m} role="radio" aria-checked={decMode() === m} className={`chip ${decMode() === m ? 'on' : ''}`} onClick={() => setDecMode(m)}>{DEC_LABELS[m]}</button>)}</div>
-      <span className="muted small">How scores and point totals show. Whatever you pick, an extra decimal appears when two different scores would otherwise look tied. The button at the top (0 / .0 / .00) does the same.</span>
+      <span className="muted small">How scores and point totals show. Whatever you pick, an extra decimal appears when two different scores would otherwise look tied. The 0.0 button at the top does the same.</span>
       <div style={{ marginTop: 14 }}>
         <b>Text size</b>
         <div className="chips" role="radiogroup" aria-label="Text size" style={{ margin: '8px 0 6px' }}>{([0, 1, 2] as TextSize[]).map((m) => <button key={m} role="radio" aria-checked={n === m} className={`chip ${n === m ? 'on' : ''}`} onClick={() => { setTextSize(m); setN(m); }}>{TEXT_LABELS[m]}</button>)}</div>

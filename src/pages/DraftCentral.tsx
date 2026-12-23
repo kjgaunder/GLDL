@@ -5,12 +5,12 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { exactOdds, keeperCuts, type LotteryPick } from '../lib/lottery';
 import { teamIdFor } from '../lib/backend';
-import { teamPeopleLabel, type SeasonData } from '../lib/model';
+import { shortPeople, teamPeopleLabel, type SeasonData, shortLabel } from '../lib/model';
 import { useMyPerson } from '../lib/gameday';
 import { useAssets } from './TradeLab';
 import { usePickRows } from './DraftHindsight';
 import { playerName } from '../lib/allData';
-import { whole } from '../lib/format';
+import { dot, ordinal, whole } from '../lib/format';
 import { Countdown } from '../components/ui';
 import { Skeleton } from '../components/kit';
 
@@ -31,7 +31,7 @@ function TicketArt() {
   return (
     <svg viewBox="0 0 140 80" width="150" height="86" aria-hidden="true" className="dc-art">
       <g transform="rotate(-8 70 40)"><path d="M10 14h120v16a10 10 0 0 0 0 20v16H10V50a10 10 0 0 0 0-20z" fill="#13284a" stroke="#ffbc43" strokeWidth="3" />
-        <text x="70" y="47" textAnchor="middle" fontSize="20" fontWeight="900" fontStyle="italic" fill="#ffd56b" fontFamily="sans-serif">DRAFT</text></g>
+        <text x="70" y="47" textAnchor="middle" fontSize="20" fontWeight="900" fill="#ffd56b" fontFamily="sans-serif">DRAFT</text></g>
     </svg>
   );
 }
@@ -52,8 +52,8 @@ export function myLottery(picks: LotteryPick[], teamId: string) {
   return { odds, mine };
 }
 
-export function DraftHub({ cur, dc, order, lotteryAt, lotteryLabel, draftLabel, draftCertain, label, onSim }: {
-  cur: SeasonData; dc: { draftSeason: string; picks: LotteryPick[] }; order: Slot[][] | null; lotteryAt?: Date; lotteryLabel?: string; draftLabel?: string; draftCertain?: boolean;
+export function DraftHub({ cur, dc, order, lotteryAt, lotteryLabel, draftLabel, label, onSim }: {
+  cur: SeasonData; dc: { draftSeason: string; picks: LotteryPick[] }; order: Slot[][] | null; lotteryAt?: Date; lotteryLabel?: string; draftLabel?: string; 
   label: (id: string) => string; onSim: () => void;
 }) {
   const { t, setPick } = useMyTeam(cur);
@@ -81,7 +81,7 @@ export function DraftHub({ cur, dc, order, lotteryAt, lotteryLabel, draftLabel, 
       <section className="dc-ticket">
         <div><b className="blue">{firstPick?.pick ?? '—'}</b><span>Projected first pick</span>{firstPick && firstPick.original !== id && firstPick.original !== 'TBD' && <small>via {label(firstPick.original)}</small>}</div>
         <div><b>{lot ? pct(odds[lot.pick_id][0]) : '—'}</b><span>Chance at 1.01</span><small>{lot ? `${lot.entries} of ${entriesTotal} entries` : 'No lottery pick'}</small></div>
-        <em>{lot ? (lot.bonusKnown || lot.traded ? 'Provisional odds until the season is final' : 'Provisional odds · bonus entries pending') : order ? 'Projected order from today’s standings' : 'Order appears once standings exist'}</em>
+        <em>{lot ? (lot.bonusKnown ? 'Provisional odds until the season is final' : lot.bonus ? `${lot.bonus} bonus ${lot.bonus === 1 ? 'entry' : 'entries'} locked in, ${lot.bonusMax} for finishing 7th` : 'Provisional odds · bonus entries pending') : order ? 'Projected order from today’s standings' : 'Order appears once standings exist'}</em>
       </section>
       <Link to="/draft?tab=mock" className="dc-mock"><b>Mock draft</b><span>Practice your picks against the computer with the 2027 rookie class</span><em>Try it ›</em></Link>
       <div className="sechead"><h2>Draft capital</h2><span className="eyebrow">Next three drafts</span></div>
@@ -92,7 +92,6 @@ export function DraftHub({ cur, dc, order, lotteryAt, lotteryLabel, draftLabel, 
         <span>{kc.total === 0 ? 'Roster sizes load from Sleeper.' : <>{kc.total} rostered{kc.ir ? ` (${kc.ir} on IR)` : ''} · {kc.cuts ? <strong>{kc.cuts} to cut</strong> : 'under the 20 limit'} by June 30, 11:59 PM ET</>}</span>
         <em>Keeper tracker ›</em>
       </Link>
-      {draftLabel && <div className="dc-draftbar"><span>📅</span><b>League draft</b><span>{draftLabel}</span>{!draftCertain && <em>Tentative</em>}</div>}
       {A.loading && !A.assets.size && <Skeleton rows={1} h={40} />}
     </>
   );
@@ -107,11 +106,11 @@ export function LotteryOdds({ picks, label, myId }: { picks: LotteryPick[]; labe
     <>
       <div className="sechead"><h2>Odds for 1.01</h2><span className="dtag gold">Provisional</span></div>
       <div className="card" style={{ overflowX: 'auto' }}><table className="tbl missed"><thead><tr><th>Pick owner</th><th className="num">Entries</th><th className="num">Odds</th></tr></thead>
-        <tbody>{[...picks].sort((a, b) => odds[b.pick_id][0] - odds[a.pick_id][0]).map((p) => <tr key={p.pick_id} className={p.current_team === myId ? 'hl' : ''}><td><b>{label(p.current_team)}</b><small>{p.traded ? `Via ${label(p.original_team)}` : 'Own pick'}</small></td><td className="num">{p.entries}</td><td className="num dc-odd">{pct(odds[p.pick_id][0])}</td></tr>)}</tbody></table></div>
-      <div className="dc-note">{total} entries{picks.some((p) => !p.bonusKnown && !p.traded) ? ' · Losers’ bracket bonuses pending' : ''}</div>
+        <tbody>{[...picks].sort((a, b) => odds[b.pick_id][0] - odds[a.pick_id][0]).map((p) => <tr key={p.pick_id} className={p.current_team === myId ? 'hl' : ''}><td><b>{label(p.current_team)}</b><small>{p.traded ? `Via ${label(p.original_team)}` : 'Own pick'}</small></td><td className="num">{p.entries}{p.bonus ? <small>{p.base} + {p.bonus}</small> : null}</td><td className="num dc-odd">{pct(odds[p.pick_id][0])}</td></tr>)}</tbody></table></div>
+      <div className="dc-note">{total} entries{picks.filter((p) => !p.bonusKnown).map((p) => ` · ${label(p.current_team)} ${p.bonus ? `can still add ${p.bonusMax - p.bonus}` : 'can still earn up to ' + p.bonusMax}`).join('')}</div>
       {mine.map((p) => (
         <section key={p.pick_id} className="dc-mine card pad">
-          <h3>{label(p.current_team).split(' ')[0]}’s pick odds{mine.length > 1 ? ` · ${p.traded ? `via ${label(p.original_team)}` : 'own pick'}` : ''}</h3>
+          <h3>{shortLabel(label(p.current_team))}’s pick odds{mine.length > 1 ? ` · ${p.traded ? `via ${label(p.original_team)}` : 'own pick'}` : ''}</h3>
           <div className="dc-slots">{odds[p.pick_id].map((o, i) => <div key={i} className={`s${i}`}><span>1.0{i + 1}</span><b>{pct(o)}</b></div>)}</div>
           <div className="dc-mine-sum">{pct(odds[p.pick_id][0] + odds[p.pick_id][1])} chance of a top-two pick</div>
         </section>
@@ -174,20 +173,18 @@ export function RoundOneHistory() {
   const byVal = [...r1].sort((a, b) => b.value - a.value);
   const rank = (r: (typeof r1)[number]) => byVal.indexOf(r) + 1;
   const best = byVal[0], second = byVal[1];
-  const shown = (sort === 'value' ? byVal : r1).slice(0, 5);
+  const shown = sort === 'value' ? byVal : r1;
   const nm = (pid: string) => playerName(P.players.data, pid);
+  const via = (r: (typeof r1)[number]) => (r.orig !== r.to ? `, with ${shortPeople(P.all.data?.seasons.find((x) => x.season === r.season)?.teams.find((t) => t.rosterId === r.orig)?.people ?? []) || 'a traded'}’s pick` : '');
   return (
     <>
-      <section className="dc-hero sm"><div><h2>Draft history</h2><div className="dc-when">{season} · Round 1</div></div><TicketArt /></section>
       <div className="dc-rounds" role="group" aria-label="Season">{seasons.map((x) => <button key={x} className={x === season ? 'on' : ''} aria-pressed={x === season} onClick={() => setS(x)}>{x}</button>)}</div>
-      {best && <section className="card pad dc-best"><div className="eyebrow">🏅 Highest value in Round 1</div><h3><Link to={`/explore/player/${best.pid}`}>{nm(best.pid)}</Link></h3><div className="small muted">{teamPeopleLabel(best.people)}{best.orig !== best.to ? ' · traded pick' : ''}</div>
-        <div className="tw-grid"><div><b className="blue">1.{String(best.slot).padStart(2, '0')}</b><span>Drafted</span></div><div><b>#1</b><span>Value rank</span></div><div><b>{whole(best.value)}</b><span>Value</span></div></div></section>}
-      <div className="sechead"><h2>First five picks</h2><select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as 'order' | 'value')}><option value="order">Draft order</option><option value="value">By value</option></select></div>
-      <div className="card" style={{ overflowX: 'auto' }}><table className="tbl missed"><thead><tr><th>Pick</th><th>Player / Manager</th><th className="num">Value</th><th className="num">Rank</th></tr></thead>
-        <tbody>{shown.map((r) => <tr key={r.pid} className={r === best ? 'hl' : ''}><td><b>1.{String(r.slot).padStart(2, '0')}</b></td><td><Link to={`/explore/player/${r.pid}`}><b>{nm(r.pid)}</b></Link><small>{teamPeopleLabel(r.people)}</small></td><td className="num">{whole(r.value)}</td><td className="num">#{rank(r)}</td></tr>)}</tbody></table></div>
-      <div className="small muted">Rank compares today’s values across Round 1. Values: the site’s RosterAudit-based ratings.</div>
-      {best && second && best.value > 0 && <div className="dc-note">📈 {nm(best.pid).split(' ').slice(-1)[0]} leads {nm(second.pid).split(' ').slice(-1)[0]} by {whole(best.value - second.value)} value points.</div>}
-      <Link className="btn" style={{ display: 'flex', marginTop: 8 }} to={`/draft?tab=history&part=classes&season=${season}`}>View full first round ›</Link>
+      {best && <p className="tkb-lead">Worth the most today: <Link to={`/explore/player/${best.pid}`}><b>{nm(best.pid)}</b></Link>, taken 1.{String(best.slot).padStart(2, '0')} by {dot(shortPeople(best.people))}{second && best.value > second.value ? ` ${nm(second.pid).split(' ').slice(-1)[0]} is ${whole(best.value - second.value)} behind.` : ''}</p>}
+      <div className="sechead"><h2>The {season} first round</h2><select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as 'order' | 'value')}><option value="order">Draft order</option><option value="value">By value</option></select></div>
+      <div className="card"><table className="tbl missed dc-r1"><thead><tr><th>Pick</th><th>Player</th><th className="num">Value</th><th className="num">Rank</th></tr></thead>
+        <tbody>{shown.map((r) => <tr key={r.pid} className={r === best ? 'hl' : ''}><td><b>1.{String(r.slot).padStart(2, '0')}</b></td><td><Link to={`/explore/player/${r.pid}`}><b>{nm(r.pid)}</b></Link><small>{shortPeople(r.people)}{via(r)}</small></td><td className="num">{whole(r.value)}</td><td className="num">{ordinal(rank(r))}</td></tr>)}</tbody></table></div>
+      <div className="small muted">Today’s values, ranked within the round. From the site’s RosterAudit-based ratings.</div>
+      <Link className="btn" style={{ display: 'flex', marginTop: 8 }} to={`/draft?tab=history&part=classes&season=${season}`}>Every round, with class grades ›</Link>
     </>
   );
 }

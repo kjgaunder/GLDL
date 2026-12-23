@@ -1,5 +1,6 @@
 // "What you need to win": how far a lineup is from winning (or from its projection), in touchdowns,
 // yards, catches and field goals under GLDL scoring, and what each starter still to play would need.
+import { shortLabel } from '../lib/model';
 import { useState } from 'react';
 import { countFor, mixFor, sideNeed, units, type SideStarter } from '../lib/needToWin';
 import { margin, whole } from '../lib/format';
@@ -15,7 +16,7 @@ export function NeedToWin({ mine, theirs, myName, theirName, scoring, name, dark
   const needFromRest = goal - A.now;               // points the remaining starters must score
   const gap = needFromRest - A.remProj;            // compared with what they're projected to score
   const us = units(scoring);
-  const first = (s: string) => s.split(' ')[0];
+  const first = (s: string) => shortLabel(s);
   const headline = target === 'proj'
     ? `Your starters still to play are projected for ${whole(A.remProj)} more.`
     : gap > 0 ? `You need ${margin(gap)} more than projected to ${target === 'big' ? 'win even if they beat their projection' : 'win'}.`

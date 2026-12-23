@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAll, useMoves } from './exploreData';
-import { runChecks, type CheckStatus } from '../lib/diagnostics';
+import { runChecks, SAVED, savedCheck, type CheckStatus } from '../lib/diagnostics';
 import { Skeleton } from '../components/kit';
-import { api, backendReady } from '../lib/backend';
+import { api, backendReady, db } from '../lib/backend';
 import { useLeague } from '../lib/context';
 import { lockLabel } from '../lib/picks';
 
@@ -37,7 +37,7 @@ export default function DataChecks() {
   );
 }
 
-/** League setup at a glance: the database update for picks, awards and alerts; this week's lock; the alert sender. */
+/** League setup at a glance: the database updates, this week's lock, the alert sender. */
 function SetupChecks() {
   const { current, nfl, sleeperWeek } = useLeague();
   const season = current.data?.season, week = nfl.data?.week;
@@ -49,6 +49,8 @@ function SetupChecks() {
       const out: { k: string; ok: CheckStatus; title: string; text: string }[] = [];
       // the site moves to the next week once every NFL game of the week is final, before Sleeper does
       if (week && sleeperWeek && week !== sleeperWeek) out.push({ k: 'week', ok: 'info', title: 'Current week', text: `Week ${week} on the site. Sleeper still says Week ${sleeperWeek}, but every Week ${sleeperWeek} NFL game is final, so the site moved on; Sleeper catches up on its own.` });
+      const sb = await db().catch(() => null);
+      if (sb) for (const t of SAVED) { const got = await sb.from(t[0]).select(t[1]).order(t[1], { ascending: false }).limit(1), at = (got.data as unknown as Record<string, string>[] | null)?.[0]?.[t[1]]; out.push(savedCheck(t, got, at && new Date(at.length > 10 ? at : `${at}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Detroit' }))); }
       const locks = await api.pickLocks(season).catch(() => null);
       if (!locks) out.push({ k: 'u8', ok: 'fail', title: 'Database update 8', text: 'Not run yet. Weekly picks, award winners, trivia scores and phone alerts need it: paste supabase/UPDATE-8-AWARDS-PICKS-ALERTS.sql into Supabase → SQL Editor and run it.' });
       else {

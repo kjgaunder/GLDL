@@ -6,11 +6,11 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useLeague } from '../lib/context';
 import { useAll, usePlayers } from './exploreData';
 import { useMyPerson } from '../lib/gameday';
-import { useAsync } from '../lib/hooks';
+import { arrived, settled, useAfter } from '../lib/hooks';
 import { sleeper, type SMatchup } from '../lib/sleeper';
 import { lineIndex } from '../lib/weekdata';
 import { playerName, playerPositions } from '../lib/allData';
-import { teamPeopleLabel, type SeasonData } from '../lib/model';
+import { teamPeopleLabel, type SeasonData, shortLabel } from '../lib/model';
 import { defenseClashes, exposure, sharedNotes, type ExpPlayer } from '../lib/exposure';
 import { usePageTab, useParamKey, useResetParams } from '../components/nav';
 import { DataStatus, matchupLink } from '../components/ui';
@@ -41,7 +41,7 @@ export default function Exposure() {
   const scope = sp.get(K('scope')) === 'roster' ? 'roster' : 'starters';
   const ms = raw[wk] ?? [];
   const lineFor = useWeekLines(sd, wk, isCur, curWeek, players.data);
-  if (!sd || !lineFor) return <><Head /><Skeleton rows={4} h={60} /></>;
+  if (!sd || !lineFor || !arrived(isCur ? games : all)) return <><Head /><Skeleton rows={4} h={60} /></>;
   const myM = ms.find((m) => m.roster_id === Number(sp.get(K('team')))) ?? ms.find((m) => sd.teams.find((t) => t.rosterId === m.roster_id && me && t.people.includes(me))) ?? ms[0];
   const oppM = myM && myM.matchup_id != null ? ms.find((m) => m.matchup_id === myM.matchup_id && m.roster_id !== myM.roster_id) : undefined;
   const nm = (rid: number) => teamPeopleLabel(sd.teams.find((t) => t.rosterId === rid)?.people ?? []);
@@ -70,11 +70,11 @@ export default function Exposure() {
  *  for the exposure views here and on the team page. */
 export function useWeekLines(sd: SeasonData | undefined, wk: number, isCur: boolean, curWeek: number, players: Record<string, import('../lib/sleeper').SPlayer> | undefined) {
   const season = sd?.season ?? '';
-  const stats = useAsync(() => (season && wk ? sleeper.weekStats(season, wk).then((r) => r.data).catch(() => []) : Promise.resolve([])), [season, wk]);
-  const proj = useAsync(() => (season && wk ? sleeper.projections(season, wk).then((r) => r.data).catch(() => []) : Promise.resolve([])), [season, wk]);
-  const sched = useAsync(() => (season ? sleeper.schedule(season).then((r) => r.data).catch(() => []) : Promise.resolve([])), [season]);
+  const up = useAll(), stats = useAfter(up, season, () => (wk ? sleeper.weekStats(season, wk).then((r) => r.data).catch(() => []) : Promise.resolve([])), [season, wk]);
+  const proj = useAfter(up, season, () => (wk ? sleeper.projections(season, wk).then((r) => r.data).catch(() => []) : Promise.resolve([])), [season, wk]);
+  const sched = useAfter(up, season, () => sleeper.schedule(season).then((r) => r.data).catch(() => []), [season]), ready = [stats, proj, sched].every(settled);
   return useMemo(() => {
-    if (!sd) return null;
+    if (!sd || !ready) return null;
     const sc = sd.league.scoring_settings ?? {};
     const S = lineIndex(stats.data ?? [], sc), P = lineIndex(proj.data ?? [], sc);
     const status = new Map<string, string>(); const opp = new Map<string, string>();
@@ -107,7 +107,7 @@ function Side({ mine, theirs, who, other, self, players, oppOf, link }: { mine: 
   const short = (pid: string) => playerName(players, pid).split(' ').slice(-1)[0];
   const shared = theirs.length ? sharedNotes(mine, theirs, short) : [];
   const clash = theirs.length ? defenseClashes(mine, theirs, oppOf) : [];
-  const first = (s: string) => s.split(' ')[0];
+  const first = (s: string) => shortLabel(s);
   const sel = open ?? E.teams[0]?.nfl;
   const selT = E.teams.find((t) => t.nfl === sel);
   return (

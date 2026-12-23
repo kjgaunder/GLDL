@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAll, useMoves, usePlayers } from './exploreData';
 import { loadWeekStats } from './statsData';
-import { useAsync } from '../lib/hooks';
+import { useAfter } from '../lib/hooks';
 import { playerName } from '../lib/allData';
 import { personName, shortTeam, teamPeopleLabel, type Game, type SeasonData } from '../lib/model';
 import { fantasyPoints } from '../lib/scoring';
@@ -32,7 +32,7 @@ export default function BonusTracker() {
   const seasons = (all.data?.seasons ?? []).filter((s) => all.data!.games.some((g) => g.season === s.season && g.final));
   const season = sp.get('season') ?? seasons[0]?.season ?? '';
   const chosen = season === 'all' ? seasons : seasons.filter((s) => s.season === season);
-  const packs = useAsync(async () => {
+  const packs = useAfter(moves, (all.data && moves.data) || tab === 'how', async () => {
     if (!all.data || !moves.data || tab === 'how') return null;
     const out: SeasonPack[] = [];
     for (const sd of chosen) {
@@ -56,7 +56,7 @@ export default function BonusTracker() {
       <DataStatus states={[all, players, moves, packs]} />
       {bar}
       {tab !== 'how' && <div className="pp-sel">
-        <select aria-label="Season" value={season} onChange={(e) => reset({ season: e.target.value, tab })}><option value="all">All seasons</option>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
+        <select aria-label="Season" value={season} onChange={(e) => reset({ season: e.target.value, tab })}><option value="all">All years</option>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
         {(tab === 'log' || tab === 'overview') && <select aria-label="Type" value={sp.get('kind') ?? ''} onChange={(e) => set('kind', e.target.value || null)}><option value="">All play types</option><option value="rush">Rushing</option><option value="rec">Receiving</option><option value="pass">Passing</option></select>}
       </div>}
       {tab !== 'how' && (packs.loading || !packs.data) && <Skeleton rows={3} h={60} />}

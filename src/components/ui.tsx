@@ -1,6 +1,6 @@
-import { decMode, setDecMode, pairDecimals, DEC_LABELS, DEC_SHORT, num, lineDecimals, scoreLine } from '../lib/format';
+import { decMode, setDecMode, pairDecimals, DEC_LABELS, num, projGap, runLine, scoreLine } from '../lib/format';
 import { tabFor, type Tab } from './hubs';
-import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
 import { showProj, setShowProj } from './prefs';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { personById, type PersonId } from '../data/league';
@@ -8,11 +8,12 @@ import type { AsyncState } from '../lib/hooks';
 import { useNow } from '../lib/hooks';
 import { relTime } from '../lib/time';
 import type { Resolved } from '../lib/calendar';
-import { personName } from '../lib/model';
+import { personName, shortPerson, shortTeam } from '../lib/model';
 import { isFixtureMode, isSnapshotBuild } from '../lib/fixtures';
-import { useMyPerson } from '../lib/gameday';
-import { useLeague } from '../lib/context';
-import { Num, TeamBadge, ThemeToggle } from './kit';
+import { useMyTeam } from '../lib/myTeam';
+import { useAuth } from '../lib/auth';
+import { backendReady } from '../lib/backend';
+import { initials, Num, teamColor, TeamBadge, ThemeToggle } from './kit';
 import { gameOdds, ownerLabel, roundedPair, type SideOdds } from '../lib/matchodds';
 
 const base = import.meta.env.BASE_URL;
@@ -21,28 +22,39 @@ export const asset = (p: string) => base + p;
 const NAV: { to: string; tab: Tab; label: string; icon: ReactNode }[] = [
   { to: '/', tab: 'home', label: 'Home', icon: <path d="M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6h-6v6H4a1 1 0 01-1-1z" /> },
   { to: '/s/league', tab: 'league', label: 'League', icon: <path d="M4 20V10h4v10M10 20V4h4v16M16 20v-7h4v7" /> },
+  { to: '/my', tab: 'my', label: 'My Team', icon: <><path d="M8 3L3 6l2 5 2-1v11h10V10l2 1 2-5-5-3a4 4 0 01-8 0z" /></> },
   { to: '/s/players', tab: 'players', label: 'Players', icon: <><circle cx="12" cy="7" r="4" /><path d="M4 21v-1a6 6 0 0112 0v1M17 11l2 2 3-4" /></> },
-  { to: '/s/trades', tab: 'trades', label: 'Trades', icon: <path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7" /> },
+  { to: '/s/trades', tab: 'trades', label: 'Front Office', icon: <path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7" /> },
   { to: '/s/history', tab: 'history', label: 'History', icon: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></> },
 ];
 
 export function Masthead({ seasonLabel }: { seasonLabel?: string }) {
-  const { pathname } = useLocation();
-  const tab = tabFor(pathname);
+  const { pathname } = useLocation(), { to: mine } = useMyTeam();
+  const tab = tabFor(pathname, mine), [said, setSaid] = useState(false);
+  // changing the decimals reloads the page, so the label that names the new setting shows after it
+  useEffect(() => { try { if (!sessionStorage.getItem('gldl.dec')) return; sessionStorage.removeItem('gldl.dec'); } catch { return; } setSaid(true); const t = setTimeout(() => setSaid(false), 2200); return () => clearTimeout(t); }, []);
+  // how tall the menu bar really is (bigger text, two lines on narrow phones), so bars that stick below it know where to stop
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    const set = () => document.documentElement.style.setProperty('--mast-h', `${Math.round(el.getBoundingClientRect().height)}px`); set();
+    if (typeof ResizeObserver === 'undefined') return; const ro = new ResizeObserver(set); ro.observe(el); return () => ro.disconnect();
+  }, []);
   return (
-    <header className="mast">
+    <header className="mast" ref={ref}>
       <div className="mast-in">
         <Link to="/" className="brand" aria-label="GLDL home">
           <img src={asset('shield.svg')} alt="" width="46" height="48" />
           <span><b>GLDL</b><small>Great Lakes Dynasty League</small></span>
         </Link>
         <nav className="mast-nav" aria-label="Main">
-          {NAV.map((n) => <NavLink key={n.to} to={n.to} end={n.to === '/'} className={() => (n.tab === tab ? 'on' : '')}>{n.tab === 'trades' ? 'Trades & Draft' : n.label}</NavLink>)}
+          {NAV.map((n) => <NavLink key={n.to} to={n.tab === 'my' && mine ? mine : n.to} end={n.to === '/'} className={() => (n.tab === tab ? 'on' : '')} aria-current={n.tab === tab ? 'page' : undefined}>{n.label}</NavLink>)}
+          <NavLink to="/s/office" className={() => (tab === 'office' ? 'on' : '')} aria-current={tab === 'office' ? 'page' : undefined}>League Office</NavLink>
         </nav>
         <div className="mast-tools">
-          <MyTeamButton />
+          <MemberSignIn />
           <SearchButton />
-          <button className="theme-btn dec-btn" aria-pressed={decMode() > 0} aria-label={`Numbers: ${DEC_LABELS[decMode()]}. Tap to change.`} title={`${DEC_LABELS[decMode()]}: tap to change`} onClick={() => setDecMode(((decMode() + 1) % 3) as 0 | 1 | 2)}>{DEC_SHORT[decMode()]}</button>
+          <span className="dec-wrap"><button type="button" className="theme-btn dec-btn" aria-label={`Decimals: ${DEC_LABELS[decMode()].toLowerCase()}. Tap to change.`} title={`Decimals: ${DEC_LABELS[decMode()].toLowerCase()}`} onClick={() => { try { sessionStorage.setItem('gldl.dec', '1'); } catch { /* private mode */ } setDecMode(((decMode() + 1) % 3) as 0 | 1 | 2); }}><span>0</span><span className={decMode() >= 1 ? '' : 'off'}>.0</span><span className={decMode() >= 2 ? '' : 'off'}>0</span></button>{said && <em role="status">{DEC_LABELS[decMode()]}</em>}</span>
           {seasonLabel && <span className="season-pill" aria-label="Current season">{seasonLabel}</span>}
           <ThemeToggle />
           <Link to="/s/office" className={`theme-btn office-btn ${tab === 'office' ? 'on' : ''}`} aria-label="League office: rules, calendar, votes, meeting, account" title="League office" aria-current={tab === 'office' ? 'page' : undefined}>
@@ -56,17 +68,16 @@ export function Masthead({ seasonLabel }: { seasonLabel?: string }) {
   );
 }
 
-/** One tap to your own team page (league decision, Dec 2026). Shows once the site knows who you are. */
-function MyTeamButton() {
-  const [me] = useMyPerson();
-  const { current } = useLeague();
-  const { pathname } = useLocation();
-  const cur = current.data;
-  const t = me && cur ? cur.teams.find((x) => x.people.includes(me as PersonId)) : undefined;
-  if (!t || !cur) return null;
-  const to = `/team/${cur.season}/${t.rosterId}`;
-  const on = pathname === to;
-  return <Link to={to} className={`myteam-btn ${on ? 'on' : ''}`} aria-label={`My team: ${t.teamName}`} title={`My team: ${t.teamName}`} aria-current={on ? 'page' : undefined}><TeamBadge people={t.people} size="sm" /><span>My team</span></Link>;
+/** "Sign in", remembering the page you were on. */
+export function SignInLink({ children = 'Sign in', className }: { children?: ReactNode; className?: string }) {
+  const { pathname, search } = useLocation();
+  return <Link className={className} to={pathname.startsWith('/signin') ? '/signin' : `/signin?next=${encodeURIComponent(pathname + search)}`}>{children}</Link>;
+}
+
+/** Managers' way in, until the site knows who you are. After that My Team is in the menu on every page. */
+function MemberSignIn() {
+  const { me, team } = useMyTeam(), { member, ready } = useAuth();
+  return !team && backendReady && ready && !member && !me ? <SignInLink className="myteam-btn signin-btn"><span>Sign in</span></SignInLink> : null;
 }
 
 const SearchOverlay = lazy(() => import('./Search'));
@@ -82,12 +93,12 @@ function SearchButton() {
 }
 
 export function BottomNav() {
-  const { pathname } = useLocation();
-  const tab = tabFor(pathname);
+  const { pathname } = useLocation(), { to: mine } = useMyTeam();
+  const tab = tabFor(pathname, mine);
   return (
     <nav className="bnav" aria-label="Main">
       {NAV.map((n) => (
-        <NavLink key={n.to} to={n.to} end className={() => (n.tab === tab ? 'on' : '')} aria-current={n.tab === tab ? 'page' : undefined}>
+        <NavLink key={n.to} to={n.tab === 'my' && mine ? mine : n.to} end className={() => (n.tab === tab ? 'on' : '')} aria-current={n.tab === tab ? 'page' : undefined}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{n.icon}</svg>
           {n.label}
         </NavLink>
@@ -118,14 +129,14 @@ export function DataStatus({ states, onRefresh, live }: { states: AsyncState<unk
 }
 
 export function Person({ id, plain }: { id: PersonId; plain?: boolean }) {
-  const p = personById(id);
-  const name = personName(id);
-  const former = p?.former;
+  const p = personById(id), former = p?.former;
+  // in a table on a phone the short name shows instead ("Kyle G."), so more columns fit
+  const full = personName(id), short = p ? shortPerson(id) : full, name = short === full ? full : <><span className="nf">{full}</span><span className="ns">{short}</span></>;
   if (plain || id.startsWith('unmapped:')) return <span className={former ? 'former' : ''}>{name}{id.startsWith('unmapped:') && <span className="tag"> unmapped</span>}</span>;
   return <Link to={`/explore/manager/${id}`} className={former ? 'former' : ''} style={{ color: 'inherit' }}>{name}{former && <span className="tag"> former</span>}</Link>;
 }
 export function People({ ids, plain, badge }: { ids: PersonId[]; plain?: boolean; badge?: boolean }) {
-  const names = <>{ids.map((id, i) => <span key={id}>{i > 0 && ' & '}<Person id={id} plain={plain} /></span>)}{ids.length > 1 && <span className="tag joint"> joint</span>}</>;
+  const names = <>{ids.map((id, i) => <span key={id}>{i > 0 && ' & '}<Person id={id} plain={plain} /></span>)}</>;
   return badge ? <span className="who"><TeamBadge people={ids} size="sm" /><span>{names}</span></span> : names;
 }
 
@@ -148,11 +159,11 @@ export function ProjToggle() {
   return <button className="chip proj-toggle" aria-pressed={!on} onClick={() => setShowProj(!on)}>{on ? 'Hide projections' : 'Show projections'}</button>;
 }
 
-export interface GSide extends MSide { proj?: number; rosterId?: number }
+export interface GSide extends MSide { proj?: number; rosterId?: number; /** season record, beside the name */ rec?: string }
 
 /**
- * Scoreboard card. Teams sit side by side; everything about a team (name, owners, score, projection,
- * chance to win) stays in that team's column, so a percentage can never be read under the wrong name.
+ * The one game card (Home, Scores, the recap, head-to-heads). Each team is a block of its own color with its score, or its
+ * projection before kickoff; one line underneath says who won, leads or is favored and by how much.
  */
 export function MatchCard({ head, status, a, b, winner, to, mine, foot }: { head: string; status: 'live' | 'final' | 'scheduled' | 'awaiting'; a: GSide; b: GSide; winner?: 'a' | 'b' | 'tie' | null; to?: string; mine?: boolean; foot?: ReactNode }) {
   const ida = String(a.rosterId ?? a.key ?? `a:${a.people.join('+')}`), idb = String(b.rosterId ?? b.key ?? `b:${b.people.join('+')}`);
@@ -161,62 +172,40 @@ export function MatchCard({ head, status, a, b, winner, to, mine, foot }: { head
   const oa = odds[ida], ob = odds[idb];
   const [pctA, pctB] = oa.pct != null ? roundedPair(oa.pct) : [null, null];
   const pa = a.points ?? 0, pb = b.points ?? 0;
-  // Whole numbers, unless rounding would make two different scores look tied, or (once points are on the board)
-  // make the "won by" / "up" margin disagree with the two scores shown.
+  // Whole numbers, unless rounding would make two different scores look tied, or make a final margin disagree with the
+  // two scores shown. While a game is on, the lead is the gap between the two numbers shown.
   const started = status === 'live' || status === 'final';
-  const dec = started ? lineDecimals(pa, pb) : pairDecimals(pa, pb);
-  const lineGap = scoreLine(pa, pb).margin;
+  const ln = (status === 'live' ? runLine : scoreLine)(pa, pb), dec = started ? ln.d : pairDecimals(pa, pb), lineGap = ln.margin;
   const decidedSide = oa.outcome === 'clinched' ? 'a' : ob.outcome === 'clinched' ? 'b' : null;
-  // Points apart, never shown as a misleading 0: an extra decimal when the lead is under half a point.
-  const gap = (x: number, y: number) => { const m = Math.abs(x - y); const t = num(m); return Number(t) === 0 && m > 0 ? m.toFixed(2) : t; };
   const live = status === 'live';
   const lead: 'a' | 'b' | null = status === 'final' ? (oa.outcome === 'won' ? 'a' : ob.outcome === 'won' ? 'b' : null)
     : decidedSide ?? (status === 'live' && a.points != null && b.points != null ? (pa > pb ? 'a' : pb > pa ? 'b' : null) : null);
   const projLead: 'a' | 'b' | null = a.proj != null && b.proj != null ? (a.proj > b.proj ? 'a' : b.proj > a.proj ? 'b' : null) : null;
-  const pctText = (pct: number | null, o: SideOdds) => o.outcome === 'clinched' ? 'Clinched' : o.outcome === 'eliminated' ? 'Eliminated'
-    : pct == null ? 'Win chance unavailable' : pct === 100 && o.pct! < 0.995 ? 'over 99% to win' : pct === 0 && o.pct! > 0.005 ? 'under 1% to win' : `${pct}% to win`;
-  const col = (s: GSide, o: SideOdds, pct: number | null, other: GSide, side: 'l' | 'r', me: 'a' | 'b') => {
-    const who = ownerLabel(s.people, other.people);
-    const isLead = lead === me, isTrail = lead != null && lead !== me;
-    const badge = status === 'final' ? (o.outcome === 'won' ? 'Won' : o.outcome === 'tied' ? 'Tied' : null)
-      : o.outcome === 'clinched' ? 'Clinched' : live && isLead ? 'Leading' : null;
-    return (
-      <div className={`gcol ${side} ${isLead ? 'lead' : ''} ${isTrail ? 'trail' : ''}`} data-team={o.id}>
-        <TeamBadge people={s.people} />
-        <span className="t" title={s.teamName}>{s.teamName}</span>
-        <span className="m"><People ids={s.people} plain /></span>
-        {badge && <span className={`gbadge ${status === 'final' || o.outcome === 'clinched' ? 'won' : ''}`}>{badge}</span>}
-        <span className="pts">{s.points != null ? <Num value={s.points} decimals={dec} /> : '—'}</span>
-        {status !== 'final' && s.proj != null && o.outcome == null && <span className={`proj ${projLead === me ? 'proj-lead' : ''}`}>proj {num(s.proj)}</span>}
-        {(status === 'final' || o.outcome || (showProj() && pct != null)) && <span className="odds">{status === 'final' ? <><b>{who}</b> · {o.outcome === 'won' ? 'Won' : o.outcome === 'lost' ? 'Lost' : 'Tied'}</> : <><b>{who}</b> · {pctText(pct, o)}</>}</span>}
-      </div>
-    );
-  };
-  const nameOf = (x: 'a' | 'b') => (x === 'a' ? ownerLabel(a.people, b.people) : ownerLabel(b.people, a.people));
+  const nameOf = (x: 'a' | 'b') => shortTeam((x === 'a' ? a : b).people), will = (x: 'a' | 'b') => { const o = x === 'a' ? oa : ob, p = x === 'a' ? pctA : pctB; return p == null || !showProj() ? '' : p === 100 && o.pct! < 0.995 ? ', over 99% to win' : `, ${p}% to win`; };
+  const col = (s: GSide, o: SideOdds, me: 'a' | 'b') => (
+    <span className={`gcd-h ${me === 'b' ? 'r' : ''} ${lead != null && lead !== me ? 'behind' : ''}`} data-team={o.id} style={{ ['--tc' as string]: teamColor(s.people) }}>
+      <span className="gcd-c"><b>{initials(s.people)}</b><em>{started ? (s.points != null ? <Num value={s.points} decimals={dec} /> : '—') : s.proj != null ? <>{num(s.proj)}<small>proj.</small></> : ''}</em></span>
+      <span className="gcd-n"><b>{shortTeam(s.people)}{s.rec ? <small> {s.rec}</small> : null}</b><small>{s.teamName}</small></span>
+    </span>
+  );
   const state = status === 'final'
     ? (lead ? <><b>{nameOf(lead)}</b> won by {lineGap}</> : <>Tied at {num(pa)}</>)
-    : decidedSide ? <><b>{nameOf(decidedSide)}</b> has clinched it · up {lineGap}</>
-    : live ? <>{lead ? <><b>{nameOf(lead)}</b> up {lineGap}</> : <>Tied</>}{projLead && a.proj != null && b.proj != null ? <> · <b>{nameOf(projLead)}</b> projected to win by {gap(a.proj, b.proj)}</> : null}</>
-    : projLead && a.proj != null && b.proj != null ? <><b>{nameOf(projLead)}</b> projected to win by {gap(a.proj, b.proj)}</> : null;
+    : decidedSide ? <><b>{nameOf(decidedSide)}</b> has clinched it, up {lineGap}</>
+    : live ? <>{lead ? <><b>{nameOf(lead)}</b> up {lineGap}{will(lead)}</> : <>Tied</>}{projLead && a.proj != null && b.proj != null ? <>. Heading for {lead === 'b' ? `${num(b.proj)}–${num(a.proj)}` : `${num(a.proj)}–${num(b.proj)}`}</> : null}</>
+    : projLead && a.proj != null && b.proj != null ? <><b>{nameOf(projLead)}</b> projected by {projGap(a.proj, b.proj)}{will(projLead)}</> : null;
   const inner = (
     <>
-      <div className="gh"><span>{head}</span><span>{status === 'live' ? <><span className="livedot" />Live</> : status === 'final' ? 'Final' : status === 'awaiting' ? <span title="Set by last week's results; Sleeper hasn't posted it yet">Anticipated</span> : 'Scheduled'}</span></div>
-      <div className="gface">
-        {col(a, oa, pctA, b, 'l', 'a')}
-        <div className="gmid" aria-hidden="true">{status === 'final' ? 'FINAL' : 'vs'}</div>
-        {col(b, ob, pctB, a, 'r', 'b')}
-      </div>
-      {state && <div className={`gstate ${status === 'final' || decidedSide ? 'done' : ''}`}>{state}</div>}
+      <span className="gcd-t"><b>{head}</b><span className={status}>{status === 'live' ? 'Live' : status === 'final' ? 'Final' : status === 'awaiting' ? <span title="Set by last week's results; Sleeper hasn't posted it yet">Anticipated</span> : 'Upcoming'}</span></span>
+      <span className="gcd-g">{col(a, oa, 'a')}{col(b, ob, 'b')}</span>
       {pctA != null && pctB != null && status !== 'final' && !decidedSide && (
-        <div className="wbar" role="img" aria-label={`${ownerLabel(a.people, b.people)} ${pctA}% chance to win, ${ownerLabel(b.people, a.people)} ${pctB}%`}>
-          <i style={{ width: `${pctA}%` }} /><i style={{ width: `${pctB}%` }} />
-        </div>
+        <span className="gcd-b" role="img" aria-label={`${ownerLabel(a.people, b.people)} ${pctA}% chance to win, ${ownerLabel(b.people, a.people)} ${pctB}%`}><i style={{ width: `${pctA}%`, background: teamColor(a.people) }} /><i style={{ width: `${pctB}%`, background: teamColor(b.people) }} /></span>
       )}
+      {state && <span className="gcd-s">{state}</span>}
       {foot}
     </>
   );
   const label = `${a.teamName} vs ${b.teamName}, ${head}. ${status === 'final' ? 'Final' : decidedSide ? `${nameOf(decidedSide)} has clinched it` : pctA != null ? `${ownerLabel(a.people, b.people)} ${pctA}% chance to win, ${ownerLabel(b.people, a.people)} ${pctB}%` : 'Win probability unavailable'}. Open matchup`;
-  return to ? <Link to={to} className={`card game ${mine ? 'mine' : ''}`} aria-label={label}>{inner}</Link> : <div className={`card game ${mine ? 'mine' : ''}`}>{inner}</div>;
+  return to ? <Link to={to} className={`gcd ${mine ? 'mine' : ''}`} aria-label={label}>{inner}</Link> : <div className={`gcd ${mine ? 'mine' : ''}`}>{inner}</div>;
 }
 
 export const matchupLink = (season: string, week: number, mid: number | string) => `/matchup/${season}/${week}/${mid}`;

@@ -1,18 +1,18 @@
+import { cap, his } from '../lib/pronoun';
 import { margin, num } from '../lib/format';
 import { useLeaguePicks } from '../lib/leaguePicks';
 import { PicksLine } from '../components/LeaguePicks';
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { pairWeek, teamPeopleLabel, weekStarted, type Game, type SeasonData, type SeasonGames } from '../lib/model';
+import { pairWeek, shortTeam, teamPeopleLabel, weekStarted, type Game, type SeasonData, type SeasonGames } from '../lib/model';
 import type { SMatchup } from '../lib/sleeper';
-import { leftToPlay, teamStatus, useMyPerson, type LeftToPlay } from '../lib/gameday';
-import { useAuth } from '../lib/auth';
+import { leftToPlay, starterState, teamStatus, useMyPerson, type LeftToPlay } from '../lib/gameday';
 import { useAsync } from '../lib/hooks';
 import { sleeper } from '../lib/sleeper';
 import { lineIndex, teamProjection, weeklySuperlatives } from '../lib/weekdata';
-import { MatchCard, People, ProjToggle, matchupLink } from '../components/ui';
+import { MatchCard, ProjToggle, matchupLink } from '../components/ui';
 import { showProj } from '../components/prefs';
-import { Skeleton } from '../components/kit';
+import { More, Skeleton } from '../components/kit';
 import { usePlayers } from './exploreData';
 
 /** One week's games as scoreboards: live scores, projected finals, win chance and who's left to play. */
@@ -41,6 +41,7 @@ export function WeekGames({ cur, sg, week, sel, title, labels, summary }: { cur:
   const isMine = (p: typeof pairs[number]) => !!me && (p.a.people.includes(me as never) || p.b.people.includes(me as never));
   const sorted = [...pairs].sort((x, y) => Number(isMine(y)) - Number(isMine(x)) || (status0 === 'final' ? (y.a.points + y.b.points) - (x.a.points + x.b.points) : 0));
   const label = (p: typeof pairs[number]) => labels?.find((g) => g.weeks.includes(sel) && [g.a.rosterId, g.b.rosterId].includes(p.a.rosterId) && [g.a.rosterId, g.b.rosterId].includes(p.b.rosterId))?.label;
+  const state = starterState(players.data, status);
   const ltp = (rid: number) => (live ? leftToPlay(byRoster.get(rid), players.data, status) : null);
   const Foot = ({ a, b }: { a: LeftToPlay | null; b: LeftToPlay | null }) => (!a || !b ? null : (
     <div className="ltp">
@@ -54,29 +55,30 @@ export function WeekGames({ cur, sg, week, sel, title, labels, summary }: { cur:
   ));
   return (
     <section>
-      <div className="sechead"><h2>{title}</h2>{(live || upcoming) ? <span className="sechead-tools">{showProj() && <span className="eyebrow">{proj.loading ? 'Loading projections…' : idx ? 'With projections' : 'Projections unavailable'}</span>}<ProjToggle /></span> : summary ? null : <Link className="eyebrow" to={`/scores?season=${cur.season}&week=${sel}`}>Week details ›</Link>}</div>
-      {summary && status0 === 'final' && <WeekSummary pairs={pairs} season={cur.season} week={sel} raw={raw} teams={cur.teams} />}
+      <h2 className="sr-only">{title}</h2>
+      {(live || upcoming) && <p className="small muted wg-n"><span>{!showProj() ? 'Projections are hidden.' : !raw.length && sel > week ? 'Lineups and projections come the week of the games.' : proj.loading ? 'Loading projections…' : idx ? 'Projections from Sleeper.' : 'Projections unavailable.'}</span><ProjToggle /></p>}
       <div className="games">
         {sorted.length ? sorted.map((p) => {
-          const pa = teamProjection(byRoster.get(p.a.rosterId), idx, live, upcoming), pb = teamProjection(byRoster.get(p.b.rosterId), idx, live, upcoming);
+          const pa = teamProjection(byRoster.get(p.a.rosterId), idx, live, upcoming, state), pb = teamProjection(byRoster.get(p.b.rosterId), idx, live, upcoming, state);
           const withP = idx && (live || upcoming) && showProj();
           const lab = label(p);
           return (
-            <MatchCard key={p.matchupId} mine={isMine(p)} head={`${isMine(p) ? 'Your game · ' : ''}${lab ? `${lab} · ` : ''}Week ${sel}`} status={status0}
+            <MatchCard key={p.matchupId} mine={isMine(p)} head={(lab ?? `Week ${sel}`).replace(' · ', ', ')} status={status0}
               a={{ ...p.a, proj: withP ? pa.projected ?? undefined : undefined }} b={{ ...p.b, proj: withP ? pb.projected ?? undefined : undefined }}
               winner={status0 === 'final' ? (p.a.points > p.b.points ? 'a' : p.b.points > p.a.points ? 'b' : 'tie') : null}
               to={matchupLink(cur.season, sel, p.matchupId)} foot={<><Foot a={ltp(p.a.rosterId)} b={ltp(p.b.rosterId)} /><PicksLine picks={lp} a={p.a} b={p.b} winner={status0 === 'final' ? (p.a.points > p.b.points ? p.a : p.b.points > p.a.points ? p.b : null) : null} /></>} />
           );
         }) : anticipated.length ? anticipated.map((g) => {
-          const pa = teamProjection(byRoster.get(g.a.rosterId), idx, live, upcoming), pb = teamProjection(byRoster.get(g.b.rosterId), idx, live, upcoming);
+          const pa = teamProjection(byRoster.get(g.a.rosterId), idx, live, upcoming, state), pb = teamProjection(byRoster.get(g.b.rosterId), idx, live, upcoming, state);
           const withP = idx && showProj();
           const mine = !!me && (g.a.people.includes(me as never) || g.b.people.includes(me as never));
-          return <MatchCard key={g.id} mine={mine} head={`${mine ? 'Your game · ' : ''}${g.label ? `${g.label} · ` : ''}Week ${sel}`} status={g.state === 'live' ? 'live' : 'awaiting'}
-            a={{ ...g.a, points: started ? g.a.points : undefined, proj: withP ? pa.projected ?? undefined : undefined }} b={{ ...g.b, points: started ? g.b.points : undefined, proj: withP ? pb.projected ?? undefined : undefined }} winner={null} />;
+          return <MatchCard key={g.id} mine={mine} head={(g.label ?? `Week ${sel}`).replace(' · ', ', ')} status={g.state === 'live' ? 'live' : g.type === 'regular' ? 'scheduled' : 'awaiting'}
+            a={{ ...g.a, points: started ? g.a.points : undefined, proj: withP ? pa.projected ?? undefined : undefined }} b={{ ...g.b, points: started ? g.b.points : undefined, proj: withP ? pb.projected ?? undefined : undefined }} winner={null} to={`/explore/h2h?a=${g.a.people[0]}&b=${g.b.people[0]}`} />; // no matchup page until Sleeper posts it: their history, as on Home
         }) : <div className="card empty">{sel > reg ? 'This round’s matchups aren’t set yet.' : 'No matchups posted for this week yet.'}</div>}
       </div>
-      {anticipated.length > 0 && <p className="muted small">Anticipated: last week’s results set these games, but Sleeper hasn’t posted them yet. They’ll switch to the official matchups once it does.</p>}
-      {byes.length > 0 && <p className="small"><b>On a bye:</b> {byes.map((t) => teamPeopleLabel(t.people)).join(', ')}. {byes.length === 1 ? 'Its roster still scores' : 'Their rosters still score'} and count{byes.length === 1 ? 's' : ''} toward this week’s awards.</p>}
+      {summary && status0 === 'final' && <WeekSummary pairs={pairs} season={cur.season} week={sel} raw={raw} teams={cur.teams} />}
+      {anticipated.some((g) => g.type !== 'regular') && <p className="muted small">Anticipated: last week’s results set these games, but Sleeper hasn’t posted them yet. They’ll switch to the official matchups once it does.</p>}
+      {byes.length > 0 && <p className="small"><b>On a bye:</b> {byes.map((t) => teamPeopleLabel(t.people)).join(', ')}. {byes.length === 1 ? `${cap(his(byes[0].people))} players still score` : 'Their players still score'} and count toward this week’s awards.</p>}
     </section>
   );
 }
@@ -111,24 +113,10 @@ export function WeekSummary({ pairs, season, week, raw, teams }: { pairs: Return
   );
 }
 
-export function MyTeamPicker({ cur }: { cur: SeasonData }) {
-  const [me, setMe] = useMyPerson();
-  const { member } = useAuth();
-  if (member) return null;
-  return (
-    <label className="muted" style={{ fontSize: 12.5, display: 'inline-flex', gap: 6, alignItems: 'center' }}>Your team
-      <select value={me ?? ''} onChange={(e) => setMe(e.target.value || null)} aria-label="Your team">
-        <option value="">Not set</option>
-        {cur.teams.map((t) => <option key={t.key} value={t.people[0]}>{t.teamName} ({teamPeopleLabel(t.people)})</option>)}
-      </select>
-    </label>
-  );
-}
-
 /** Where an award card goes: the player it's about (his game log), else the matchup, else the team that week.
  *  Never back to the page it's on. */
 export const awardHref = (a: { pid?: string; matchupId?: number | null; rosterId?: number }, season: string, week: number) =>
-  a.pid ? `/explore/player/${a.pid}?tab=gamelog&season=${season}&week=${week}` : a.matchupId != null ? matchupLink(season, week, a.matchupId) : a.rosterId != null ? `/team/${season}/${a.rosterId}` : `/league/around?tab=recap&season=${season}&week=${week}`;
+  a.pid ? `/explore/player/${a.pid}?tab=gamelog&season=${season}&week=${week}` : a.matchupId != null ? matchupLink(season, week, a.matchupId) : a.rosterId != null ? `/team/${season}/${a.rosterId}` : `/league/around?tab=recap&season=${season}&recap-week=${week}`;
 
 /** Weekly superlatives from final player scores. Ours, not Sleeper's. */
 export function WeeklyAwards({ cur, sg, week }: { cur: SeasonData; sg: SeasonGames; week: number }) {
@@ -138,22 +126,20 @@ export function WeeklyAwards({ cur, sg, week }: { cur: SeasonData; sg: SeasonGam
   if (!raw.length) return null;
   return (
     <section className="card pad">
-      <div className="sechead" style={{ margin: '0 0 6px' }}><h3>Week {week} awards</h3><Link to={`/league/around?tab=recap&season=${cur.season}&week=${week}`} className="eyebrow">Recap ›</Link></div>
+      <div className="sechead" style={{ margin: '0 0 6px' }}><h3>Week {week} awards</h3><Link to={`/league/around?tab=recap&season=${cur.season}&recap-week=${week}`} className="eyebrow">Recap ›</Link></div>
       {!players.data && players.loading ? <Skeleton rows={3} h={40} /> : list.length ? (
-        <div className="awards">
+        <More first={6} step={20} className="waw">
           {list.map((a) => (
-            <Link key={a.key} to={awardHref(a, cur.season, week)} className="aw-mini" style={{ color: 'inherit', textDecoration: 'none' }}>
-              <div className="eyebrow">{a.title}</div>
-              <div className="award-val mono">{a.value}</div>
-              <div style={{ fontSize: 13.5 }}><People ids={a.who} plain /></div>
-              <div className="muted" style={{ fontSize: 12.5 }}>{a.text}</div>
-              {a.runners && <ol className="aw-runners" start={2}>{a.runners.map((r, i) => <li key={i}><span className="rk">{r.rank}</span><span><People ids={r.who} plain />{r.note && <span className="muted"> · {r.note}</span>}</span><span className="mono">{r.value}</span></li>)}</ol>}
-              {a.how && <div className="aw-how">{a.how}</div>}
-            </Link>
+            <details key={a.key}>
+              <summary><span><small>{a.title}</small><b>{shortTeam(a.who)}</b></span><em>{a.value}</em></summary>
+              <p>{a.text}{a.how ? <span className="muted"> {a.how}</span> : null}</p>
+              {a.runners && <ol start={2}>{a.runners.map((r, i) => <li key={i}><span>{shortTeam(r.who)}{r.note && <span className="muted">, {r.note}</span>}</span><b>{r.value}</b></li>)}</ol>}
+              <p><Link to={awardHref(a, cur.season, week)}>{a.pid ? 'His game log' : a.matchupId != null ? 'The matchup' : 'The team'} ›</Link></p>
+            </details>
           ))}
-        </div>
+        </More>
       ) : <div className="muted">Awards post once the week’s scores are in.</div>}
-      <p className="muted" style={{ fontSize: 11.5, margin: '6px 0 0' }}>Worked out from Sleeper’s final player scores. Lineup awards use the best legal lineup from each roster. Unofficial and for fun. Under each winner: 2nd and 3rd place.</p>
+      <p className="muted small" style={{ margin: '6px 0 0' }}>From Sleeper’s final scores. Unofficial, for fun. Tap one for second, third and how it’s decided.</p>
     </section>
   );
 }

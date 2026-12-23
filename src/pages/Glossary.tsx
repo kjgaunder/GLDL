@@ -13,7 +13,7 @@ export default function Glossary() {
   return (
     <>
       <div className="pagehead"><div><div className="eyebrow">Reference</div><h1>Stat glossary</h1></div></div>
-      <p className="purpose">What every advanced number on the site means, how it’s worked out, and whether it’s a result, an estimate or hindsight. Each one links to the page that shows it, where “How it works” has the full detail.</p>
+      <p className="muted">What every number on the site means. Tap one for how it’s worked out.</p>
       <input className="rd-q" type="search" placeholder="Filter, e.g. luck, value, carry" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter stats" />
       <div className="gl-key small"><span className="gl-kind result">Result</span> straight from the games · <span className="gl-kind estimate">Estimate</span> a model’s best guess · <span className="gl-kind hindsight">Hindsight</span> worked out after the games</div>
       {GROUPS.map((g) => {
@@ -21,14 +21,12 @@ export default function Glossary() {
         if (!list.length) return null;
         return (
           <section key={g}>
-            <h2 className="ww-h">{g}</h2>
+            <h2 className="gm-h">{g}</h2>
             <div className="gl-list">{list.map((s) => (
-              <article key={s.key} id={`stat-${s.key}`} className={`card pad gl-item jump-target ${want === s.key ? 'on' : ''}`}>
-                <div className="gl-top"><h3>{s.name}</h3><span className={`gl-kind ${s.kind}`}>{KIND_LABEL[s.kind]}</span></div>
-                <p className="gl-short">{s.short}</p>
-                <p className="small">{s.how}</p>
-                <Link className="small" to={s.to}>Where it’s shown ›</Link>
-              </article>))}
+              <details key={s.key} id={`stat-${s.key}`} className={`gl-item jump-target ${want === s.key ? 'on' : ''}`} open={want === s.key || !!q.trim() || undefined}>
+                <summary><b>{s.name}</b><span className={`gl-kind ${s.kind}`}>{KIND_LABEL[s.kind]}</span><small>{s.short}</small></summary>
+                <p>{s.how} <Link to={s.to}>Where it’s shown ›</Link></p>
+              </details>))}
             </div>
           </section>
         );

@@ -82,7 +82,7 @@ export function AutoSubHistory({ mode }: { mode: 'saves' | 'totals' }) {
     <>
       <div className="pp-sel">
         <select aria-label="Season" value={season} onChange={(e) => set('as', e.target.value)}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
-        {mode === 'saves' && <select aria-label="Manager" value={who} onChange={(e) => set('who', e.target.value || null)}><option value="">All managers</option>{people.map((p) => <option key={p} value={p}>{personName(p)}</option>)}</select>}
+        {mode === 'saves' && <select aria-label="Manager" value={who} onChange={(e) => set('who', e.target.value || null)}><option value="">Everyone</option>{people.map((p) => <option key={p} value={p}>{personName(p)}</option>)}</select>}
       </div>
       {!missed ? <Skeleton rows={3} h={50} /> : mode === 'saves' ? <>
         <h2 className="ww-h">Missed saves</h2>

@@ -51,7 +51,7 @@ export default function CarryIndex() {
       {bar}
       {tab !== 'how' && <div className="pp-sel">
         {tab !== 'boards' ? <select aria-label="Season" value={season} onChange={(e) => reset({ season: e.target.value, tab, team: null, pos: null, bs: null })}>{seasons.map((s) => <option key={s} value={s}>Season {s}</option>)}</select>
-          : <select aria-label="Seasons" value={sp.get(K('bs')) ?? 'all'} onChange={(e) => set('bs', e.target.value === 'all' ? null : e.target.value)}><option value="all">All seasons</option>{seasons.map((s) => <option key={s} value={s}>{s}</option>)}</select>}
+          : <select aria-label="Seasons" value={sp.get(K('bs')) ?? 'all'} onChange={(e) => set('bs', e.target.value === 'all' ? null : e.target.value)}><option value="all">All years</option>{seasons.map((s) => <option key={s} value={s}>{s}</option>)}</select>}
         {tab !== 'boards' && <select aria-label="Team" value={team.rosterId} onChange={(e) => set('team', e.target.value)}>{sd.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>}
         <select aria-label="Position" value={pos} onChange={(e) => set('pos', e.target.value || null)}><option value="">All positions</option>{['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map((p) => <option key={p}>{p}</option>)}</select>
       </div>}

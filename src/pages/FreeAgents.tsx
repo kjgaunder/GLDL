@@ -1,8 +1,8 @@
-import { plural, num } from '../lib/format';
+import { int, plural, num } from '../lib/format';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLeague } from '../lib/context';
-import { useAsync } from '../lib/hooks';
+import { arrived, useAfter, useAsync } from '../lib/hooks';
 import { sleeper } from '../lib/sleeper';
 import { indexLines } from '../lib/scoring';
 import { usePlayers } from './exploreData';
@@ -11,10 +11,10 @@ import { playerName, playerPositions } from '../lib/allData';
 import { DataTable, Skeleton } from '../components/kit';
 import { DataStatus, RuleLinks } from '../components/ui';
 import { useMyPerson } from '../lib/gameday';
-import { teamPeopleLabel } from '../lib/model';
+import { shortTeam, teamPeopleLabel } from '../lib/model';
 import type { SPlayer } from '../lib/sleeper';
 import type { PVal } from '../lib/values';
-import { usePageTab } from '../components/nav';
+import { PlayerCell, usePageTab } from '../components/nav';
 import { TeamFits, Watchlist, type WRow, type WeekLine } from './FreeAgentsFits';
 
 const POS = ['ALL', 'QB', 'RB', 'WR', 'TE', 'FLEX', 'SUPERFLEX', 'K', 'DEF'];
@@ -32,18 +32,18 @@ export default function FreeAgents() {
   const season = cur?.season ?? '';
   const lastWeek = Math.max(1, Math.min(week - 1, 17));
   const nextWeek = phase === 'regular' || phase === 'playoffs' ? Math.min(week, 17) : 0;
-  const stats = useAsync(() => (season ? sleeper.seasonStats(season).then((r) => r.data) : Promise.resolve([])), [season]);
-  const last = useAsync(() => (season && week > 1 ? sleeper.weekStats(season, lastWeek, 3600_000).then((r) => r.data) : Promise.resolve([])), [season, lastWeek]);
-  const proj = useAsync(() => (season && nextWeek ? sleeper.projections(season, nextWeek).then((r) => r.data) : Promise.resolve([])), [season, nextWeek]);
+  const stats = useAfter(current, season, () => sleeper.seasonStats(season).then((r) => r.data), [season]);
+  const last = useAfter(current, season, () => (week > 1 ? sleeper.weekStats(season, lastWeek, 3600_000).then((r) => r.data) : Promise.resolve([])), [season, lastWeek]);
+  const proj = useAfter(current, season, () => (nextWeek ? sleeper.projections(season, nextWeek).then((r) => r.data) : Promise.resolve([])), [season, nextWeek]);
   const [span, setSpan] = useState(3);
   const recentWeeks = useMemo(() => Array.from({ length: Math.min(span, lastWeek) }, (_, i) => lastWeek - i).filter((w) => w >= 1 && week > 1), [span, lastWeek, week]);
-  const recent = useAsync(async () => {
-    if (!season || !recentWeeks.length) return [] as Awaited<ReturnType<typeof sleeper.weekStats>>['data'][];
+  const recent = useAfter(current, season, async () => {
+    if (!recentWeeks.length) return [] as Awaited<ReturnType<typeof sleeper.weekStats>>['data'][];
     return Promise.all(recentWeeks.map((w) => sleeper.weekStats(season, w, 3600_000).then((r) => r.data).catch(() => [])));
   }, [season, recentWeeks.join(',')]);
   const adds = useAsync(() => sleeper.trending('add', 100).then((r) => r.data).catch(() => []), []);
   const drops = useAsync(() => sleeper.trending('drop', 100).then((r) => r.data).catch(() => []), []);
-  const sched = useAsync(() => (season ? sleeper.schedule(season).then((r) => r.data).catch(() => []) : Promise.resolve([])), [season]);
+  const sched = useAfter(current, season, () => sleeper.schedule(season).then((r) => r.data).catch(() => []), [season]);
   const V = useValues();
   const [rookieOnly, setRookieOnly] = useState(false);
   const [sort, setSort] = useState<'season' | 'recent' | 'value' | 'proj' | 'adds'>('season');
@@ -99,14 +99,14 @@ export default function FreeAgents() {
   const sortKey = (r: FRow) => (sort === 'recent' ? r.recent ?? -1 : sort === 'value' ? r.value ?? -1 : sort === 'proj' ? r.proj ?? -1 : sort === 'adds' ? r.adds ?? -1 : r.season);
   const posOk = (r: FRow) => pos === 'ALL' || r.pos === pos || (FLEXES[pos]?.includes(r.pos) ?? false);
   const shown = rows.filter((r) => posOk(r) && (!rookieOnly || r.rookie) && (!q || r.name.toLowerCase().includes(q.toLowerCase()))).sort((a, b) => sortKey(b) - sortKey(a)).slice(0, 200);
-  const statsMissing = stats.error || (!stats.loading && !stats.data?.length);
+  const statsMissing = stats.error || (!stats.loading && !stats.data?.length), ready = [players, games, stats, last, proj, recent, sched].every(arrived);
 
   return (
     <>
       <div className="pagehead"><div><div className="eyebrow">{season} · Not on any GLDL roster</div><h1>Waiver wire</h1></div><DataStatus states={[current, players, stats]} /></div>
       {tabBar}
-      {tab === 'fits' && (cur && players.data ? <TeamFits cur={cur} rows={fa} mkRow={mkRow} weeks={weeks} players={players.data} nextWeek={nextWeek} byeTeams={byeTeams} lastRaw={games.data?.raw[lastWeek] ?? []} mine={myR} setMine={setPickR} smart={V.vals ? <SmartAdds cur={cur} rows={rows} vals={V.vals} players={players.data} rid={myR} /> : null} sched={sched.data ?? undefined} /> : <Skeleton rows={6} h={80} />)}
-      {tab === 'watch' && (players.data ? <Watchlist mkRow={mkRow} weeks={weeks} /> : <Skeleton rows={4} h={80} />)}
+      {tab === 'fits' && (cur && players.data && ready ? <TeamFits cur={cur} rows={fa} mkRow={mkRow} weeks={weeks} players={players.data} nextWeek={nextWeek} byeTeams={byeTeams} lastRaw={games.data?.raw[lastWeek] ?? []} mine={myR} setMine={setPickR} smart={V.vals ? <SmartAdds cur={cur} rows={rows} vals={V.vals} players={players.data} rid={myR} /> : null} sched={sched.data ?? undefined} /> : <Skeleton rows={6} h={80} />)}
+      {tab === 'watch' && (players.data && ready ? <Watchlist mkRow={mkRow} weeks={weeks} /> : <Skeleton rows={4} h={80} />)}
       {tab === 'all' && <>
       <p className="muted small" style={{ margin: '0 0 8px' }}>Claims happen in Sleeper by waiver priority (<RuleLinks text="E1" />). Tap a column header to sort.</p>
       <div className="fa-bar">
@@ -123,14 +123,14 @@ export default function FreeAgents() {
         <p className="muted small" style={{ margin: '6px 0 0' }}>FLEX = RB, WR, TE; SUPERFLEX adds QB. Trend = adds and drops across all Sleeper leagues in the last 24 hours. Points use GLDL scoring, so they can differ from the Sleeper app by a decimal.</p>
       </details>
       {statsMissing && <div className="notice">Sleeper’s season stats didn’t load, so season points show as — until they do. Projections and names still work.</div>}
-      {!players.data || stats.loading ? <Skeleton rows={8} /> : (
+      {!players.data || !ready ? <Skeleton rows={8} /> : (
         <DataTable rows={shown} rowKey={(r) => r.pid} initial={{ key: 'season', dir: 'desc' }} legend={<>Showing {shown.length} of {rows.length} available</>} cols={[
-          { key: 'name', label: 'Player', value: (r) => r.name, render: (r) => <span><span className={`pos ${r.pos}`}>{r.pos}</span> <Link to={`/explore/player/${r.pid}`}>{r.name}</Link>{r.rookie && <span className="tag rookie"> ROOKIE</span>}{r.inj && <span className="tag tent" style={{ marginLeft: 6 }}>{r.inj}</span>}</span> },
+          { key: 'name', label: 'Player', value: (r) => r.name, render: (r) => <PlayerCell pid={r.pid} name={r.name} pos={r.pos} line={r.rookie ? 'Rookie' : undefined} hurt={r.inj} /> },
           { key: 'nfl', label: 'NFL', value: (r) => r.nfl, info: 'NFL team per Sleeper. FA means he isn’t on an NFL roster.' },
           { key: 'season', label: `${season} pts`, num: true, value: (r) => r.season, render: (r) => (statsMissing ? '—' : num(r.season)), info: `Total ${season} regular-season fantasy points in GLDL scoring.` },
           { key: 'ppg', label: 'Per game', num: true, value: (r) => (r.games ? r.season / r.games : null), render: (r) => (r.games ? num((r.season / r.games)) : '—'), hideMobile: true, info: 'Season points divided by NFL games played.' },
           { key: 'recent', label: `Last ${recentWeeks.length || span}`, num: true, value: (r) => r.recent, render: (r) => (r.recent == null ? '—' : <span>{num(r.recent)}<span className="muted" style={{ fontSize: 11, display: 'block' }}>{num((r.recent / Math.max(1, r.recentGames)))}/g</span></span>), info: `Points over the last ${span} NFL weeks that have stats, with points per game played.` },
-          { key: 'value', label: 'Value', num: true, value: (r) => r.value, render: (r) => (r.value == null ? '—' : Math.round(r.value)), hideMobile: true, info: 'Trade value on the 0–10,000 scale (Players → Player values explains it).' },
+          { key: 'value', label: 'Value', num: true, value: (r) => r.value, render: (r) => (r.value == null ? '—' : int(r.value)), hideMobile: true, info: 'Trade value on the 0–10,000 scale (Players → Player values explains it).' },
           { key: 'trend', label: 'Trend', num: true, value: (r) => (r.adds ?? 0) - (r.drops ?? 0), render: (r) => (r.adds || r.drops ? <span className="mono" style={{ fontSize: 12 }}>{r.adds ? <span className="up">+{r.adds}</span> : null}{r.adds && r.drops ? ' / ' : ''}{r.drops ? <span className="down">−{r.drops}</span> : null}</span> : '—'), hideMobile: true, info: 'Adds and drops across all Sleeper leagues in the last 24 hours (Sleeper’s top 100 each way).' },
           ...(nextWeek ? [{ key: 'opp', label: `Wk ${nextWeek}`, value: (r: FRow) => r.opp ?? '', render: (r: FRow) => r.opp ?? <span className="muted">bye/—</span>, hideMobile: true, info: 'NFL opponent next week from Sleeper’s schedule.' }] : []),
           { key: 'last', label: `Wk ${lastWeek}`, num: true, hideMobile: true, value: (r) => r.last, render: (r) => (r.last == null ? '—' : num(r.last)), info: `Points in NFL Week ${lastWeek}.` },
@@ -162,13 +162,13 @@ function SmartAdds({ cur, rows, vals, players, rid }: { cur: NonNullable<ReturnT
   const drop = ids.filter((id) => !(r?.reserve ?? []).includes(id)).map((id) => ({ id, v: vals.get(id)?.trade ?? 0 })).sort((a, b) => a.v - b.v).slice(0, 3);
   return (
     <section className="card pad" style={{ marginBottom: 10 }}>
-      <div className="sechead" style={{ marginTop: 0 }}><h3>Smart adds for {mine.teamName}</h3><button className="linkbtn small" onClick={() => setMe(null)}>change team</button></div>
+      <div className="sechead" style={{ marginTop: 0 }}><h3>Smart adds for {shortTeam(mine.people)}</h3><button className="linkbtn small" onClick={() => setMe(null)}>change team</button></div>
       {picks.length ? picks.map(({ f, gain }) => (
         <div key={f.pid} className="ev"><div><span className={`pos ${f.pos}`}>{f.pos}</span> <Link to={`/explore/player/${f.pid}`}><b>{f.name}</b></Link> <span className="muted small">{f.nfl}{f.inj ? ` · ${f.inj}` : ''}</span>
           <div className="small muted">Better this season than your {ordinalN(NEED[f.pos] ?? 1)} {f.pos} by {Math.round(gain).toLocaleString()} value{f.recent != null ? ` · ${num(f.recent)} pts lately` : ''}</div></div>
           <span className="mono small">{Math.round(win(f.pid)).toLocaleString()}</span></div>
       )) : <p className="small muted" style={{ margin: '4px 0' }}>No free agent beats the players you’d start right now. Check back after injuries and waivers.</p>}
-      {drop.length > 0 && <p className="small" style={{ margin: '8px 0 0' }}><b>Drop candidates:</b> {drop.map((d, i) => <span key={d.id}>{i > 0 && ', '}<Link to={`/explore/player/${d.id}`}>{playerName(players, d.id)}</Link> ({Math.round(d.v)})</span>)}</p>}
+      {drop.length > 0 && <p className="small" style={{ margin: '8px 0 0' }}><b>Drop candidates:</b> {drop.map((d, i) => <span key={d.id}>{i > 0 && ', '}<Link to={`/explore/player/${d.id}`}>{playerName(players, d.id)}</Link> ({int(d.v)})</span>)}</p>}
       <p className="muted small" style={{ margin: '4px 0 0' }}>Compares each free agent’s this-season value with the weakest player you’d start at his position (2 QB, 4 RB, 5 WR, 2 TE with the flex spots). Suggestions only; claims happen in Sleeper.</p>
     </section>
   );

@@ -2,7 +2,7 @@ import { liveParams } from '../lib/query';
 // Hall of Fame: Trophy room, Seasons vault, Rivalries and the Record book.
 // Champions, Toilet Bowl losers and punishments come from the league history file (src/data/history.ts);
 // game results come from Sleeper. Graphics are drawn here: no photos or outside artwork.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { HISTORY } from '../data/history';
 import { PEOPLE, FOUNDED, type PersonId } from '../data/league';
@@ -13,7 +13,7 @@ import { h2hLink } from '../components/ui';
 import { whole, plural } from '../lib/format';
 import { Skeleton } from '../components/kit';
 import { CoChampions2022, MostTitles } from './Explore';
-import { ManagerShelf } from '../components/Badges';
+import { ManagerShelves } from '../components/Badges';
 import { useUrlSeason } from '../components/nav';
 import { useAwardRows } from '../lib/useAwardRows';
 import { useLeague } from '../lib/context';
@@ -50,7 +50,7 @@ export function RingSvg({ size = 150 }: { size?: number }) {
       <rect x="28" y="14" width="84" height="70" rx="16" fill="url(#rg)" />
       <rect x="38" y="24" width="64" height="50" rx="10" fill="#10243a" />
       {Array.from({ length: 14 }, (_, i) => { const a = (i / 14) * Math.PI * 2; return <circle key={i} cx={70 + Math.cos(a) * 38} cy={49 + Math.sin(a) * 31} r="3" fill="#f4f8ff" />; })}
-      <text x="70" y="55" textAnchor="middle" fontSize="15" fontWeight="900" fontStyle="italic" fill="#ffd56b" fontFamily="sans-serif">GLDL</text>
+      <text x="70" y="55" textAnchor="middle" fontSize="15" fontWeight="900" fill="#ffd56b" fontFamily="sans-serif">GLDL</text>
     </svg>
   );
 }
@@ -59,7 +59,7 @@ export function HelmetSvg({ initials, flip, light }: { initials: string; flip?: 
     <svg viewBox="0 0 120 100" width="120" height="100" aria-hidden="true" className="hof-art" style={flip ? { transform: 'scaleX(-1)' } : undefined}>
       <path d="M14 62 Q12 14 62 10 Q108 10 108 56 L108 70 L74 70 L66 84 L30 84 Q16 80 14 62 Z" fill={light ? '#eef2f6' : '#10243a'} stroke={light ? '#9aa7b4' : '#ffbc43'} strokeWidth="3" />
       <path d="M74 62 L116 62 M80 70 L116 70 M96 56 L96 84" stroke={light ? '#10243a' : '#ffbc43'} strokeWidth="4" fill="none" />
-      <text x="52" y="52" textAnchor="middle" fontSize="26" fontWeight="900" fontStyle="italic" fill={light ? '#10243a' : '#ffbc43'} fontFamily="sans-serif" style={flip ? { transform: 'scaleX(-1)', transformOrigin: '52px 44px' } : undefined}>{initials}</text>
+      <text x="52" y="52" textAnchor="middle" fontSize="26" fontWeight="900" fill={light ? '#10243a' : '#ffbc43'} fontFamily="sans-serif" style={flip ? { transform: 'scaleX(-1)', transformOrigin: '52px 44px' } : undefined}>{initials}</text>
     </svg>
   );
 }
@@ -82,11 +82,13 @@ const hasP = (side: Game['a'], p: PersonId) => side.people.includes(p);
 export default function HallOfFame() {
   const [sp, setSp] = useSearchParams();
   const tab = (TABS.find(([k]) => k === sp.get('tab'))?.[0] ?? 'trophy') as HTab;
-  const all = useAll();
+  const all = useAll(), bar = useRef<HTMLDivElement>(null);
+  // on a phone the row scrolls: keep the open tab in sight
+  useEffect(() => { bar.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'center' }); }, [tab]);
   return (<>
     <div className="hof">
       <header className="hof-head"><h1>Hall of Fame</h1><span className="hof-est">Est. {FOUNDED}</span>
-        <div className="hof-tabrow"><div className="hof-tabs" role="tablist">{TABS.filter(([k]) => k !== 'records').map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => { const n = liveParams(sp); if (k === 'trophy') n.delete('tab'); else n.set('tab', k); n.delete('y'); n.delete('part'); setSp(n, { replace: true }); }}>{l}</button>)}</div><Link className="hof-tablink" to="/explore/records">Record book ›</Link></div>
+        <div className="hof-tabrow"><div className="hof-tabs" role="tablist" ref={bar}>{TABS.filter(([k]) => k !== 'records').map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => { const n = liveParams(sp); if (k === 'trophy') n.delete('tab'); else n.set('tab', k); n.delete('y'); n.delete('part'); setSp(n, { replace: true }); }}>{l}</button>)}<Link className="hof-tablink" to="/explore/records">Record book ›</Link></div></div>
       </header>
       {tab === 'trophy' && <TrophyRoom />}
       {tab === 'seasons' && <SeasonVault games={all.data?.games} seasons={all.data?.seasons} />}
@@ -137,18 +139,16 @@ function TrophyRoom() {
       <MostTitlesBox />
       <PunishmentWatch />
       <AwardWinnersSection />
-      {/* every current manager's trophy shelf, most decorated first (Dec 2026 refinement) */}
       <section>
         <h2 className="hof-h2">Trophy shelves</h2>
         <p className="small" style={{ marginTop: -4 }}>Titles, records held, points crowns, top-score weeks and milestones, all from real results. Tap a name for the manager page.</p>
-        <div className="hof-shelves">{PEOPLE.filter((p) => !p.former).map((p) => (
-          <div key={p.id} className="hof-shelf"><Link to={`/explore/manager/${p.id}`} className="hof-shelf-nm">{p.name}</Link><ManagerShelf person={p.id} empty="Nothing on the shelf yet." /></div>
-        ))}</div>
+        <ManagerShelves people={NOW_HERE} />
       </section>
     </>
   );
 }
 
+const NOW_HERE = PEOPLE.filter((p) => !p.former);
 /** The current season's Toilet Bowl punishment: who could still lose it, or who owes it and how long they have. */
 function PunishmentWatch() {
   const { current, games } = useLeague();
@@ -318,7 +318,7 @@ function MostTitlesBox() {
 /** The season-by-season record book, shown on the record book page (Dec 2026). */
 export function HallRecordBook() {
   const all = useAll();
-  return all.data ? <RecordBook games={all.data.games} /> : <Skeleton rows={4} />;
+  return all.data ? <div className="hof"><RecordBook games={all.data.games} /></div> : <Skeleton rows={4} />; // the Hall's gold on navy, wherever it sits
 }
 
 function RecordBook({ games }: { games: Game[] }) {
@@ -344,7 +344,7 @@ function RecordBook({ games }: { games: Game[] }) {
         <BookSvg />
       </section>
       <h2 className="hof-h2 center">Scoring leaders</h2>
-      <ol className="leaders">{byPf.slice(0, 5).map((r, i) => <li key={r.people.join()}><b>{i + 1}</b><span>{names(r.people)}</span><em>{whole(r.pf)}</em></li>)}</ol>
+      <ol className="hof-ldr">{byPf.slice(0, 5).map((r, i) => <li key={r.people.join()}><b>{i + 1}</b><span>{names(r.people)}</span><em>{whole(r.pf)}</em></li>)}</ol>
       <div className="hof-pair">
         <section><div className="hof-kicker">Best record</div><div className="hof-big sm">{bestRec[0].w}–{bestRec[0].l}{bestRec[0].t ? `–${bestRec[0].t}` : ''}</div>{topRec.map((r) => <div key={r.people.join()} className="hof-nm sm">{names(r.people)}</div>)}</section>
         <section><div className="hof-kicker">{isCur ? 'Active win streak' : 'Longest win streak'}</div><div className="hof-big sm">{st[0][streakKey]} win{st[0][streakKey] === 1 ? '' : 's'}</div>{st[0][streakKey] > 0 ? topSt.map((r) => <div key={r.people.join()} className="hof-nm sm">{names(r.people)}</div>) : <div className="small">No one is on a streak</div>}</section>

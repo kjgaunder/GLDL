@@ -9,9 +9,7 @@ import { noGameScores } from '../lib/history';
 import { managerBadges, playerBadges, playerFeats, teamSeasonBadges, type Badge, type BadgeIcon } from '../lib/badges';
 import { managerAwardBadges, playerAwardBadges, teamAwardBadges } from '../lib/awardWinners';
 import { useAwardRows } from '../lib/useAwardRows';
-import { standings, teamPeopleLabel, type Game, type SeasonData } from '../lib/model';
-import { ordinal, whole } from '../lib/format';
-import { ShareButton } from './ShareButton';
+import { teamPeopleLabel, type SeasonData } from '../lib/model';
 import type { PersonId } from '../data/league';
 import { Crown, Fire, Lightning, Star, ChartBar, Trophy } from './icons';
 
@@ -56,6 +54,18 @@ function withAwards(badges: Badge[], awards: Badge[]) {
   return [...badges.slice(0, at), ...awards, ...badges.slice(at)];
 }
 
+/** Every current manager's shelf; the ones still waiting for a first trophy share one line. */
+export function ManagerShelves({ people }: { people: { id: PersonId; name: string }[] }) {
+  const { all, rows, extra } = useBadgeInputs(), { current } = useLeague(), awards = useAwardRows();
+  const l = useMemo(() => (all.data ? people.map((p) => ({ p, b: withAwards(managerBadges(p.id, rows, all.data!.games, extra, current.data ? { season: current.data.season } : undefined), managerAwardBadges(awards, p.id)) })) : []), [all.data, rows, extra, current.data, awards, people]);
+  const none = l.filter((x) => !x.b.length);
+  return (
+    <>
+      <div className="hof-shelves">{l.filter((x) => x.b.length).map(({ p, b }) => <div key={p.id} className="hof-shelf"><Link to={`/explore/manager/${p.id}`} className="hof-shelf-nm">{p.name}</Link><TrophyShelf badges={b} /></div>)}</div>
+      {none.length > 0 && <p className="small">Still waiting for a first trophy: {none.map(({ p }, i) => <span key={p.id}>{i ? (i === none.length - 1 ? ' and ' : ', ') : ''}<Link to={`/explore/manager/${p.id}`}>{p.name}</Link></span>)}.</p>}
+    </>
+  );
+}
 export function ManagerShelf({ person, empty }: { person: PersonId; empty?: string }) {
   const { all, rows, extra } = useBadgeInputs();
   const { current } = useLeague();
@@ -78,23 +88,6 @@ export function TeamShelf({ sd, rid, isCurrent, light }: { sd: SeasonData; rid: 
   return <TrophyShelf badges={badges} title={`${sd.season} trophy shelf`} light={light} />;
 }
 
-/** The team page's share button: the season on one card (record, rank, points, every result, top badges). */
-export function TeamShare({ sd, rid, games, isCurrent }: { sd: SeasonData; rid: number; games: Game[]; isCurrent?: boolean }) {
-  const badges = useTeamBadges(sd, rid, isCurrent);
-  const t = sd.teams.find((x) => x.rosterId === rid);
-  if (!t) return null;
-  return <ShareButton make={() => {
-    const mine = games.filter((g) => g.season === sd.season && g.final && (g.a.rosterId === rid || g.b.rosterId === rid)).sort((a, b) => a.weeks[0] - b.weeks[0]);
-    const form = mine.map((g) => { const me = g.a.rosterId === rid ? g.a : g.b, op = me === g.a ? g.b : g.a; return me.points > op.points ? 'W' as const : me.points < op.points ? 'L' as const : 'T' as const; });
-    const reg = games.filter((g) => g.season === sd.season && g.type === 'regular');
-    const rank = reg.some((g) => g.final) ? standings(sd.teams, reg).overall.findIndex((r) => r.team.rosterId === rid) + 1 : 0;
-    const pfRank = 1 + sd.teams.filter((x) => x.pf > t.pf).length;
-    return { kicker: `${sd.season} season · ${teamPeopleLabel(t.people)}`, title: t.teamName,
-      stats: [{ value: `${t.wins}–${t.losses}${t.ties ? `–${t.ties}` : ''}`, label: 'record' }, ...(rank ? [{ value: ordinal(rank), label: 'overall' }] : []), { value: whole(t.pf), label: `points for · ${ordinal(pfRank)}` }],
-      form, badges: badges.filter((b) => b.tier !== 'shame').map((b) => b.label), file: `GLDL ${sd.season} ${t.teamName}` };
-  }} />;
-}
-
 export function usePlayerBadges(pid: string) {
   const { all, rows } = useBadgeInputs();
   const moves = useMoves(all.data);
@@ -108,20 +101,3 @@ export function PlayerShelf({ pid, light }: { pid: string; light?: boolean }) {
   return <TrophyShelf badges={badges} title="Trophy shelf" light={light} />;
 }
 
-/** The player page's share button: his name, his last GLDL weeks and his badges on one card. */
-export function PlayerShare({ pid, name, meta }: { pid: string; name: string; meta: string }) {
-  const { badges, moves } = usePlayerBadges(pid);
-  return <ShareButton make={() => {
-    const wr = moves.data?.wr.filter((w) => w.players.includes(pid)) ?? [];
-    const season = [...new Set(wr.map((w) => w.season))].sort().pop();
-    const weeks = wr.filter((w) => w.season === season);
-    const pts = weeks.map((w) => w.pp[pid] ?? 0);
-    const starts = weeks.filter((w) => w.starters.includes(pid)).length;
-    const stats = weeks.length ? [
-      { value: (pts.reduce((a, b) => a + b, 0) / pts.length).toFixed(1), label: `points a week · ${season}` },
-      { value: String(starts), label: `GLDL start${starts === 1 ? '' : 's'}` },
-      { value: whole(Math.max(...pts)), label: 'best week' },
-    ] : undefined;
-    return { kicker: meta || 'GLDL player', title: name, stats, badges: badges.map((b) => b.label), note: weeks.length ? undefined : 'Not on a GLDL roster yet this season.', file: `GLDL ${name}` };
-  }} />;
-}

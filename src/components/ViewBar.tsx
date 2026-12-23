@@ -3,7 +3,10 @@
 // last choice so the next page opens on the same season and team. Pages whose picker has an "All" choice keep their
 // own default until you change it here.
 import { useEffect, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { useMyTeam } from '../lib/myTeam';
+import { PEOPLE } from '../data/league';
+import { shortLabel } from '../lib/model';
 
 type Kind = 'season' | 'team';
 const LABELS: Record<Kind, string[]> = { season: ['Season'], team: ['Team', 'Manager', 'Owner', 'Who'] };
@@ -35,7 +38,7 @@ function pick(el: HTMLSelectElement, value: string) {
 }
 
 export function ViewBar() {
-  const loc = useLocation();
+  const loc = useLocation(), { me } = useMyTeam();
   const [found, setFound] = useState<Record<Kind, Found | null>>({ season: null, team: null });
   const applied = useRef({ season: '', team: '' });
   useEffect(() => {
@@ -73,11 +76,17 @@ export function ViewBar() {
   }, [loc.pathname]);
   if (!found.season && !found.team) return null;
   const nameOf = (text: string) => (text.match(/\(([^)]+)\)\s*$/)?.[1] ?? text).trim();
+  // the choice reads as a short button ("2026", "Kyle G."); the real picker lies on top of it, so it opens the phone's own list
+  const box = (kind: Kind, f: Found, onPick: (v: string) => void) => {
+    const at = f.opts.find((o) => o.value === f.value)?.text ?? '', text = kind === 'season' ? at.replace(/^Season (?=\d{4}$)/, '') : nameOf(at).split(' & ').every((n) => PEOPLE.some((p) => p.name === n)) ? shortLabel(nameOf(at)) : at;
+    return <span className="vb-pick"><b aria-hidden="true">{text}</b><select aria-label={`Viewing ${kind}`} value={f.value} onChange={(e) => onPick(e.target.value)}>{f.opts.map((o) => <option key={o.value} value={o.value}>{o.text}</option>)}</select></span>;
+  };
   return (
     <div className="vb" role="group" aria-label="Viewing">
-      <span className="vb-lbl">Viewing</span>
-      {found.season && <select aria-label="Viewing season" value={found.season.value} onChange={(e) => { pick(found.season!.el, e.target.value); save({ season: e.target.value }); }}>{found.season.opts.map((o) => <option key={o.value} value={o.value}>{o.text}</option>)}</select>}
-      {found.team && <select aria-label="Viewing team" value={found.team.value} onChange={(e) => { pick(found.team!.el, e.target.value); const o = found.team!.opts.find((x) => x.value === e.target.value); if (o && !/^all\b/i.test(o.text)) save({ team: nameOf(o.text) }); }}>{found.team.opts.map((o) => <option key={o.value} value={o.value}>{o.text}</option>)}</select>}
+      {found.season && box('season', found.season, (v) => { pick(found.season!.el, v); save({ season: v }); })}
+      {found.team && box('team', found.team, (v) => { pick(found.team!.el, v); const o = found.team!.opts.find((x) => x.value === v); if (o && !/^all\b/i.test(o.text)) save({ team: nameOf(o.text) }); })}
+      {/* until the site knows whose team to show, tools open on the first one in the list; ask once, right where it matters */}
+      {found.team && !me && <Link to="/my" className="vb-my">Set your team</Link>}
     </div>
   );
 }

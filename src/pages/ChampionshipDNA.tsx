@@ -9,7 +9,7 @@ import { playerName, playerPositions } from '../lib/allData';
 import { personName, teamPeopleLabel, shortName, shortTeam } from '../lib/model';
 import { rings, streakOf, teamSeasons, titleRuns, type Ring, type TeamSeason, type TitleRun } from '../lib/seasonTeams';
 import { acquisitions, originAt, ORIGIN_LABEL, pointSources, type Origin } from '../lib/origins';
-import { gameHref } from '../lib/gameLink';
+import { gameHref } from '../lib/games';
 import { usePageTab, useTabHref } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
@@ -45,7 +45,7 @@ export default function ChampionshipDNA() {
           <select aria-label="To season" value={to} onChange={(e) => set('to', e.target.value)}>{years.map((y) => <option key={y} value={y}>To {y}</option>)}</select>
           <select aria-label="Position" value={pos} onChange={(e) => set('pos', e.target.value || null)}><option value="">All positions</option>{['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map((p) => <option key={p}>{p}</option>)}</select>
         </div>
-        {tab === 'title' && <TitleTeams runs={runs} keep={(p) => !pos || posOf(p)[0] === pos} players={players.data} moves={moves.data} raw={all.data.raw} />}
+        {tab === 'title' && <TitleTeams runs={runs} keep={(p) => !pos || posOf(p)[0] === pos} players={players.data} moves={moves.data} />}
         {tab === 'compare' && <Compare runs={runs} ts={ts} players={players.data} moves={moves.data} posOf={posOf} a={sp.get('a')} b={sp.get('b')} set={set} />}
         {tab === 'repeat' && <Repeat runs={runs} keep={(p) => !pos || posOf(p)[0] === pos} players={players.data} />}
       </>}
@@ -75,7 +75,7 @@ function Built({ runs, moves, mode }: { runs: TitleRun[]; moves: ReturnType<type
   );
 }
 
-function TitleTeams({ runs, keep, players, moves, raw }: { runs: TitleRun[]; keep: (p: string) => boolean; players: Pl; moves: ReturnType<typeof useMoves>['data']; raw: Parameters<typeof gameHref>[1] extends infer R ? Record<string, { raw: NonNullable<R> }> : never }) {
+function TitleTeams({ runs, keep, players, moves }: { runs: TitleRun[]; keep: (p: string) => boolean; players: Pl; moves: ReturnType<typeof useMoves>['data'] }) {
   const tabHref = useTabHref();
   const [sort, setSort] = useState<'titles' | 'finals' | 'points'>('titles');
   const [sel, setSel] = useState<string | null>(null);
@@ -94,7 +94,7 @@ function TitleTeams({ runs, keep, players, moves, raw }: { runs: TitleRun[]; kee
           {rs.slice(0, count).map((r) => <button key={r.pid} role="row" className={`sob-row nm ${x === r ? 'sel' : ''}`} onClick={() => setSel(r.pid)}><span><b>{playerName(players, r.pid)}</b></span><span>{r.titles.length}</span><span>{r.finals}</span><span>{r.managers}</span></button>)}
         </div>
         {rs.length > count && <button className="linkish" onClick={() => setCount(count + 30)}>All title starters ({rs.length}) ›</button>}
-        {x && <RingCard r={x} players={players} runs={runs} raw={raw} />}
+        {x && <RingCard r={x} players={players} runs={runs} />}
       </>}
       <div className="sob-h"><h2 className="ww-h">How champions were built</h2><select aria-label="Which starters" value={mode} onChange={(e) => setMode(e.target.value as 'final')}><option value="final">Final starters</option><option value="season">Whole-season starters</option></select></div>
       <Built runs={runs} moves={moves} mode={mode} />
@@ -104,7 +104,7 @@ function TitleTeams({ runs, keep, players, moves, raw }: { runs: TitleRun[]; kee
 }
 const sum = (r: Ring) => r.titles.reduce((t, x) => t + x.pts, 0);
 
-function RingCard({ r, players, runs, raw }: { r: Ring; players: Pl; runs: TitleRun[]; raw: Record<string, { raw: Record<number, import('../lib/sleeper').SMatchup[]> }> }) {
+function RingCard({ r, players, runs }: { r: Ring; players: Pl; runs: TitleRun[] }) {
   const pos = playerPositions(players, r.pid)[0] ?? (/^[A-Z]{2,3}$/.test(r.pid) ? 'DEF' : '');
   const streak = streakOf(r.titles.map((t) => t.season));
   const lost = runs.filter((x) => x.runnerStarters.some((s) => s.pid === r.pid));
@@ -112,7 +112,7 @@ function RingCard({ r, players, runs, raw }: { r: Ring; players: Pl; runs: Title
     <div className="card sob-detail">
       <h3><Link to={`/explore/player/${r.pid}`}>{playerName(players, r.pid)}</Link> {pos && <span className={`pos ${pos}`}>{pos}</span>}</h3>
       <div className="bye-tbl"><span className="hd">Final</span><span className="hd">Manager</span><span className="hd">Points</span>
-        {[...r.titles].sort((a, b) => b.season.localeCompare(a.season)).map((t) => { const run = runs.find((x) => x.season === t.season)!; return <span key={t.season} className="bye-g"><Link to={gameHref(run.game, raw[t.season]?.raw)}>{t.season}</Link><span>{teamPeopleLabel(t.people)}</span><b>{whole(t.pts)}</b></span>; })}
+        {[...r.titles].sort((a, b) => b.season.localeCompare(a.season)).map((t) => { const run = runs.find((x) => x.season === t.season)!; return <span key={t.season} className="bye-g"><Link to={gameHref(run.game)}>{t.season}</Link><span>{teamPeopleLabel(t.people)}</span><b>{whole(t.pts)}</b></span>; })}
       </div>
       <p className="sob-say">{r.titles.length === 1 ? 'One title' : `${plural(r.titles.length, 'title')}`}{streak > 1 ? `, ${streak} in a row` : ''}{r.managers > 1 ? ` with ${r.managers} different managers` : ''}.{lost.length ? ` Also started in ${lost.length} losing final${lost.length === 1 ? '' : 's'} (${lost.map((x) => x.season).join(', ')}).` : ''}</p>
     </div>

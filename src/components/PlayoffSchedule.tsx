@@ -27,12 +27,12 @@ export function PlayoffSchedule({ pid, compact }: { pid: string; compact?: boole
     const tone = rk == null ? '' : rk <= Math.ceil(A!.teams / 3) ? 'good' : rk > A!.teams - Math.ceil(A!.teams / 3) ? 'bad' : '';
     return <div key={r.w} className={`po-sched ${tone}`}><span className="small muted">Week {r.w}</span><b>{!r.any ? '—' : r.opp ? `${r.home ? 'vs' : '@'} ${r.opp}` : 'BYE'}</b>{rk != null && v != null && <span className="small">{whole(v)} to {pos}s · #{rk}</span>}</div>;
   });
-  if (compact) return <div><div className="ww-sub">GLDL playoff weeks</div><div className="po-row">{cells}</div></div>;
+  if (compact) return <div><div className="ww-sub">GLDL playoff weeks</div><div className="posch">{cells}</div></div>;
   return (
     <section className="card pad">
       <h3 style={{ marginTop: 0 }}>Fantasy playoff schedule</h3>
-      <div className="po-row">{cells}</div>
-      <div className="small muted">His NFL games in the GLDL playoff weeks ({start}–{start + 2}). {['QB', 'RB', 'WR', 'TE'].includes(pos) ? `Under each: the fantasy points per game that defense has allowed to ${pos}s this season (GLDL scoring) and its rank, #1 giving up the most. Green is one of the easier third, red the toughest third.` : ''} Past results, not a forecast.</div>
+      <div className="posch">{cells}</div>
+      <div className="small muted">NFL games in the GLDL playoff weeks ({start}–{start + 2}). {['QB', 'RB', 'WR', 'TE'].includes(pos) ? `Under each: the fantasy points per game that defense has allowed to ${pos}s this season (GLDL scoring) and its rank, #1 giving up the most. Green is one of the easier third, red the toughest third.` : ''} Past results, not a forecast.</div>
     </section>
   );
 }

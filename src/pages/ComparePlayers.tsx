@@ -1,7 +1,7 @@
 import { liveParams } from '../lib/query';
 // Compare up to three players side by side: value, age, team, scoring by season and week-by-week points.
+import { PlayerPicker } from '../components/PlayerPicker';
 import { colsFor, liveCols, showStat } from '../lib/posStats';
-import { useMemo, useState } from 'react';
 import { BarKey, Bars } from '../components/Bars';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useLeague } from '../lib/context';
@@ -26,15 +26,8 @@ export default function ComparePlayers() {
   const last = cur ? Number(cur.season) : 2026;
   const seasons = [last - 2, last - 1, last].map(String);
   const [season, setSeason] = useUrlSeason(String(last), seasons);
-  const [q, setQ] = useState('');
   const players = V.players.data;
   const setIds = (xs: string[]) => setSp((p) => { const n = liveParams(p); if (xs.length) n.set('p', xs.join(',')); else n.delete('p'); return n; }, { replace: true });
-  const hits = useMemo(() => {
-    if (!players || q.trim().length < 2) return [];
-    const t = q.trim().toLowerCase();
-    return Object.entries(players).filter(([id, p]) => !ids.includes(id) && ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].includes(p.position ?? '') && `${p.full_name ?? `${p.first_name} ${p.last_name}`}`.toLowerCase().includes(t))
-      .sort((a, b) => (V.vals?.get(b[0])?.trade ?? 0) - (V.vals?.get(a[0])?.trade ?? 0)).slice(0, 8);
-  }, [players, q, ids, V.vals]);
   const sc = cur?.league.scoring_settings ?? {};
   const seasonLines = useAsync(async () => Promise.all(seasons.map((s) => sleeper.seasonStats(s).then((r) => r.data).catch(() => []))), [seasons.join()]);
   const weekly = useAsync(async () => Promise.all(ids.map((id) => sleeper.playerWeekly(id, season).then((r) => r.data).catch(() => null))), [ids.join(), season]);
@@ -60,17 +53,13 @@ export default function ComparePlayers() {
   return (
     <>
       <div className="pagehead"><div><div className="eyebrow">Players</div><h1>Compare players</h1></div></div>
-      <div className="card pad" style={{ marginBottom: 10 }}>
-        <div className="chips" style={{ alignItems: 'center' }}>
-          {ids.map((id, i) => <span key={id} className="chip on" style={{ background: COLORS[i], borderColor: COLORS[i] }}>{playerName(players, id)} <button aria-label="Remove" onClick={() => setIds(ids.filter((x) => x !== id))} style={{ background: 'none', border: 0, color: 'inherit', cursor: 'pointer' }}>×</button></span>)}
-          {ids.length < 3 && <input type="search" placeholder="Add a player…" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1, minWidth: 160 }} />}
-        </div>
-        {hits.length > 0 && <div style={{ marginTop: 6 }}>{hits.map(([id, p]) => <button key={id} className="search-hit" style={{ display: 'flex', width: '100%', justifyContent: 'space-between', background: 'none', border: 0, padding: '6px 4px', cursor: 'pointer', color: 'inherit', font: 'inherit' }} onClick={() => { setIds([...ids, id]); setQ(''); }}><span><span className={`pos ${p.position}`}>{p.position}</span> {playerName(players, id)} <span className="muted small">{p.team ?? 'FA'}</span></span><span className="mono small">{Math.round(V.vals?.get(id)?.trade ?? 0) || ''}</span></button>)}</div>}
+      <div className="pp-sel" style={{ marginBottom: 12 }}>
+        {[0, 1, 2].slice(0, Math.min(3, ids.length + 1)).map((i) => <PlayerPicker key={i} label={i === 0 ? 'Player' : 'Compare with'} placeholder="Add a player" none={ids[i] ? 'Remove' : undefined} color={ids[i] ? COLORS[i] : undefined} pid={ids[i]} exclude={ids.filter((_, k) => k !== i)} onPick={(v) => setIds(v ? Object.assign([...ids], { [i]: v }) : ids.filter((_, k) => k !== i))} />)}
       </div>
       {!ids.length ? <div className="card empty">Add two or three players to compare them.</div> : !players ? <Skeleton rows={5} /> : (
         <>
           <div className="tbl-wrap card"><table className="tbl" data-nosort>
-            <thead><tr><th></th>{ids.map((id, i) => <th key={id} style={{ color: COLORS[i] }}><Link to={`/explore/player/${id}`} style={{ color: 'inherit' }}>{playerName(players, id)}</Link></th>)}</tr></thead>
+            <thead><tr><th></th>{ids.map((id, i) => <th key={id} style={{ color: '#fff', boxShadow: `inset 0 4px 0 ${COLORS[i]}` }}><Link to={`/explore/player/${id}`} style={{ color: 'inherit' }}>{playerName(players, id)}</Link></th>)}</tr></thead>
             <tbody>{rows.map(([k, f]) => <tr key={k}><td className="muted small">{k}</td>{ids.map((id) => <td key={id}>{f(id)}</td>)}</tr>)}</tbody>
           </table></div>
           <section className="card pad" style={{ marginTop: 12 }}>

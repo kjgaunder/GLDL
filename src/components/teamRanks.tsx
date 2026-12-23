@@ -1,13 +1,16 @@
 import { plural } from '../lib/format';
 // Team ranks for the Dynasty power views: eight rankings out of the league, from the site's player values
-// (RosterAudit-based) and real rosters and picks. Tags come from the Win now and Long term ranks.
-import { useMemo, useState } from 'react';
+// (RosterAudit-based) and real rosters and picks. Each team's direction comes from lib/direction, the site's one rule.
+import { Fragment, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useFinder, startersOf } from '../pages/TradeFinder';
 import { needsOf } from '../lib/tradeFinder';
 import { MAX_KEEPERS } from '../pages/Keepers';
-import { teamPeopleLabel, type Team } from '../lib/model';
-import { Skeleton } from './kit';
+import { shortTeam, type Team } from '../lib/model';
+import { useMyPerson } from '../lib/gameday';
+import { Skeleton, TeamBadge } from './kit';
+import { direction } from '../lib/direction';
+import { cap } from '../lib/pronoun';
 
 export const RANKS = [
   ['win', 'Win now', 'Best 11-man lineup by this-season value'],
@@ -20,14 +23,6 @@ export const RANKS = [
   ['keepers', 'Keepers', `Trade value of the best ${plural(MAX_KEEPERS, 'player')} (the keeper limit)`],
 ] as const;
 export type RankKey = (typeof RANKS)[number][0];
-
-export function tagFor(win: number, long: number, n: number) {
-  if (win <= 2) return ['Title favorite', 'gold'];
-  if (win <= Math.ceil(n * 0.4)) return [long <= 3 ? 'Dynasty powerhouse' : 'Contender', 'green'];
-  if (long <= 3) return ['Building for later', 'blue'];
-  if (win > n * 0.7 && long > n * 0.7) return ['Needs a reset', 'red'];
-  return ['In the middle', 'grey'];
-}
 
 export function useTeamRanks() {
   const { A, teams, strengths, slots } = useFinder();
@@ -52,11 +47,12 @@ export function useTeamRanks() {
         flex: sum(flexPool.map((a) => a.win ?? 0), 4),
         keepers: sum(pl.map((a) => a.value), MAX_KEEPERS),
       };
-      return { t, s, needs: needsOf(strengths.get(t.rosterId), n) };
+      const best = pl.filter((a) => a.pos !== 'K' && a.pos !== 'DEF').sort((a, b) => (b.win ?? 0) - (a.win ?? 0)).slice(0, 9).map((a) => pv(a.id)?.age).filter((x): x is number => x != null);
+      return { t, s, age: best.length >= 6 ? best.reduce((a, b) => a + b, 0) / best.length : null, needs: needsOf(strengths.get(t.rosterId), n) };
     });
     if (raw.every((r) => r.s.win === 0 && r.s.long === 0)) return null; // no player values: ranks would all tie
     const rank = (k: RankKey, v: number) => raw.filter((r) => r.s[k] > v).length + 1;
-    const rows = raw.map((r) => { const rk = Object.fromEntries(RANKS.map(([k]) => [k, rank(k, r.s[k])])) as Record<RankKey, number>; return { ...r, rk, tag: tagFor(rk.win, rk.long, n) }; });
+    const rows = raw.map((r) => { const rk = Object.fromEntries(RANKS.map(([k]) => [k, rank(k, r.s[k])])) as Record<RankKey, number>; return { ...r, rk, dir: direction({ n, win: rk.win, long: rk.long, picks: rk.picks, young: rk.young, coreAge: r.age }) }; });
     return { rows: rows.sort((a, b) => a.rk.win + a.rk.long - (b.rk.win + b.rk.long)), n, season: cur.season };
   }, [cur, A.vals, teams, strengths, slots]);
   return { R, loading: A.loading };
@@ -73,35 +69,41 @@ export function TeamRanksCard({ t }: { t: Team }) {
   const r = R.rows.find((x) => x.t.rosterId === t.rosterId); if (!r) return null;
   return (
     <section>
-      <div className="sechead"><h2>League ranks</h2><span className="eyebrow">Out of {R.n} · estimate</span></div>
-      <div className="card pad"><span className={`dtag ${r.tag[1]}`}>{r.tag[0]}</span><RankTiles rk={r.rk} />
-        <div className="small muted" style={{ marginTop: 8 }}>{r.needs.length ? `Thin at ${r.needs.join(', ')}. ` : ''}From the site’s RosterAudit-based player values and real rosters and picks. <Link to="/teams">All teams ›</Link></div></div>
+      <RankTiles rk={r.rk} />
+      <p className="small muted">{r.needs.length ? `Thin at ${r.needs.join(' and ')}. ` : ''}Out of {R.n}, from the site’s RosterAudit-based player values and real rosters and picks. <Link to="/teams">Every team</Link></p>
     </section>
   );
 }
 
-/** Every team, ranked by Win now plus Long term. */
-const SORTS: [string, string, (rk: Record<RankKey, number>) => number][] = [['overall', 'Overall', (r) => r.win + r.long], ['win', 'Win now', (r) => r.win], ['future', 'Future', (r) => r.long + r.young], ['picks', 'Picks', (r) => r.picks]];
-
+/** Every team on one screen (Dec 23, 2026: this was ten tall cards): six ranks each, shaded best to worst. Tap a
+ *  heading to sort by it, or a team for its thin spots and what you can do about them. */
+const COLS: [RankKey, string][] = [['win', 'Now'], ['long', 'Long'], ['starters', 'Start'], ['depth', 'Depth'], ['young', 'Young'], ['picks', 'Picks']];
+const shade = (r: number, n: number) => { const x = (r - 1) / Math.max(1, n - 1); return x <= 0.5 ? `color-mix(in srgb, var(--ok) ${Math.round((0.5 - x) * 76)}%, transparent)` : `color-mix(in srgb, var(--red) ${Math.round((x - 0.5) * 66)}%, transparent)`; };
 export function DynastyPower() {
-  const { R, loading } = useTeamRanks();
-  const [sort, setSort] = useState('overall');
-  const [tag, setTag] = useState('');
+  const { R, loading } = useTeamRanks(), [me] = useMyPerson();
+  const [sort, setSort] = useState<RankKey | 'all'>('all'), [open, setOpen] = useState<number | null>(null);
+  const by = (rk: Record<RankKey, number>) => (sort === 'all' ? rk.win + rk.long : rk[sort]);
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow">League</div><h1>Dynasty power</h1></div></div>
+      <div className="pagehead"><div><h1>Dynasty power</h1></div></div>
       {!R ? (loading ? <Skeleton rows={6} /> : <div className="card empty">Dynasty power needs player values, which didn’t load.</div>) : <>
-        <p className="small" style={{ marginTop: 0 }}>{R.season} · each team’s rank out of {R.n} on six measures. Tags come from the Win now and Long term ranks. Estimates from the site’s RosterAudit-based values.</p>
-        <div className="seg dp-sort" role="group" aria-label="Sort by">{SORTS.map(([k, l]) => <button key={k} className={sort === k ? 'on' : ''} aria-pressed={sort === k} onClick={() => setSort(k)}>{l}</button>)}</div>
-        <select className="dp-filter" aria-label="Show teams" value={tag} onChange={(e) => setTag(e.target.value)}><option value="">All teams</option>{[...new Set(R.rows.map((r) => r.tag[0]))].map((x) => <option key={x}>{x}</option>)}</select>
-        <div className="dp-list">{R.rows.filter((r) => !tag || r.tag[0] === tag).sort((a, b) => { const f = SORTS.find((x) => x[0] === sort)![2]; return f(a.rk) - f(b.rk); }).map((r) => (
-          <Link key={r.t.rosterId} to={`/team/${R.season}/${r.t.rosterId}`} className={`card pad dp-card dp-${r.tag[1]}`}>
-            <div className="dp-top"><div><b>{teamPeopleLabel(r.t.people)}</b><span className="muted small">{r.t.teamName}</span></div><em>{r.t.wins}–{r.t.losses}{r.t.ties ? `–${r.t.ties}` : ''}</em></div>
-            <span className={`dtag ${r.tag[1]}`}>{r.tag[0]}</span>
-            <RankTiles rk={r.rk} keys={['win', 'long', 'picks', 'starters', 'depth', 'young']} />
-            <span className="small dp-note">{r.needs.length ? `Thin at ${r.needs.join(', ')}` : 'No thin spots'} ›</span>
-          </Link>
-        ))}</div>
+        <table className="evt card">
+          <caption className="sr-only">Each team’s rank out of {R.n} on six measures</caption>
+          <thead><tr><th scope="col"><button type="button" className={sort === 'all' ? 'on' : ''} onClick={() => setSort('all')}>{sort === 'all' ? 'Best now and later' : 'All teams'}</button></th>{COLS.map(([k, l]) => { const full = RANKS.find((x) => x[0] === k)!; return <th key={k} scope="col" aria-sort={sort === k ? 'ascending' : undefined}><button type="button" className={sort === k ? 'on' : ''} title={full[2]} aria-label={`Sort by ${full[1]}`} onClick={() => setSort(k)}>{l}</button></th>; })}</tr></thead>
+          <tbody>{[...R.rows].sort((a, b) => by(a.rk) - by(b.rk) || a.rk.win + a.rk.long - (b.rk.win + b.rk.long)).map((r) => { const id = r.t.rosterId, on = open === id, mine = !!me && r.t.people.includes(me); return (
+            <Fragment key={id}>
+              <tr className={on ? 'on' : ''} data-me={mine || undefined} onClick={() => setOpen(on ? null : id)}>
+                <th scope="row"><button type="button" aria-expanded={on}><TeamBadge people={r.t.people} size="sm" /><span><b>{shortTeam(r.t.people)}</b><small className={`dt-${r.dir.cls}`}>{r.dir.label}</small></span></button></th>
+                {COLS.map(([k]) => <td key={k} style={{ background: shade(r.rk[k], R.n) }}>{r.rk[k]}</td>)}
+              </tr>
+              {on && <tr className="evt-x"><td colSpan={7}>
+                <p><b>{r.t.teamName}</b>, {r.t.wins}–{r.t.losses}{r.t.ties ? `–${r.t.ties}` : ''}. {cap(r.dir.why)}{r.needs.length ? ` Thin at ${r.needs.join(' and ')}.` : ' No thin spots.'}</p>
+                <div><Link className="btn" to={`/team/${R.season}/${id}`}>Open the team</Link>{mine ? <Link className="btn ghost" to={`/trade-center?team=${id}`}>Find a trade</Link> : <Link className="btn ghost" to={`/trade-center?tab=calc&lab-teams=${encodeURIComponent(`${R.rows.find((x) => me && x.t.people.includes(me))?.t.rosterId ?? id},${id}`)}`}>Try a trade</Link>}</div>
+              </td></tr>}
+            </Fragment>
+          ); })}</tbody>
+        </table>
+        <p className="small muted">Ranks out of {R.n}: this season, long term, starters, depth, players 25 and under, and draft picks. Estimates from the site’s RosterAudit-based values with real rosters and picks.</p>
       </>}
     </>
   );

@@ -13,7 +13,7 @@ import { MAX_KEEPERS } from '../lib/keeperRules';
 import { usePageTab } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
-import { margin, whole } from '../lib/format';
+import { int, margin, whole } from '../lib/format';
 import { useOnBlock } from '../components/TradeBlockBits';
 
 type Filter = 'all' | 'bench' | 'young' | 'vet' | 'bubble' | 'contender' | 'rebuild' | 'injury' | 'consolidate';
@@ -105,7 +105,7 @@ function Card({ e, blocked, open, toggle, val, age, usage, players, nm, contende
   const dests = e.fits.filter((f) => f.gain >= 1).slice(0, 3);
   return (
     <div className={`card ${open ? 'open' : ''}`}>
-      <button className="sob-mh" onClick={toggle} aria-expanded={open}><span><b>{playerName(players, e.pid)} · {pos}{blocked && <span className="tag gold ex-block">Owner listed him</span>}</b><small>{nm(e.owner)} · {e.startPct == null ? 'no weeks yet' : `started ${Math.round(e.startPct * 100)}%`} · value {val(e.pid) ? Math.round(val(e.pid)).toLocaleString() : '—'}</small></span><span className="small">+{whole(e.best?.gain ?? 0)}/wk to {e.best ? nm(e.best.rid) : '—'}</span><em>{open ? '▲' : '▼'}</em></button>
+      <button className="sob-mh" onClick={toggle} aria-expanded={open}><span><b>{playerName(players, e.pid)} · {pos}{blocked && <span className="tag gold ex-block">Owner listed him</span>}</b><small>{nm(e.owner)} · {e.startPct == null ? 'no weeks yet' : `started ${Math.round(e.startPct * 100)}%`} · value {val(e.pid) ? int(val(e.pid)).toLocaleString() : '—'}</small></span><span className="small">+{whole(e.best?.gain ?? 0)}/wk to {e.best ? nm(e.best.rid) : '—'}</span><em>{open ? '▲' : '▼'}</em></button>
       {open && <div className="sob-mb">
         <div className="nm-kv">
           <span>Owner</span><b>{nm(e.owner)}</b>
@@ -120,7 +120,7 @@ function Card({ e, blocked, open, toggle, val, age, usage, players, nm, contende
         <h4>Best fits</h4>
         {!dests.length ? <p className="small">No team’s best lineup improves by a point or more.</p> : <div className="card nm-lgl">{dests.map((f) => {
           const back = list.filter((x) => x.owner === f.rid && x.loss <= 1 && val(x.pid) > 0 && Math.abs(val(x.pid) - val(e.pid)) <= Math.max(150, val(e.pid) * 0.3) && e.fits.length).slice(0, 2);
-          return <div key={f.rid} className="nm-lg ex-fit"><span><b>{nm(f.rid)}</b><small>{f.replaces ? `Replaces ${playerName(players, f.replaces)}` : 'Bench depth'}{f.starts ? ' · would start' : ''}{contender(f.rid) ? ' · contender' : ' · rebuilding'}{injured(f.rid, pos) ? ` · injured ${pos} starter` : ''}</small>{back.length > 0 && <small>Could send back: {back.map((x) => `${playerName(players, x.pid)} (${Math.round(val(x.pid)).toLocaleString()})`).join(', ')}</small>}</span><span className="small">cost ~{val(e.pid) ? Math.round(val(e.pid)).toLocaleString() : '—'}</span><Link to={`/trade-center?tab=calc&lab-a=${e.owner}&lab-b=${f.rid}&lab-give=${e.pid}`}>+{margin(f.gain)} ›</Link></div>;
+          return <div key={f.rid} className="nm-lg ex-fit"><span><b>{nm(f.rid)}</b><small>{f.replaces ? `Replaces ${playerName(players, f.replaces)}` : 'Bench depth'}{f.starts ? ' · would start' : ''}{contender(f.rid) ? ' · contender' : ' · rebuilding'}{injured(f.rid, pos) ? ` · injured ${pos} starter` : ''}</small>{back.length > 0 && <small>Could send back: {back.map((x) => `${playerName(players, x.pid)} (${Math.round(val(x.pid)).toLocaleString()})`).join(', ')}</small>}</span><span className="small">cost ~{val(e.pid) ? int(val(e.pid)).toLocaleString() : '—'}</span><Link to={`/trade-center?tab=calc&lab-a=${e.owner}&lab-b=${f.rid}&lab-give=${e.pid}`}>+{margin(f.gain)} ›</Link></div>;
         })}</div>}
       </div>}
     </div>
@@ -133,9 +133,9 @@ function TeamTab({ rid, list, exp, val, players, nm, pos, posOf }: { rid: number
   return (
     <>
       <h2 className="ww-h">{nm(rid)} could move</h2>
-      {!mine.length ? <div className="card empty">Nobody on this roster is expendable right now.</div> : <div className="card nm-lgl">{mine.map((e) => <div key={e.pid} className="nm-lg"><span><b>{playerName(players, e.pid)}</b><small>value {val(e.pid) ? Math.round(val(e.pid)).toLocaleString() : '—'} · best fit {e.best ? nm(e.best.rid) : '—'}</small></span><span /><em>+{whole(e.best?.gain ?? 0)}</em></div>)}</div>}
+      {!mine.length ? <div className="card empty">Nobody on this roster is expendable right now.</div> : <div className="card nm-lgl">{mine.map((e) => <div key={e.pid} className="nm-lg"><span><b>{playerName(players, e.pid)}</b><small>value {val(e.pid) ? int(val(e.pid)).toLocaleString() : '—'} · best fit {e.best ? nm(e.best.rid) : '—'}</small></span><span /><em>+{whole(e.best?.gain ?? 0)}</em></div>)}</div>}
       <h2 className="ww-h">Other teams’ expendables that would help {nm(rid)}</h2>
-      {!wanted.length ? <div className="card empty">None would add 2+ points a week.</div> : <div className="card nm-lgl">{wanted.slice(0, 15).map((e) => { const f = e.fits.find((x) => x.rid === rid)!; return <div key={e.pid} className="nm-lg"><span><b>{playerName(players, e.pid)}</b><small>{nm(e.owner)} · {f.replaces ? `replaces ${playerName(players, f.replaces)}` : 'depth'}</small></span><span className="small">value {val(e.pid) ? Math.round(val(e.pid)).toLocaleString() : '—'}</span><Link to={`/trade-center?tab=calc&lab-a=${e.owner}&lab-b=${rid}&lab-give=${e.pid}`}>+{margin(f.gain)} ›</Link></div>; })}</div>}
+      {!wanted.length ? <div className="card empty">None would add 2+ points a week.</div> : <div className="card nm-lgl">{wanted.slice(0, 15).map((e) => { const f = e.fits.find((x) => x.rid === rid)!; return <div key={e.pid} className="nm-lg"><span><b>{playerName(players, e.pid)}</b><small>{nm(e.owner)} · {f.replaces ? `replaces ${playerName(players, f.replaces)}` : 'depth'}</small></span><span className="small">value {val(e.pid) ? int(val(e.pid)).toLocaleString() : '—'}</span><Link to={`/trade-center?tab=calc&lab-a=${e.owner}&lab-b=${rid}&lab-give=${e.pid}`}>+{margin(f.gain)} ›</Link></div>; })}</div>}
     </>
   );
 }

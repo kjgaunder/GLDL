@@ -19,7 +19,8 @@ export function Storylines({ items, max = 5, title = 'Storylines', empty, loadin
   if (!items) return <section className="sl"><div className="sechead"><h2>{title}</h2></div><div className="card pad muted small">Reading the league’s history…</div></section>;
   const uniq = items.filter((s, i) => items.findIndex((x) => x.text === s.text) === i);
   if (!uniq.length) return empty ? <section className="sl"><div className="sechead"><h2>{title}</h2></div><div className="card pad muted small">{empty}</div></section> : null;
-  const top = uniq.slice(0, max), rest = uniq.slice(max);
+  // the strongest of each kind first, so five stories aren't five versions of the same one
+  const lead = uniq.filter((s, i) => uniq.findIndex((x) => x.cat === s.cat) === i), top = [...lead, ...uniq.filter((s) => !lead.includes(s))].slice(0, max), rest = uniq.filter((s) => !top.includes(s));
   const groups = [...new Set(rest.map((s) => s.cat))] as Cat[];
   return (
     <section className="sl">

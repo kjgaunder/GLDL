@@ -9,7 +9,7 @@ import { margin, whole, plural } from '../lib/format';
 import type { SMatchup } from '../lib/sleeper';
 
 interface Side { people: string[]; starters: string[] }
-export function NemesisWatch({ games, raw, a, b, before, players }: { games: Game[]; raw: Record<string, { raw: Record<number, SMatchup[]> }>; a: Side; b: Side; before: { season: string; week: number }; players: Parameters<typeof playerName>[0] }) {
+export function NemesisWatch({ games, raw, a, b, before, players, scored }: { games: Game[]; raw: Record<string, { raw: Record<number, SMatchup[]> }>; a: Side; b: Side; before: { season: string; week: number }; players: Parameters<typeof playerName>[0]; /** a finished game's points, to show how it went */ scored?: Map<string, number> }) {
   const starts = useMemo(() => allStarts(games.filter((g) => g.season < before.season || (g.season === before.season && g.weeks[g.weeks.length - 1] < before.week)), raw), [games, raw, before.season, before.week]);
   const rows = [[a, b], [b, a]].flatMap(([me, opp]) => {
     const p = me.people[0]; if (!p) return [];
@@ -18,11 +18,11 @@ export function NemesisWatch({ games, raw, a, b, before, players }: { games: Gam
   if (!rows.length) return null;
   return (
     <section className="card nw">
-      <h3>Nemesis watch</h3>
+      <h3>{scored ? 'Nemeses going in' : 'Nemesis watch'}</h3>
       {rows.map(({ x, p }) => (
-        <Link key={x.pid + p} to={`/explore/heartbreak?tab=nem-against&who=${p}&nem-type=all`} className="nm-lg"><span><b>{playerName(players, x.pid)}</b><small>vs {personName(p)} · {plural(x.games, 'start')}</small></span><span className="small">{whole(x.ppg)} vs {whole(x.otherPpg!)} PPG elsewhere</span><em className="down">+{margin(x.diff!)}</em></Link>
+        <Link key={x.pid + p} to={`/explore/heartbreak?tab=nem-against&who=${p}&nem-type=all`} className="nm-lg"><span><b>{playerName(players, x.pid)}</b><small>{scored ? `Against ${personName(p)}, ${plural(x.games, 'start')} by then. Scored ${whole(scored.get(x.pid) ?? 0)} this time` : `Against ${personName(p)}, ${plural(x.games, 'start')}`}</small></span><span className="small">{whole(x.ppg)} vs {whole(x.otherPpg!)} PPG elsewhere</span><em className="down">+{margin(x.diff!)}</em></Link>
       ))}
-      <p className="small muted">Past GLDL starts only. A hot streak against one team, not a prediction.</p>
+      <p className="small muted">GLDL starts before this week only. A pattern against one team, not a prediction.</p>
     </section>
   );
 }

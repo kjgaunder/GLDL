@@ -5,15 +5,16 @@ import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAll, usePlayers } from './exploreData';
 import { useLeague } from '../lib/context';
+import { PlayerPicker } from '../components/PlayerPicker';
 import { useMyPerson } from '../lib/gameday';
-import { useAsync } from '../lib/hooks';
+import { arrived, useAfter } from '../lib/hooks';
 import { sleeper } from '../lib/sleeper';
 import { fantasyPoints } from '../lib/scoring';
 import { playerName, playerPositions } from '../lib/allData';
 import { DEFAULT_T, MIN_GAP, chanceOf, forecast, history, validate, type Forecast, type Hist, type Thresholds } from '../lib/boom';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
-import { whole, pct } from '../lib/format';
+import { plural, whole, pct } from '../lib/format';
 
 const TKEY = 'gldl.boom.t';
 function loadT(): Thresholds { try { return { ...DEFAULT_T, ...JSON.parse(localStorage.getItem(TKEY) ?? '{}') }; } catch { return DEFAULT_T; } }
@@ -23,7 +24,7 @@ export function useBoomData(pid: string | null) {
   const all = useAll();
   const { current, week } = useLeague();
   const cur = current.data;
-  return useAsync(async () => {
+  return useAfter(all, (cur && all.data) || !pid, async () => {
     if (!pid || !cur || !all.data) return null;
     const seasons = [cur.season, String(+cur.season - 1), String(+cur.season - 2)];
     const sc = (s: string) => (all.data!.seasons.find((x) => x.season === s) ?? cur).league.scoring_settings ?? {};
@@ -61,7 +62,8 @@ export function BoomCard({ pid }: { pid: string }) {
   const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
   const sorted = [...h].sort((a, b) => a.season.localeCompare(b.season) || a.week - b.week);
   const roll = (n: number) => sorted.map((_, i) => (i + 1 >= n ? avg(sorted.slice(i + 1 - n, i + 1).map((x) => x.actual)) : null));
-  const r4 = roll(4), r8 = roll(8), maxA = Math.max(1, ...sorted.map((x) => x.actual));
+  const r4 = roll(4), r8 = roll(8), maxA = Math.max(1, ...sorted.map((x) => x.actual)), minA = Math.min(0, ...sorted.map((x) => x.actual)); // defenses can score below zero
+  const yAt = (v: number) => 59 - ((v - minA) / (maxA - minA)) * 58;
   return (
     <section className="card bb">
       <h3>Boom or bust{f ? ` · Week ${week}` : ''}</h3>
@@ -70,23 +72,22 @@ export function BoomCard({ pid }: { pid: string }) {
         <div className="nm-kv">
           <span>Projected</span><b>{whole(f.proj)}</b>
           <span>Floor · median · ceiling</span><b>{whole(f.floor)} · {whole(f.median)} · {whole(f.ceiling)}</b>
-          <span>Confidence</span><b>{f.confidence} ({f.n} past weeks with a projection)</b>
+          <span>Confidence</span><b>{f.confidence}, from {plural(f.n, 'week')}</b>
         </div>
         <label className="bb-target"><span>Chance of at least</span><input type="number" step={0.5} value={target} placeholder={whole(f.proj)} onChange={(e) => setTarget(e.target.value)} aria-label="Target points" /><b>{pct(chanceOf(f, target === '' ? f.proj : Number(target)))}</b></label>
-      </> : <p className="small">No projection for him this week (bye, injury or offseason). History below.</p>}
+      </> : <p className="small">No projection this week (bye, injury or offseason). History below.</p>}
       <div className="nm-kv">
         <span>Actual boom · bust rate</span><b>{pct(H.boomRate)} · {pct(H.bustRate)}</b>
-        <span>Within the expected range (consistency)</span><b>{pct(H.consistency)}</b>
-        <span>Week-to-week swing (volatility)</span><b>±{whole(H.sd)}</b>
+        <span>Weeks within the expected range</span><b>{pct(H.consistency)}</b>
+        <span>Week-to-week swing</span><b>±{whole(H.sd)}</b>
         <span>Longest boom · bust streak</span><b>{H.boomStreak} · {H.bustStreak}</b>
         <span>Home · away average</span><b>{avg(home.map((x) => x.actual)) == null ? '—' : whole(avg(home.map((x) => x.actual))!)} · {avg(away.map((x) => x.actual)) == null ? '—' : whole(avg(away.map((x) => x.actual))!)}</b>
-        <span>As a favorite or underdog</span><b>Not available (no betting lines in the data)</b>
       </div>
-      {v && <p className="small">Checked on his {v.n} past weeks (each predicted without itself): predicted boom {pct(v.predBoom)}, actual {pct(v.actBoom)}; predicted bust {pct(v.predBust)}, actual {pct(v.actBust)}.</p>}
+      {v && <p className="small">Checked on {v.n} past weeks (each predicted without itself): predicted boom {pct(v.predBoom)}, actual {pct(v.actBoom)}; predicted bust {pct(v.predBust)}, actual {pct(v.actBust)}.</p>}
       {sorted.length > 3 && <><h4>Results and 4- and 8-week averages</h4>
         <svg className="bb-chart" viewBox={`0 0 ${sorted.length * 10} 60`} preserveAspectRatio="none" role="img" aria-label="Weekly points with 4- and 8-week rolling averages">
-          {sorted.map((x, i) => <rect key={i} x={i * 10 + 1} width={8} y={60 - (x.actual / maxA) * 58} height={(x.actual / maxA) * 58} className={H.weeks.find((w) => w.season === x.season && w.week === x.week)?.o ?? 'mid'}><title>{x.season} Wk {x.week}: {whole(x.actual)} (proj {whole(x.proj)})</title></rect>)}
-          {[r4, r8].map((r, k) => <polyline key={k} className={k ? 'r8' : 'r4'} fill="none" points={r.map((y, i) => (y == null ? '' : `${i * 10 + 5},${60 - (y / maxA) * 58}`)).filter(Boolean).join(' ')} />)}
+          {sorted.map((x, i) => <rect key={i} x={i * 10 + 1} width={8} y={yAt(Math.max(0, x.actual))} height={Math.abs(yAt(0) - yAt(x.actual))} className={H.weeks.find((w) => w.season === x.season && w.week === x.week)?.o ?? 'mid'}><title>{x.season} Wk {x.week}: {whole(x.actual)} (proj {whole(x.proj)})</title></rect>)}
+          {[r4, r8].map((r, k) => <polyline key={k} className={k ? 'r8' : 'r4'} fill="none" points={r.map((y, i) => (y == null ? '' : `${i * 10 + 5},${yAt(y)}`)).filter(Boolean).join(' ')} />)}
         </svg>
         <div className="dna-key"><span><i className="bb-k boom" />Boom</span><span><i className="bb-k mid" />Expected</span><span><i className="bb-k bust" />Bust</span><span><i className="bb-k r4" />4-week avg</span><span><i className="bb-k r8" />8-week avg</span></div></>}
       {byOpp.size > 0 && <details><summary>By opponent</summary><div className="card nm-lgl">{[...byOpp].sort((a, b) => avg(b[1])! - avg(a[1])!).map(([o, xs]) => <div key={o} className="nm-lg"><span><b>{o}</b><small>{xs.length} game{xs.length === 1 ? '' : 's'}</small></span><span /><em>{whole(avg(xs)!)}</em></div>)}</div></details>}
@@ -94,7 +95,7 @@ export function BoomCard({ pid }: { pid: string }) {
         <div className="td-vals"><label><span>Boom at (× projection)</span><input type="number" step={0.05} value={t.boom} onChange={(e) => save({ ...t, boom: Number(e.target.value) || DEFAULT_T.boom })} /></label><label><span>Bust under (× projection)</span><input type="number" step={0.05} value={t.bust} onChange={(e) => save({ ...t, bust: Number(e.target.value) || DEFAULT_T.bust })} /></label></div>
         <p className="small muted">A boom also needs to be {MIN_GAP[pos] ?? 4}+ points over the projection for a {pos}, and a bust {MIN_GAP[pos] ?? 4}+ points under, so tiny projections don’t swing wildly. Exactly {t.boom}× counts as a boom; exactly {t.bust}× counts as expected. Saved in this browser.</p>
       </details>
-      <p className="small muted">Estimate. Matchup, weather, workload and injuries come through the projection (RotoWire via Sleeper); this adds how his real scores have spread around projections, recent weeks counting more, blended with a typical {pos} spread when his history is short. <Link to={`/kickoff?tab=boom&p=${pid}`}>Start or sit ›</Link></p>
+      <p className="small muted">Estimate. Matchup, weather, workload and injuries come through the projection (RotoWire via Sleeper); this adds how real scores have spread around projections, recent weeks counting more, blended with a typical {pos} spread when the history is short. <Link to={`/kickoff?tab=boom&p=${pid}`}>Start or sit ›</Link></p>
     </section>
   );
 }
@@ -116,18 +117,17 @@ export default function StartSit() {
   const rostered = useMemo(() => (cur ? cur.rosters.flatMap((r) => r.players ?? []) : []), [cur]);
   const mine = cur?.rosters.find((r) => cur.teams.find((t) => t.rosterId === r.roster_id)?.people.includes(me ?? ''));
   const ids = (sp.get('p') ?? '').split(',').filter(Boolean);
-  const a = ids[0] ?? mine?.starters?.[0] ?? rostered[0] ?? null, b = ids[1] ?? null;
+  const a = ids[0] ?? mine?.starters?.find((x) => x && x !== '0') ?? rostered[0] ?? null, b = ids[1] ?? null;
   const setP = (i: number, v: string) => { const n = [a, b]; n[i] = v; setSp((prev) => { const q = liveParams(prev); q.set('p', n.filter(Boolean).join(',')); return q; }, { replace: true }); };
-  const opts = [...new Set(rostered)].filter((p) => players.data?.[p]).sort((x, y) => playerName(players.data, x).localeCompare(playerName(players.data, y)));
   return (
     <>
       <div className="pagehead"><div><div className="eyebrow"><Link to="/players">Weekly decisions</Link></div><h1>Boom or bust</h1></div></div>
       <DataStatus states={[players, current]} />
       <div className="pp-sel">
-        <select aria-label="Player 1" value={a ?? ''} onChange={(e) => setP(0, e.target.value)}>{opts.map((p) => <option key={p} value={p}>{playerName(players.data, p)}</option>)}</select>
-        <select aria-label="Player 2" value={b ?? ''} onChange={(e) => setP(1, e.target.value)}><option value="">Compare with…</option>{opts.map((p) => <option key={p} value={p}>{playerName(players.data, p)}</option>)}</select>
+        <PlayerPicker rostered label="Player" pid={a} onPick={(v) => setP(0, v)} />
+        <PlayerPicker rostered label="Compare with" placeholder="Add a player" none="Nobody" pid={b} exclude={a ? [a] : []} onPick={(v) => setP(1, v)} />
       </div>
-      {a && b ? <Compare a={a} b={b} /> : a ? <BoomCard pid={a} /> : <div className="card empty">Pick a player.</div>}
+      {a && b ? <Compare a={a} b={b} /> : a ? <BoomCard pid={a} /> : arrived(current) ? <div className="card empty">Pick a player.</div> : <Skeleton rows={3} h={60} />}
     </>
   );
 }

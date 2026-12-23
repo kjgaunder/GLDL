@@ -1,10 +1,9 @@
 import { liveParams } from '../lib/query';
 // Navigation helpers shared by the detail pages: tabs inside a page, "Related" cards at the bottom,
 // and a Sleeper-style player row.
-import { createContext, useContext, type AnchorHTMLAttributes, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, type AnchorHTMLAttributes, type ReactNode } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { pagePath } from '../lib/merged';
-import { ArrowRight } from './icons';
 import { jumpTo } from './JumpCards';
 import { playerName } from '../lib/allData';
 
@@ -48,6 +47,17 @@ export function useResetParams(map: (k: string) => string = (k) => k) {
     return n;
   }, { replace: true });
 }
+/** A row of tabs: the main look when it's the page's own, the small one inside another page's tab. The one that's open is
+ *  always in view, even when there are more than fit. */
+export function TabRow({ tabs, cur, pick, main }: { tabs: TabDef[]; cur: string; pick: (key: string) => void; main?: boolean }) {
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => { const b = bar.current, t = b?.querySelector<HTMLElement>('[aria-selected="true"]'); if (!b || !t || b.scrollWidth <= b.clientWidth) return; const x = b.getBoundingClientRect(), y = t.getBoundingClientRect(); b.scrollLeft += y.left - x.left - (x.width - y.width) / 2; }, [cur]);
+  return (
+    <div ref={bar} className={main ? 'ptabs' : 'page-tabs'} role="tablist" onKeyDown={(e) => { if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return; e.preventDefault(); const i = (tabs.findIndex((t) => t.key === cur) + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length; pick(tabs[i].key); (bar.current?.children[i] as HTMLElement | undefined)?.focus(); }}>
+      {tabs.map((t) => <button key={t.key} type="button" role="tab" aria-selected={cur === t.key} tabIndex={cur === t.key ? 0 : -1} className={cur === t.key ? 'on' : ''} onClick={() => pick(t.key)}>{t.label}{t.count != null && <span className="pt-count">{t.count}</span>}</button>)}
+    </div>
+  );
+}
 /** Tabs, or (when the page is hosted on a merged page) every part stacked in one scroll with its own heading.
  *  panel(key, node): the part's content; besides(key): "every part except key" (filters, notes);
  *  on(key): "this part is showing" (a control that belongs to one part). */
@@ -58,16 +68,7 @@ export function usePageTab(tabs: TabDef[], paramIn = 'tab'): [string, ReactNode,
   const stacked = !!embed && !keepTabs; // hosted and stacking its parts
   const [sp, setSp] = useSearchParams();
   const cur = tabs.some((t) => t.key === sp.get(param)) ? sp.get(param)! : tabs[0].key;
-  const bar = (
-    <div className="page-tabs" role="tablist">
-      {tabs.map((t) => (
-        <button key={t.key} role="tab" aria-selected={cur === t.key} className={cur === t.key ? 'on' : ''}
-          onClick={() => setSp((p) => { const n = liveParams(p); if (t.key === tabs[0].key) n.delete(param); else n.set(param, t.key); return n; }, { replace: true })}>
-          {t.label}{t.count != null && <span className="pt-count">{t.count}</span>}
-        </button>
-      ))}
-    </div>
-  );
+  const bar = <TabRow tabs={tabs} cur={cur} main={!embed} pick={(k) => setSp((p) => { const n = liveParams(p); if (k === tabs[0].key) n.delete(param); else n.set(param, k); return n; }, { replace: true })} />;
   // stacked: every part draws with its own heading; "how it works" parts fold up at the end
   const panel = (key: string, node: ReactNode, fold?: boolean, heading?: ReactNode): ReactNode => {
     if (!stacked) return cur === key ? node : null;
@@ -122,24 +123,17 @@ export function PartLink({ u, part, scope, children, onClick, ...rest }: { u: Re
 }
 
 export interface RelatedItem { to: string; title: string; sub?: string }
-/** "Related" cards at the end of a page: the obvious next places to go from here. */
+/** "Related" at the end of a page: the obvious next places to go from here, as one row of links. */
 export function Related({ items, title = 'Related' }: { items: (RelatedItem | null | undefined | false)[]; title?: string }) {
   const { pathname } = useLocation();
   // a card for the page you're already on (a part of a combined page, say) is left out
   const list = (items.filter(Boolean) as RelatedItem[]).filter((r) => pagePath(r.to) !== pathname);
   if (!list.length) return null;
   return (
-    <section className="related">
-      <div className="sechead"><h2>{title}</h2></div>
-      <div className="related-grid">
-        {list.map((r) => (
-          <Link key={r.to + r.title} to={r.to} className="card related-card">
-            <span><b>{r.title}</b>{r.sub && <span className="muted small">{r.sub}</span>}</span>
-            <ArrowRight size={18} weight="bold" aria-hidden="true" />
-          </Link>
-        ))}
-      </div>
-    </section>
+    <nav className="nextup" aria-label={title}>
+      <b>{title}</b>
+      {list.map((r) => <Link key={r.to + r.title} to={r.to} title={r.sub}>{r.title}</Link>)}
+    </nav>
   );
 }
 
@@ -152,6 +146,11 @@ export function PlayerRow({ pid, name, pos, sub, value, valueLabel, tag, slot }:
       {value != null && <span className="prow-val"><b>{value}</b>{valueLabel && <span>{valueLabel}</span>}</span>}
     </Link>
   );
+}
+
+/** A player in a table: his position, his name, and one quiet line under it (NFL team, owner, injury). */
+export function PlayerCell({ pid, name, pos, line, tag, hurt }: { pid: string; name: string; pos: string; line?: ReactNode; tag?: ReactNode; hurt?: string | null }) {
+  return <span className="pcell"><span className={`pos ${pos}`}>{pos || '?'}</span><span><Link to={`/explore/player/${pid}`}>{name}</Link>{tag}{(line || hurt) && <small>{line}{hurt ? <em>{line ? ', ' : ''}{/^ir$/i.test(hurt) ? 'IR' : hurt.toLowerCase()}</em> : null}</small>}</span></span>;
 }
 
 /** A player's name that opens his page. */

@@ -2,9 +2,9 @@
 // game or Toilet Bowl final comes first, then any other playoff game, else that week's biggest win.
 import { Link } from 'react-router-dom';
 import type { Game } from '../lib/model';
-import { teamPeopleLabel } from '../lib/model';
-import { scoreLine } from '../lib/format';
-import { gameHref } from '../lib/gameLink';
+import { shortTeam } from '../lib/model';
+import { scorePair } from '../lib/format';
+import { gameHref } from '../lib/games';
 import { useAll } from '../pages/exploreData';
 
 export interface PastGame { g: Game; why: string }
@@ -30,16 +30,14 @@ export function ThisWeekHistory({ season, week }: { season: string; week: number
   if (!items.length) return null;
   return (
     <section>
-      <div className="sechead"><h2>This week in GLDL history</h2><span className="eyebrow">Week {week} in past seasons</span></div>
+      <div className="sechead"><h2>This week in GLDL history</h2><span className="eyebrow">Week {week}</span></div>
       <div className="twh">{items.map(({ g, why }) => {
         const winA = g.a.points >= g.b.points; const W = winA ? g.a : g.b, Lz = winA ? g.b : g.a;
-        const sl = scoreLine(W.points, Lz.points);
         return (
-          <Link key={g.id} to={gameHref(g, all.data!.raw[g.season]?.raw)} className="twh-item">
+          <Link key={g.id} to={gameHref(g)} className="twh-item">
             <span className="twh-yr">{g.season}</span>
-            <span className="twh-why">{why}{g.weeks.length > 1 ? ` · Weeks ${g.weeks.join('–')}` : ''}</span>
-            <span className="twh-line"><b>{teamPeopleLabel(W.people)}</b> {g.winner === 'tie' ? 'tied' : 'beat'} {teamPeopleLabel(Lz.people)}</span>
-            <span className="twh-score">{sl.pair}</span>
+            <span className="twh-line"><small>{why}</small><b>{shortTeam(W.people)}</b> {g.winner === 'tie' ? 'tied' : 'beat'} {shortTeam(Lz.people)}</span>
+            <span className="twh-score">{scorePair(W.points, Lz.points)}</span>
           </Link>
         );
       })}</div>

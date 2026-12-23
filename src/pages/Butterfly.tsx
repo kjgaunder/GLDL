@@ -6,15 +6,17 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useValues } from './valueData';
 import { playerName, playerPositions } from '../lib/allData';
 import { shortTeam, type SeasonData } from '../lib/model';
-import { parsePick, pickName, type MoveEvent, type TreeNode } from '../lib/moves';
+import { parsePick, pickName, preseason, type MoveEvent, type TreeNode, pickLabel } from '../lib/moves';
 import { anyRosterPts, chainProduction, effectOf, type Effect } from '../lib/butterfly';
 import { lossWithout, merge, replay, weekGain, type Ctx } from '../lib/onePlayer';
 import { ctxFor, field } from '../lib/replay';
 import { assetValueNow, draftedMap } from '../lib/values';
 import { usePageTab } from '../components/nav';
 import { DataStatus } from '../components/ui';
-import { Skeleton } from '../components/kit';
-import { margin, whole } from '../lib/format';
+import { More, Skeleton } from '../components/kit';
+import { DealSides } from '../components/TradeStory';
+import { margin, record, whole } from '../lib/format';
+import { he } from '../lib/pronoun';
 
 type Pl = Record<string, import('../lib/sleeper').SPlayer> | undefined;
 const KINDS: Record<string, string> = { trade: 'Trade', draft: 'Draft pick', waiver: 'Waiver claim', free_agent: 'Free-agent pickup', release: 'Release' };
@@ -50,9 +52,9 @@ function Head() { return <div className="pagehead"><div><div className="eyebrow"
 type Nm = (season: string, rid: number) => string;
 const label = (e: MoveEvent, nm: Nm, assetName: (a: string) => string) => {
   if (e.kind === 'trade') { const rs = [...new Set(e.legs.flatMap((l) => [l.from, l.to]).filter((x): x is number => x != null))]; return `${rs.map((r) => nm(e.season, r)).join(' ↔ ')}: ${e.legs.filter((l) => l.from != null && l.to != null).slice(0, 3).map((l) => assetName(l.asset)).join(', ')}${e.legs.length > 3 ? '…' : ''}`; }
-  const l = e.legs.find((x) => x.asset.startsWith('player:'))!; return `${nm(e.season, (l.to ?? l.from)!)}: ${assetName(l.asset)}${e.draft ? ` (${e.draft.round}.${String(e.draft.slot).padStart(2, '0')})` : ''}`;
+  const l = e.legs.find((x) => x.asset.startsWith('player:'))!; return `${nm(e.season, (l.to ?? l.from)!)}: ${assetName(l.asset)}${e.draft ? ` (${pickLabel(e.draft)})` : ''}`;
 };
-const when = (e: MoveEvent) => `${e.season}${e.leg ? ` Wk ${e.leg}` : ' offseason'}`;
+const when = (e: MoveEvent) => (e.leg && !preseason(e) ? `${e.season} Week ${e.leg}` : `${e.season} offseason`);
 
 function Explore({ effects, sel, setSel, kind, setKind, season, setSeason, nm, assetName, players, wr, all, value }: { effects: Effect[]; sel: string | null; setSel: (id: string) => void; kind: string; setKind: (k: string) => void; season: string; setSeason: (s: string) => void; nm: Nm; assetName: (a: string) => string; players: Pl; wr: import('../lib/moves').WeekRoster[]; all: NonNullable<ReturnType<typeof useValues>['all']['data']>; value: (a: string) => number | null }) {
   const seasons = [...new Set(effects.map((x) => x.event.season))].sort().reverse();
@@ -62,7 +64,7 @@ function Explore({ effects, sel, setSel, kind, setKind, season, setSeason, nm, a
     <>
       <div className="pp-sel">
         <select aria-label="Kind of move" value={kind} onChange={(e) => setKind(e.target.value)}>{Object.entries(KINDS).map(([k, l]) => <option key={k} value={k}>{l}s</option>)}</select>
-        <select aria-label="Season" value={season} onChange={(e) => setSeason(e.target.value)}><option value="all">All seasons</option>{seasons.map((s) => <option key={s} value={s}>{s}</option>)}</select>
+        <select aria-label="Season" value={season} onChange={(e) => setSeason(e.target.value)}><option value="all">All years</option>{seasons.map((s) => <option key={s} value={s}>{s}</option>)}</select>
         <select aria-label="Move" value={E?.event.id ?? ''} onChange={(e) => setSel(e.target.value)}>{list.slice(0, 200).map((x) => <option key={x.event.id} value={x.event.id}>{when(x.event)} · {label(x.event, nm, assetName)}</option>)}</select>
       </div>
       {!E ? <div className="card empty">No moves of this kind in the data.</div> : <Detail E={E} nm={nm} assetName={assetName} players={players} wr={wr} all={all} value={value} />}
@@ -71,14 +73,17 @@ function Explore({ effects, sel, setSel, kind, setKind, season, setSeason, nm, a
 }
 
 function NodeView({ n, nm, assetName, depth = 0 }: { n: TreeNode; nm: Nm; assetName: (a: string) => string; depth?: number }) {
-  const o = n.outcome;
-  const txt = o.kind === 'traded' ? `traded ${when(o.event)}${o.packageOut.length > 1 ? ` (with ${o.packageOut.length - 1} more)` : ''} for` : o.kind === 'drafted' ? `used ${when(o.event)} to draft` : o.kind === 'dropped' ? `released ${when(o.event)}` : o.kind === 'held' ? 'still there' : o.kind === 'loop' ? '(already shown above)' : o.reason;
-  const kids = o.kind === 'traded' ? o.received : o.kind === 'drafted' ? [o.player] : [];
+  const o = n.outcome, in_ = (e: MoveEvent) => (e.leg && !preseason(e) ? `in ${e.season} Week ${e.leg}` : `in the ${e.season} offseason`);
+  // pieces that came back together are followed once, under the first asset they came for
+  const all = o.kind === 'traded' ? o.received : o.kind === 'drafted' ? [o.player] : [], kids = all.filter((k) => k.outcome.kind !== 'loop'), who = nm(n.since.season, n.holder);
+  const it = n.asset.startsWith('pick:') ? 'it' : /^player:[A-Z]{2,3}$/.test(n.asset) ? 'them' : 'him';
+  const got = all.slice(0, 2).map((k) => assetName(k.asset)).join(', ') + (all.length > 2 ? ` and ${all.length - 2} more` : '');
+  const txt = o.kind === 'traded' ? (kids.length ? `${who} traded ${it} ${in_(o.event)} for ${got}` : `went in the same deal`) : o.kind === 'drafted' ? `${who} drafted ${got} with it` : o.kind === 'dropped' ? `${who} released ${it} ${in_(o.event)}` : o.kind === 'held' ? (n.asset.startsWith('pick:') ? `${who} still has it` : `still on ${who}’s roster`) : o.kind === 'loop' ? 'followed above' : o.reason;
   return (
     <li className={`bf-node ${o.kind}`}>
-      <details open={depth < 2}><summary><b>{assetName(n.asset)}</b> · {nm(n.since.season, n.holder)} · <span className="small">{txt}</span></summary>
+      {!kids.length ? <p><b>{assetName(n.asset)}</b> <span>{txt}</span></p> : <details open={depth > 0 && depth < 3}><summary><b>{assetName(n.asset)}</b> <span>{txt}</span></summary>
         {kids.length > 0 && <ul>{kids.map((k, i) => <NodeView key={i} n={k} nm={nm} assetName={assetName} depth={depth + 1} />)}</ul>}
-      </details>
+      </details>}
     </li>
   );
 }
@@ -118,30 +123,29 @@ function Detail({ E, nm, assetName, players, wr, all, value }: { E: Effect; nm: 
   const summary = `${KINDS[kindOf(e)!]} · ${when(e)} · ${label(e, nm, assetName)}. ${E.chainLen} assets followed, ${E.depth} trade${E.depth === 1 ? '' : 's'} deep, ${E.franchises.size} franchises touched, ${whole(prod)} starter points along the way.`;
   return (
     <>
-      <h2 className="ww-h">The move</h2>
-      <div className="card sob-detail">
-        <p><b>{KINDS[kindOf(e)!]}</b> · {when(e)}</p>
-        <ul className="bf-legs">{e.legs.map((l, i) => <li key={i}>{assetName(l.asset)}: {l.from != null ? nm(e.season, l.from) : 'free agency'} → {l.to != null ? nm(e.season, l.to) : 'released'}</li>)}</ul>
-        <div className="lk-cards"><div><b>{E.chainLen}</b><span>assets in the chain</span></div><div><b>{E.franchises.size}</b><span>franchises touched</span></div><div><b>{whole(prod)}</b><span>starter points</span></div></div>
-      </div>
-      <h2 className="ww-h">What it became</h2>
-      {E.roots.map((r) => <div key={r.roster} className="card bf-tree"><h4>{nm(e.season, r.roster)} {e.kind === 'trade' ? 'received' : ''}</h4>{r.nodes.length ? <ul>{r.nodes.map((n, i) => <NodeView key={i} n={n} nm={nm} assetName={assetName} />)}</ul> : <p className="small">Nothing further recorded.</p>}</div>)}
-      <h3 className="ci-bh">Where everything is now</h3>
-      {!E.held.length ? <div className="card empty">Nothing from this chain is still on a GLDL roster.</div> : <div className="card nm-lgl">{E.held.map((n, i) => <div key={i} className="nm-lg"><span><b>{assetName(n.asset)}</b><small>{nm(n.since.season, n.holder)}</small></span><span /><em>{value(n.asset) != null ? Math.round(value(n.asset)!).toLocaleString() : '—'}</em></div>)}</div>}
+      <h2 className="ww-h">{e.kind === 'trade' ? 'The trade' : 'The move'}</h2>
+      <p className="small muted" style={{ margin: '0 0 6px' }}>{KINDS[kindOf(e)!]}, {when(e)}</p>
+      {e.kind === 'trade' ? <DealSides season={e.season} sides={E.roots.map((r) => ({ roster: r.roster, team: sd?.teams.find((t) => t.rosterId === r.roster), got: r.nodes.map((n) => ({ key: n.asset, body: <>{assetName(n.asset)}{n.outcome.kind === 'drafted' && <small>became {assetName(n.outcome.player.asset)}</small>}</> })) }))} />
+        : <ul className="bf-legs">{e.legs.map((l, i) => <li key={i}><b>{assetName(l.asset)}</b>, {l.from != null ? `from ${nm(e.season, l.from)}` : 'a free agent'}{l.to != null ? ` to ${nm(e.season, l.to)}` : ', released'}</li>)}</ul>}
+      <div className="lk-cards"><div><b>{E.chainLen}</b><span>assets in the chain</span></div><div><b>{E.franchises.size}</b><span>franchises touched</span></div><div><b>{whole(prod)}</b><span>starter points</span></div></div>
+      <h2 className="ww-h">What’s left of it now</h2>
+      {!E.held.length ? <div className="card empty">Nothing from this chain is still on a GLDL roster.</div> : <More first={8} className="card nm-lgl">{[...E.held].sort((a, b) => (value(b.asset) ?? -1) - (value(a.asset) ?? -1)).map((n, i) => <div key={i} className="nm-lg"><span><b>{assetName(n.asset)}</b><small>{nm(n.since.season, n.holder)}</small></span><span /><em>{value(n.asset) != null ? Math.round(value(n.asset)!).toLocaleString() : '—'}</em></div>)}</More>}
+      <h2 className="ww-h">How it got there</h2>
+      {E.roots.map((r) => <div key={r.roster} className="card bf-tree"><h4>{nm(e.season, r.roster)}{e.kind === 'trade' ? '’s side' : ''}</h4>{r.nodes.length ? <ul>{r.nodes.map((n, i) => <NodeView key={i} n={n} nm={nm} assetName={assetName} />)}</ul> : <p className="small">Nothing further recorded.</p>}</div>)}
       {e.kind === 'trade' && <>
         <h2 className="ww-h">Alternate history: the trade never happens</h2>
         <div className="grid g2">{E.roots.map((r) => (
           <div key={r.roster} className="card bf-alt"><h4>{nm(e.season, r.roster)}</h4>
             <p className="small"><b>Keeps:</b> {r.gave.map(assetName).join(', ') || 'nothing'}</p>
             <p className="small"><b>Never gets:</b> {r.nodes.map((n) => assetName(n.asset)).join(', ') || 'nothing'}</p>
-            <p className="small"><b>Value today:</b> {val(r.gave.map(value)) == null ? '—' : Math.round(val(r.gave.map(value))!).toLocaleString()} kept vs {val(E.held.filter((n) => r.nodes.some((x) => flattenHas(x, n))).map((n) => value(n.asset))) == null ? '—' : Math.round(val(E.held.filter((n) => r.nodes.some((x) => flattenHas(x, n))).map((n) => value(n.asset)))!).toLocaleString()} from the chain now</p>
-            {alt && !alt.none && (() => { const s = alt.sides.find((x) => x.roster === r.roster)!; return <p className="small"><b>{e.season} from the trade on (estimate):</b> {s.r.gained >= 0 ? '+' : '−'}{margin(Math.abs(s.r.gained))} points, record {s.r.record.join('–')} → {s.r.newRecord.join('–')}{s.r.flips.length ? `, ${s.r.flips.length} game${s.r.flips.length === 1 ? '' : 's'} flip` : ''}.</p>; })()}
+            <p className="small"><b>Value today:</b> {val(r.gave.map(value)) == null ? '—' : Math.round(val(r.gave.map(value))!).toLocaleString()} for what {he(sd?.teams.find((t) => t.rosterId === r.roster)?.people ?? [])} kept, {val(E.held.filter((n) => r.nodes.some((x) => flattenHas(x, n))).map((n) => value(n.asset))) == null ? '—' : Math.round(val(E.held.filter((n) => r.nodes.some((x) => flattenHas(x, n))).map((n) => value(n.asset)))!).toLocaleString()} from what {he(sd?.teams.find((t) => t.rosterId === r.roster)?.people ?? [])} got instead</p>
+            {alt && !alt.none && (() => { const s = alt.sides.find((x) => x.roster === r.roster)!; if (Math.abs(s.r.gained) < 0.005) return <p className="small"><b>{e.season} from the trade on (estimate):</b> no change.</p>; return <p className="small"><b>{e.season} from the trade on (estimate):</b> {s.r.gained >= 0 ? '+' : '−'}{margin(Math.abs(s.r.gained))} points, record {record(s.r.record)} → {record(s.r.newRecord)}{s.r.flips.length ? `, ${s.r.flips.length} game${s.r.flips.length === 1 ? '' : 's'} flip` : ''}.</p>; })()}
           </div>))}</div>
         {alt && !alt.none && alt.po.length > 0 && <p className="sob-say need">Possible playoff change in {e.season}: {alt.po.join('; ')}.</p>}
         {alt?.none && <p className="small muted">The trade came after {e.season}’s games, so there’s no season to replay.</p>}
         <h3 className="ci-bh">Uncertain branches</h3>
         {!E.branches.length ? <p className="small">No later move used these assets, so nothing else is in doubt.</p> : <><p className="small">These later moves used assets from this trade. Without it they couldn’t have happened as recorded, and there’s no way to know what those managers would have done instead:</p>
-          <div className="card nm-lgl">{E.branches.map((b) => <div key={b.id} className="nm-lg"><span><b>{when(b)}</b><small>{label(b, nm, assetName)}</small></span><span /><em>?</em></div>)}</div></>}
+          <More first={6} className="card nm-lgl">{E.branches.map((b) => <div key={b.id} className="nm-lg"><span><b>{when(b)}</b><small>{label(b, nm, assetName)}</small></span><span /><em>?</em></div>)}</More></>}
       </>}
       <div className="sob-h"><button className="chip" onClick={() => { void navigator.clipboard?.writeText(`${summary} ${location.href}`).then(() => setCopied(true)).catch(() => setCopied(false)); }}>{copied ? 'Copied' : 'Copy summary'}</button><Link to={e.kind === 'trade' ? `/explore/trade/${e.id}` : '/explore/trades?tab=moves'}>Open in the transaction history ›</Link></div>
       <p className="small muted">{summary} Estimates replay only {e.season} from the move on, with opponents as played; kept players start only when they’d have outscored the starter they replace. Hypothetical, never official.</p>

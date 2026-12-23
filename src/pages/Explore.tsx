@@ -1,6 +1,11 @@
+import { SeasonAgain } from '../components/SeasonAgain';
+import { TeamGm } from '../components/TeamGm';
+import { TeamNemesis } from '../components/Nemesis';
+import { DidYouKnow } from '../components/DidYouKnow';
+import { mKey } from '../lib/gmData';
 import { liveParams } from '../lib/query';
 import { Related, usePageTab, PLink, Embedded } from '../components/nav';
-import { margin, vsScore, whole, plural, num, scorePair } from '../lib/format';
+import { margin, vsScore, whole, plural, num, ordinal, scorePair } from '../lib/format';
 import { Trophy as TrophyArt } from '../components/art';
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { Storylines, useStoryCtx } from '../components/Storylines';
@@ -14,10 +19,12 @@ import type { SPlayer } from '../lib/sleeper';
 import { AwardsPanel } from './Insights';
 import { HISTORY, type HistSeason } from '../data/history';
 import { personById, type PersonId } from '../data/league';
-import { personName, teamPeopleLabel, type Game } from '../lib/model';
-import { DataStatus, MatchCard, People, Person, Trophy, realError, h2hLink, matchupLink } from '../components/ui';
-import { DataTable, Skeleton, TeamBadge } from '../components/kit';
+import { personName, shortPerson, teamPeopleLabel, type Game, shortLabel } from '../lib/model';
+import { DataStatus, MatchCard, People, Person, Trophy, realError, h2hLink } from '../components/ui';
+import { gameHref, gameTag, gameWhen, isSeries, weekly } from '../lib/games';
+import { DataTable, More, Skeleton, TeamBadge, Fold } from '../components/kit';
 import { rivalries } from '../lib/rivalries';
+import { useMyTeam } from '../lib/myTeam';
 import { BestPicks } from './DraftHindsight';
 import { SeasonReview, WeeklyGrid } from './SeasonReview';
 import { StandingsTables } from './League';
@@ -71,10 +78,7 @@ export function ExploreHub() {
 
 /** Everyone with a title, most first. Tied leaders all get the crown; former managers count too. */
 export function MostTitles({ lines }: { lines: { person: PersonId; titles: string[] }[] }) {
-  const [former, setFormer] = useState(false);
-  const allWith = lines.filter((l) => l.titles.length).sort((a, b) => b.titles.length - a.titles.length || personName(a.person).localeCompare(personName(b.person)));
-  const hidden = allWith.filter((l) => personById(l.person)?.former);
-  const withTitles = former ? allWith : allWith.filter((l) => !personById(l.person)?.former);
+  const withTitles = lines.filter((l) => l.titles.length).sort((a, b) => b.titles.length - a.titles.length || personName(a.person).localeCompare(personName(b.person)));
   const top = withTitles[0]?.titles.length ?? 0;
   const leaders = withTitles.filter((l) => l.titles.length === top);
   return (
@@ -82,11 +86,10 @@ export function MostTitles({ lines }: { lines: { person: PersonId; titles: strin
       {leaders.length > 1 && <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>{leaders.length}-way tie for the most titles ({top} each).</p>}
       {withTitles.map((l) => (
         <div className="ev" key={l.person}>
-          <div className="what"><Person id={l.person} />{l.titles.length === top && <span className="tag gold" style={{ marginLeft: 6 }}>{leaders.length > 1 ? 'Tied leader' : 'Leader'}</span>}{personById(l.person)?.former && <span className="tag" style={{ marginLeft: 6 }}>Former</span>}</div>
+          <div className="what"><Person id={l.person} />{l.titles.length === top && <span className="tag gold" style={{ marginLeft: 6 }}>{leaders.length > 1 ? 'Tied leader' : 'Leader'}</span>}</div>
           <div className="mono">{l.titles.length} · {[...l.titles].sort().join(', ')}</div>
         </div>
       ))}
-      {hidden.length > 0 && <button className="linkbtn small" onClick={() => setFormer(!former)}>{former ? 'Hide former managers' : `Show former managers (${hidden.length})`}</button>}
       <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>The 2022 co-championship counts as a title for both managers.</p>
     </div>
   );
@@ -130,6 +133,7 @@ export function SeasonPage() {
       {tabBar}
       {tab === 'overview' && <><SeasonSummary h={h} />
       <SeasonStories season={season} />
+      <SeasonAgain season={season} />
       <SeasonReview season={season} /></>}
       {tab === 'standings' && <><div className="sechead"><h2>Regular season</h2><span className="eyebrow">{h.teams} teams</span></div>
       <div className="tbl-wrap card">
@@ -138,7 +142,7 @@ export function SeasonPage() {
           <tbody>{h.standings.map((r, i) => {
             const st = sd?.teams.find((t) => t.people.join() === r.people.join());
             const team = r.team ?? st?.teamName;
-            return <tr key={i}><td className="rk">{r.rank ?? '?'}{r.division ? <span className="sub">Div {r.division}</span> : null}</td><td className="mgr"><People ids={r.people} badge /></td><td>{team ? (st ? <Link to={`/team/${season}/${st.rosterId}`}>{team}</Link> : team) : <span className="muted">—</span>}</td><td className="num">{r.wins != null ? fmtRec(r.wins, r.losses ?? 0) : 'Unknown'}</td><td className="num">{r.pf != null ? num(r.pf) : 'Unknown'}</td></tr>;
+            return <tr key={i}><td className="rk">{r.rank ?? '—'}{r.division ? <span className="sub">Div {r.division}</span> : null}</td><td className="mgr"><People ids={r.people} badge /></td><td>{team ? (st ? <Link to={`/team/${season}/${st.rosterId}`}>{team}</Link> : team) : <span className="muted">—</span>}</td><td className="num">{r.wins != null ? fmtRec(r.wins, r.losses ?? 0) : 'Unknown'}</td><td className="num">{r.pf != null ? num(r.pf) : 'Unknown'}</td></tr>;
           })}</tbody>
         </table>
       </div>
@@ -177,7 +181,7 @@ function SeasonSummary({ h }: { h: HistSeason }) {
           <Trophy />
           <div>
             {h.champions.map((c, i) => <div key={i} style={{ marginBottom: 6 }}><div className="eyebrow">{c.label ?? 'Champion'} · Weeks {h.championshipWeeks}</div><h2><People ids={c.people} plain /></h2><div className="mono">{c.points != null ? num(c.points) : 'Score unknown'}</div></div>)}
-            {h.runnerUp && <div style={{ opacity: 0.8 }}><div className="eyebrow" style={{ color: 'var(--s2)' }}>Runner-up</div><b><People ids={h.runnerUp.people} plain /></b> <span className="mono">{h.runnerUp.points != null ? num(h.runnerUp.points) : 'Unknown'}</span></div>}
+            {h.runnerUp && <div style={{ opacity: 0.8 }}><div className="eyebrow">Runner-up</div><b><People ids={h.runnerUp.people} plain /></b> <span className="mono">{h.runnerUp.points != null ? num(h.runnerUp.points) : 'Unknown'}</span></div>}
             {h.season === '2022' && <CoChampions2022 />}
           </div>
         </div>
@@ -193,7 +197,7 @@ function SeasonSummary({ h }: { h: HistSeason }) {
 }
 
 function GameCard({ g }: { g: Game }) {
-  return <MatchCard head={`${g.type === 'regular' ? `Week ${g.weeks[0]}` : `${g.label} · Wk ${g.weeks.join('–')}`}${g.weeks.length > 1 ? ' (two-week total)' : ''}`} status={g.final ? 'final' : 'live'} a={g.a} b={g.b} winner={g.winner} to={g.type === 'regular' ? matchupLink(g.season, g.weeks[0], g.id.split('-').pop()!) : h2hLink(g.a.people, g.b.people)} />;
+  return <MatchCard head={`${g.season} · ${gameWhen(g)}${isSeries(g) ? ' (two-week total)' : ''}`} status={g.final ? 'final' : 'live'} a={g.a} b={g.b} winner={g.winner} to={gameHref(g)} />;
 }
 
 export function AllTime() {
@@ -215,13 +219,13 @@ export function AllTime() {
       <DataTable rows={lines} rowKey={(l) => l.person} cols={[
         { key: 'rk', label: '#', render: (_l, i) => <span className="rk">{i + 1}</span> },
         { key: 'mgr', label: 'Manager', value: (l) => personById(l.person)?.name ?? l.person, render: (l) => <span className={`mgr ${personById(l.person)?.former ? 'former' : ''}`}><Person id={l.person} />{l.jointSeasons.length > 0 && <span className="sub">Joint team: {l.jointSeasons.join(', ')}</span>}</span> },
-        { key: 'seasons', label: 'Seasons', num: true, value: (l) => l.seasons.length, info: 'Seasons in the league, 2021 included.' },
+        { key: 'titles', label: 'Titles', num: true, value: (l) => l.titles.length, render: (l) => l.titles.length || '—', info: 'Championships, including both 2022 champions.' },
+        { key: 'seasons', label: 'Seasons', num: true, value: (l) => l.seasons.length, hideMobile: true, info: 'Seasons in the league, 2021 included.' },
         { key: 'rec', label: 'Reg. season', num: true, value: (l) => l.wins, render: (l) => fmtRec(l.wins, l.losses, l.ties), info: 'Regular-season record, 2022 onward (2021 records are unknown).' },
         { key: 'pct', label: 'Win %', num: true, value: (l) => pct(l), render: (l) => pct(l).toFixed(3).replace(/^0/, ''), info: 'Regular-season wins divided by games, ties counting half.' },
         { key: 'pf', label: 'Points for', stat: 'pf', num: true, value: (l) => l.pf, render: (l) => num(l.pf), hideMobile: true, info: 'Total regular-season points in seasons with known scores.' },
         { key: 'ppg', label: 'PPG', num: true, value: (l) => { const g = l.wins + l.losses + l.ties; return g ? l.pf / g : null; }, render: (l) => { const g = l.wins + l.losses + l.ties; return g ? num((l.pf / g)) : '—'; }, info: 'Points per regular-season game. Fairer than total points across different numbers of seasons.' },
         { key: 'po', label: 'Playoffs', num: true, value: (l) => l.playoffW, render: (l) => (l.playoffW + l.playoffL ? fmtRec(l.playoffW, l.playoffL) : '—'), hideMobile: true, info: 'Championship-bracket record in Sleeper, 2022 onward.' },
-        { key: 'titles', label: 'Titles', num: true, value: (l) => l.titles.length, render: (l) => l.titles.length || '—', info: 'Championships, including both 2022 champions.' },
         { key: 'ru', label: '2nd', num: true, value: (l) => l.runnerUps.length, render: (l) => l.runnerUps.length || '—', hideMobile: true, info: 'Runner-up finishes.' },
         { key: 'last', label: 'Last', num: true, value: (l) => l.bottoms.length, render: (l) => l.bottoms.length || '—', hideMobile: true, info: 'Last-place finishes (and punishments owed).' },
       ]} />
@@ -234,12 +238,9 @@ export function Managers() {
   return (
     <>
       <div className="pagehead"><div><div className="eyebrow">League · since 2021</div><h1>Managers</h1></div></div>
-      <div className="list-links">
-        {peopleSorted().map((p) => <Link key={p.id} className="card" to={`/explore/manager/${p.id}`}><span className={p.former ? 'former' : ''} style={{ color: p.former ? undefined : 'var(--ink)', fontWeight: p.former ? 400 : 700 }}>{p.name}{p.former && <span className="tag"> former member</span>}</span><span>Profile ›</span></Link>)}
-      </div>
       {/* the all-time table (Dec 2026): every manager's record, on the same page as the managers */}
-      <section id="alltime" className="jump-target" style={{ marginTop: 18 }}>
-        <div className="sechead"><h2>All-time table</h2><span className="eyebrow">Every season since 2021</span></div>
+      <section id="alltime" className="jump-target">
+        <p className="small muted" style={{ margin: '0 0 8px' }}>Tap a manager for every season, title and record.</p>
         <Embedded name="at" tabs><AllTime /></Embedded>
       </section>
     </>
@@ -286,22 +287,22 @@ export function ManagerPage() {
   const season = msp.get('season') ?? 'all';
   const [mtab, mtabBar] = usePageTab([{ key: 'overview', label: 'Overview' }, { key: 'report', label: 'Franchise report' }]);
   const setSeason = (x: string) => setMsp((prev) => { const n = liveParams(prev); if (x === 'all') n.delete('season'); else n.set('season', x); return n; }, { replace: true });
-  if (!p) return <div className="empty">Unknown manager.</div>;
-  const others = peopleSorted().filter((o) => o.id !== id);
+  if (!p) return <div className="empty">No manager by that name. <Link to="/history">Every manager is on the History page ›</Link></div>;
+  const others = peopleSorted().filter((o) => o.id !== id), career = all.data?.seasons.flatMap((s) => s.teams).find((t) => t.people.includes(id as PersonId)); // his latest team
   const games = (all.data?.games ?? []).filter((g) => season === 'all' || g.season === season);
   const mySeasons = rows.filter((h) => h.standings.some((r) => r.people.includes(id))).map((h) => h.season);
   const oneRow = season === 'all' ? null : rows.find((h) => h.season === season)?.standings.find((r) => r.people.includes(id));
   const oneTeam = season === 'all' ? null : all.data?.seasons.find((x) => x.season === season)?.teams.find((t) => t.people.includes(id));
   const seasonGames = games.filter((g) => g.final && (g.a.people.includes(id) || g.b.people.includes(id)));
   const pa = seasonGames.reduce((t, g) => t + (g.a.people.includes(id) ? g.b.points : g.a.points), 0);
-  const best = seasonGames.reduce((m, g) => Math.max(m, g.a.people.includes(id) ? g.a.points : g.b.points), 0);
+  const best = weekly(seasonGames).reduce((m, g) => Math.max(m, g.a.people.includes(id) ? g.a.points : g.b.points), 0);
   const post = seasonGames.filter((g) => g.type !== 'regular');
   const postW = post.filter((g) => (g.a.people.includes(id) ? g.a.points > g.b.points : g.b.points > g.a.points)).length;
   const teamNames = (all.data?.seasons ?? []).flatMap((s) => s.teams.filter((t) => t.people.includes(id)).map((t) => ({ season: s.season, name: t.teamName, user: t.usernames.join(' · '), joint: t.joint })));
   return (
     <>
       <div className="pagehead"><div><div className="eyebrow"><Link to="/explore/managers">Managers</Link></div><h1 className={p.former ? 'former' : ''}>{p.name}</h1>{p.former && <span className="tag"> former member</span>}{p.note && <div className="muted" style={{ fontSize: 13 }}>{p.note}</div>}</div><DataStatus states={[all]} /></div>
-      <p className="purpose">{p.name.split(' ')[0]} across every GLDL season and franchise: record, titles, trades and rivals. One season’s details are on each team page.</p>
+      <p className="purpose">{shortLabel(p.name)} across every GLDL season and franchise: record, titles, trades and rivals. One season’s details are on each team page.</p>
       <ManagerShelf person={id as PersonId} />
       {mtabBar}
       {mtab === 'report' ? <FranchiseReport id={id} /> : <>
@@ -311,9 +312,9 @@ export function ManagerPage() {
       </div>
       {season !== 'all' && (
         <div className="stat">
-          <div><b>{oneRow?.wins != null ? fmtRec(oneRow.wins, oneRow.losses ?? 0) : '?'}</b><span>{season} record</span></div>
-          <div><b>{oneRow?.rank ?? '?'}</b><span>Finish{oneRow?.division ? ` · Division ${oneRow.division}` : ''}</span></div>
-          <div><b>{(oneRow?.pf != null ? num(oneRow?.pf) : undefined) ?? '?'}</b><span>Points for</span></div>
+          <div><b>{oneRow?.wins != null ? fmtRec(oneRow.wins, oneRow.losses ?? 0) : '—'}</b><span>{season} record</span></div>
+          <div><b>{oneRow?.rank ? ordinal(oneRow.rank) : '—'}</b><span>Regular-season place{oneRow?.division ? ` · Division ${oneRow.division}` : ''}</span></div>
+          <div><b>{oneRow?.pf != null ? num(oneRow.pf) : '—'}</b><span>Points for</span></div>
           <div><b>{seasonGames.length ? num(pa) : '—'}</b><span>Points against</span></div>
           <div><b>{best ? num(best) : '—'}</b><span>Best week</span></div>
           <div><b>{post.length ? `${postW}–${post.length - postW}` : '—'}</b><span>Postseason{line?.titles.includes(season) ? ' · champion' : ''}</span></div>
@@ -331,6 +332,7 @@ export function ManagerPage() {
         </div>
       )}
       <ManagerStories id={id} season={season} />
+      {season === 'all' && career && <><div className="sechead"><h2>As a manager</h2></div><TeamGm people={career.people} brief /><TeamNemesis m={mKey(career.people)} /><DidYouKnow who={id} /></>}
       {season === 'all' && <SeasonWinsChart id={id} rows={rows} titles={line?.titles ?? []} />}
       <ManagerDepth id={id as PersonId} season={season} all={all.data} />
       <div className="grid g2e">
@@ -341,7 +343,7 @@ export function ManagerPage() {
             <tbody>{rows.filter((h) => season === 'all' || h.season === season).flatMap((h) => h.standings.filter((r) => r.people.includes(id)).map((r) => {
               const tn = r.team ?? teamNames.find((t) => t.season === h.season)?.name;
               const tm = all.data?.seasons.find((x) => x.season === h.season)?.teams.find((t) => t.people.includes(id as PersonId));
-              return <tr key={h.season}><td className="mono"><Link to={`/explore/season/${h.season}`}>{h.season}</Link></td><td>{tn ? (tm ? <Link to={`/team/${h.season}/${tm.rosterId}`}>{tn}</Link> : tn) : '—'}{r.people.length > 1 && <span className="tag joint"> joint</span>}{teamNames.find((t) => t.season === h.season)?.user && <span className="sub">@{teamNames.find((t) => t.season === h.season)!.user}</span>}</td><td className="num">{r.wins != null ? fmtRec(r.wins, r.losses ?? 0) : '?'}</td><td className="num">{(r.pf != null ? num(r.pf) : undefined) ?? '?'}</td><td className="num">{r.rank ?? '?'}{r.division ? ` · D${r.division}` : ''}</td></tr>;
+              return <tr key={h.season}><td className="mono"><Link to={`/explore/season/${h.season}`}>{h.season}</Link></td><td>{tn ? (tm ? <Link to={`/team/${h.season}/${tm.rosterId}`}>{tn}</Link> : tn) : '—'}{r.people.length > 1 && <span className="tag joint"> joint</span>}{teamNames.find((t) => t.season === h.season)?.user && <span className="sub">@{teamNames.find((t) => t.season === h.season)!.user}</span>}</td><td className="num">{r.wins != null ? fmtRec(r.wins, r.losses ?? 0) : '—'}</td><td className="num">{r.pf != null ? num(r.pf) : '—'}</td><td className="num">{r.rank ?? '—'}{r.division ? ` · D${r.division}` : ''}</td></tr>;
             }))}</tbody>
           </table></div>
         </section>
@@ -358,7 +360,7 @@ export function ManagerPage() {
       <Related items={[
         oneTeam ? { to: `/team/${season}/${oneTeam.rosterId}`, title: `${season} team page`, sub: oneTeam.teamName } : (() => { const ls = all.data?.seasons[0]; const t = ls?.teams.find((x) => x.people.includes(id)); return t && ls ? { to: `/team/${ls.season}/${t.rosterId}`, title: 'Current team', sub: t.teamName } : null; })(),
         { to: `/explore/h2h?a=${id}`, title: 'Head-to-head', sub: 'Pick any opponent' },
-        { to: `/explore/trades?owner=${id}`, title: 'Trades', sub: 'Every trade they made' },
+        { to: `/explore/trades?owner=${id}`, title: 'Trades', sub: 'Every trade he made' },
         { to: '/explore/managers', title: 'All managers', sub: 'Compare careers' },
         { to: '/hall', title: 'Trophy room', sub: 'Every champion' },
       ]} />
@@ -373,26 +375,26 @@ function MeetingsChart({ a, b, games }: { a: PersonId; b: PersonId; games: Game[
   const m = fin.map((g) => { const A = g.a.people.includes(a) ? g.a : g.b, B = A === g.a ? g.b : g.a; return { g, d: A.points - B.points, A: A.points, B: B.points }; });
   const max = Math.max(10, ...m.map((x) => Math.abs(x.d)));
   let streak = 0; const lastW = m[m.length - 1].d > 0; for (let i = m.length - 1; i >= 0 && (m[i].d > 0) === lastW && m[i].d !== 0; i--) streak++;
-  const avgA = m.reduce((t, x) => t + x.A, 0) / m.length, avgB = m.reduce((t, x) => t + x.B, 0) / m.length;
+  const w1 = weekly(fin), avg = (p: PersonId) => w1.reduce((t, g) => t + (g.a.people.includes(p) ? g.a : g.b).points, 0) / w1.length, avgA = avg(a), avgB = avg(b);
   return (
     <section className="card pad" style={{ margin: '12px 0' }}>
       <div className="sechead" style={{ marginTop: 0 }}><h3>Every meeting</h3><span className="eyebrow">{streak > 1 ? `${personName(lastW ? a : b)} has won ${streak} straight` : 'Margin each game'}</span></div>
       <div className="mt-bars">
         {m.map((x) => (
-          <Link key={x.g.id} to={x.g.type === 'regular' ? matchupLink(x.g.season, x.g.weeks[0], x.g.id.split('-').pop()!) : h2hLink([a], [b])} className="mt-col" title={`${x.g.season} Wk ${x.g.weeks.join('–')}: ${x.A.toFixed(2)}–${x.B.toFixed(2)}`}>
+          <Link key={x.g.id} to={gameHref(x.g)} className="mt-col" title={`${x.g.season} ${gameTag(x.g)}: ${x.A.toFixed(2)}–${x.B.toFixed(2)}${isSeries(x.g) ? ' (two-week total)' : ''}`}>
             <span className="mt-up">{x.d > 0 && <i style={{ height: `${(x.d / max) * 100}%` }} />}</span>
             <span className="mt-dn">{x.d < 0 && <i style={{ height: `${(-x.d / max) * 100}%` }} />}</span>
             <em>{String(x.g.season).slice(2)}{x.g.type !== 'regular' ? '★' : ''}</em>
           </Link>
         ))}
       </div>
-      <div className="small muted">Above the line: {personName(a)} won. Below: {personName(b)} won. ★ = postseason. Average score in these games: {personName(a)} {num(avgA)}, {personName(b)} {num(avgB)}.</div>
+      <div className="small muted">Above the line: {personName(a)} won. Below: {personName(b)} won. ★ = postseason{fin.some(isSeries) ? ' (2022–2025 rounds are two-week totals)' : ''}. Average week against each other: {personName(a)} {num(avgA)}, {personName(b)} {num(avgB)}.</div>
     </section>
   );
 }
 
 /** A manager's moves, drafts, biggest games and rivals, for one season or all of them. */
-function ManagerDepth({ id, season, all }: { id: PersonId; season: string; all?: AllData }) {
+export function ManagerDepth({ id, season, all }: { id: PersonId; season: string; all?: AllData }) {
   const moves = useMoves(all); const players = usePlayers();
   if (!all) return null;
   const mineR = (s: string, r: number | null) => r != null && !!all.seasons.find((x) => x.season === s)?.teams.find((t) => t.rosterId === r)?.people.includes(id);
@@ -406,23 +408,24 @@ function ManagerDepth({ id, season, all }: { id: PersonId; season: string; all?:
   const picks = ev.filter((e) => e.kind === 'draft' && e.draft && mineR(e.season, e.legs[0].to));
   const games = all.games.filter((g) => g.final && inS(g.season) && (g.a.people.includes(id) || g.b.people.includes(id)));
   const me = (g: Game) => (g.a.people.includes(id) ? g.a : g.b), op = (g: Game) => (g.a.people.includes(id) ? g.b : g.a);
-  const best = [...games].sort((x, y) => me(y).points - me(x).points)[0];
-  const bigWin = [...games].filter((g) => me(g).points > op(g).points).sort((x, y) => (me(y).points - op(y).points) - (me(x).points - op(x).points))[0];
-  const worstLoss = [...games].filter((g) => me(g).points < op(g).points).sort((x, y) => (op(y).points - me(y).points) - (op(x).points - me(x).points))[0];
+  // best week: any single week, playoffs included; biggest win and worst loss: games one week decided
+  const best = weekly(games).sort((x, y) => me(y).points - me(x).points)[0], oneWeek = games.filter((g) => !isSeries(g));
+  const bigWin = oneWeek.filter((g) => me(g).points > op(g).points).sort((x, y) => (me(y).points - op(y).points) - (me(x).points - op(x).points))[0];
+  const worstLoss = oneWeek.filter((g) => me(g).points < op(g).points).sort((x, y) => (op(y).points - me(y).points) - (op(x).points - me(x).points))[0];
   const h2h = peopleSorted().filter((o) => o.id !== id).map((o) => ({ o, h: headToHead(id, o.id, games) })).filter((x) => x.h.games.length);
   const nemesis = [...h2h].sort((a, b) => (b.h.reg[1] - b.h.reg[0]) - (a.h.reg[1] - a.h.reg[0]))[0];
   const victim = [...h2h].sort((a, b) => (b.h.reg[0] - b.h.reg[1]) - (a.h.reg[0] - a.h.reg[1]))[0];
-  const gl = (g: Game) => (g.type === 'regular' ? matchupLink(g.season, g.weeks[0], g.id.split('-').pop()!) : h2hLink(g.a.people, g.b.people));
+  const gl = (g: Game) => gameHref(g);
   // Moves only count once Sleeper's transactions have loaded; until then show a dash, never 0.
   const n = (x: number) => (moves.data ? x : '—');
   const cards: [string, React.ReactNode, string?][] = [
     ['Trades', <><b>{n(trades.length)}</b>{topPartner ? <span className="small muted"> · most with {personName(topPartner[0] as PersonId)}</span> : null}</>, `/explore/trades?owner=${id}`],
     ['Waiver & free-agent adds', <b>{n(adds)}</b>, `/explore/trades?tab=moves`],
     ['Draft picks made', <><b>{n(picks.length)}</b>{picks[0] && <span className="small muted"> · latest: <PLink pid={picks[picks.length - 1].legs[0].asset.slice(7)} players={players.data} /></span>}</>, '/draft?tab=history&part=classes'],
-    ...(best ? [['Best week', <><b>{num(me(best).points)}</b><span className="small muted"> · {best.season} Wk {best.weeks.join('–')}</span></>, gl(best)] as [string, React.ReactNode, string]] : []),
+    ...(best ? [['Best week', <><b>{num(me(best).points)}</b><span className="small muted"> · {best.season} {gameTag(best)}</span></>, gl(best)] as [string, React.ReactNode, string]] : []),
     ...(bigWin ? [['Biggest win', <><b>+{num((me(bigWin).points - op(bigWin).points))}</b><span className="small muted"> vs {teamPeopleLabel(op(bigWin).people)}, {bigWin.season}</span></>, gl(bigWin)] as [string, React.ReactNode, string]] : []),
     ...(worstLoss ? [['Worst loss', <><b>−{num((op(worstLoss).points - me(worstLoss).points))}</b><span className="small muted"> vs {teamPeopleLabel(op(worstLoss).people)}, {worstLoss.season}</span></>, gl(worstLoss)] as [string, React.ReactNode, string]] : []),
-    ...(nemesis && nemesis.h.reg[1] > nemesis.h.reg[0] ? [['Nemesis', <><b>{nemesis.o.name}</b><span className="small muted"> · {nemesis.h.reg[0]}–{nemesis.h.reg[1]}</span></>, h2hLink([id], [nemesis.o.id])] as [string, React.ReactNode, string]] : []),
+    ...(nemesis && nemesis.h.reg[1] > nemesis.h.reg[0] ? [['Toughest opponent', <><b>{nemesis.o.name}</b><span className="small muted"> · {nemesis.h.reg[0]}–{nemesis.h.reg[1]}</span></>, h2hLink([id], [nemesis.o.id])] as [string, React.ReactNode, string]] : []),
     ...(victim && victim.h.reg[0] > victim.h.reg[1] ? [['Favorite opponent', <><b>{victim.o.name}</b><span className="small muted"> · {victim.h.reg[0]}–{victim.h.reg[1]}</span></>, h2hLink([id], [victim.o.id])] as [string, React.ReactNode, string]] : []),
   ];
   return (
@@ -499,7 +502,7 @@ export function H2HPage() {
       <div className="pagehead"><div><div className="eyebrow">League history</div><h1>Rivalry center</h1></div><div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><Link className="btn ghost" to={gridHref()}>Every matchup ›</Link><DataStatus states={[all]} /></div></div>
       <div className="chips" style={{ alignItems: 'center' }}>{sel('a', a)} <span className="mono">vs</span> {sel('b', b)}<button className="chip" onClick={() => { const n = liveParams(sp); n.set('a', b); n.set('b', a); setSp(n, { replace: true }); }}>Swap</button></div>
       <div className="pp-sel">
-        <select aria-label="Seasons" value={fSeason} onChange={(e) => setF('season', e.target.value)}><option value="">All seasons</option>{seasonsMet.map((x) => <option key={x} value={x}>{x}</option>)}</select>
+        <select aria-label="Seasons" value={fSeason} onChange={(e) => setF('season', e.target.value)}><option value="">All years</option>{seasonsMet.map((x) => <option key={x} value={x}>{x}</option>)}</select>
         <select aria-label="Games" value={fType} onChange={(e) => setF('type', e.target.value)}><option value="">All games</option><option value="regular">Regular season</option><option value="playoff">Playoffs</option><option value="consolation">Consolation &amp; Toilet Bowl</option></select>
       </div>
       {tabBar}
@@ -550,6 +553,9 @@ export function H2HPage() {
   );
 }
 
+/** A long extra that draws when it's asked for. */
+function Later({ what, children }: { what: string; children: React.ReactNode }) { const [on, setOn] = useState(false); return <details className="emb-how" onToggle={(e) => { if (e.currentTarget.open) setOn(true); }}><summary>{what}</summary>{on && children}</details>; }
+
 const slugOf = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 export function Records() {
   const all = useAll();
@@ -561,39 +567,23 @@ export function Records() {
   // bye-week scores count for the weekly high and low (every team counts, byes too)
   const noGame = useMemo(() => (all.data ? noGameScores(all.data.games, all.data.raw, (s) => all.data!.seasons.find((x) => x.season === s)?.teams ?? []) : []), [all.data]);
   const book = recordBook((all.data?.games ?? []).filter((g) => keep(g.season)), rows.filter((r) => r.coverage !== 'partial' && keep(r.season)), (p) => teamPeopleLabel(p), 10, noGame.filter((x) => keep(x.season)));
-  const [open, setOpen] = useState<Set<string>>(new Set());
+  const { me } = useMyTeam(), mine = me ? personName(me) : null;
   return (
     <>
       <div className="pagehead"><div><div className="eyebrow">Records</div><h1>Record book</h1></div><DataStatus states={[all]} /></div>
-      <div className="intro-card card pad">
-        <b>GLDL’s all-time records in one place.</b>
-        <ul>
-          <li><b>Single games:</b> highest and lowest scores, biggest blowouts, closest games, most points in a loss, fewest in a win, highest combined score.</li>
-          <li><b>Seasons and streaks:</b> best regular-season records, most points in a season, longest winning and losing streaks.</li>
-          <li><b>See more</b> under any record for the top 10; tap a record to open that game. Two-team records show who won and who lost.</li>
-        </ul>
-      </div>
       {coverageNote(all.data, realError(all))}
-      <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>Single-week records use one-week games from Sleeper (2022 onward). Two-week playoff totals from 2022–2025 are excluded from single-week marks. Tap a record to open that game. For filters by week, season or range, and upsets and bench mistakes, see <Link to="/explore/records?tab=scores">Score records</Link>.</p>
+      <Fold>From Sleeper, 2022 onward. High, low and combined scores are always one week, playoffs included. The 2022–2025 playoff rounds lasted two weeks, so their totals have a list of their own. Tap a record to open that game. For filters by week, season or range, and upsets and bench mistakes, see <Link to="/explore/records?tab=scores">Score records</Link>.</Fold>
       <div className="chips" role="tablist" aria-label="League format">{['', ...fmts].map((f) => <button key={f || 'all'} role="tab" aria-selected={fmt === f} className={`chip ${fmt === f ? 'on' : ''}`} onClick={() => setRsp((p) => { const n = liveParams(p); if (f) n.set('fmt', f); else n.delete('fmt'); return n; }, { replace: true })}>{f ? `${f} seasons` : 'All formats'}</button>)}</div>
-      {/* long page on a phone: a row of shortcuts to each record */}
-      <div className="sec-jump sec-jump-static" aria-label="Jump to a record">{Object.keys(book).map((t) => <a key={t} href={`#rec-${slugOf(t)}`} onClick={(e) => { e.preventDefault(); document.getElementById(`rec-${slugOf(t)}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>{t}</a>)}</div>
-      <div className="grid g2e">
-        {Object.entries(book).map(([title, list]) => (
-          <section key={title} id={`rec-${slugOf(title)}`} className="card pad jump-target">
-            <h3>{title}</h3>
-            {list.length ? list.slice(0, open.has(title) ? 10 : 5).map((r, i) => (
-              <div className="ev" key={i}>
-                <div><div className="what">{r.game ? <Link to={r.game.type === 'regular' ? matchupLink(r.game.season, r.game.weeks[0], r.game.id.split('-').pop()!) : h2hLink(r.game.a.people, r.game.b.people)} style={{ color: 'inherit' }}>{r.who}</Link> : r.who}</div><div className="when">{r.label}{r.detail ? ` · ${r.detail}` : ''}{!fmt && r.fmt ? <span className="tag fmt"> {r.fmt}</span> : null}</div></div>
-                <div className="mono" style={{ fontSize: 17 }}>{r.season ? <Link to={`/explore/season/${r.season}`}>{r.value}</Link> : r.value}</div>
-              </div>
-            )) : <div className="empty">{all.data ? 'No data.' : 'Loads from Sleeper.'}</div>}
-            {list.length > 5 && <button className="btn ghost" style={{ marginTop: 6 }} onClick={() => setOpen((o) => { const n = new Set(o); if (n.has(title)) n.delete(title); else n.add(title); return n; })}>{open.has(title) ? 'Show top 5' : `View more (${list.length})`}</button>}
-          </section>
-        ))}
-        <AwardsPanel />
+      {/* one line for each record, its top ten when tapped (Dec 23, 2026: this was thirty cards) */}
+      <div className="rbk">
+        {Object.entries(book).map(([title, list]) => { const r = list[0]; return (
+          <details key={title} id={`rec-${slugOf(title)}`} className="jump-target" data-me={r && mine && r.who.includes(mine) ? '' : undefined}>
+            <summary><span><small>{title}</small><b>{r?.who ?? (all.data ? 'No data' : 'Loading')}</b></span><em>{r?.value}</em></summary>
+            <ol>{list.map((x, i) => <li key={i}><span>{x.game ? <Link to={gameHref(x.game)}>{x.who}</Link> : x.season ? <Link to={`/explore/season/${x.season}`}>{x.who}</Link> : x.who}<small>{x.label.replace(/ · /g, ', ')}{x.detail ? `, ${x.detail}` : ''}{!fmt && x.fmt ? `, ${x.fmt} league` : ''}</small></span><b>{x.value}</b></li>)}</ol>
+          </details>); })}
       </div>
-      <BestPicks />
+      <Later what={`${all.data?.seasons[0]?.season ?? 'This season'}’s award leaders`}><AwardsPanel /></Later>
+      <Later what="Best draft picks, all time"><BestPicks /></Later>
     </>
   );
 }
@@ -640,14 +630,18 @@ function H2HDepth({ a, b, games }: { a: PersonId; b: PersonId; games: Game[] }) 
   const fin = games.filter((g) => g.final);
   if (!fin.length) return null;
   const rows = fin.map((g) => { const A = g.a.people.includes(a) ? g.a : g.b, B = A === g.a ? g.b : g.a; return { g, pa: A.points, pb: B.points, d: A.points - B.points }; });
-  const avgA = rows.reduce((s, r) => s + r.pa, 0) / rows.length, avgB = rows.reduce((s, r) => s + r.pb, 0) / rows.length;
-  const bigA = [...rows].sort((x, y) => y.d - x.d)[0], bigB = [...rows].sort((x, y) => x.d - y.d)[0];
-  const closest = [...rows].sort((x, y) => Math.abs(x.d) - Math.abs(y.d))[0];
-  const high = [...rows].sort((x, y) => (y.pa + y.pb) - (x.pa + x.pb))[0];
+  // averages and the highest combined score go by single weeks; margins only by games one week decided (old playoff
+  // rounds were two-week totals)
+  const wks = weekly(fin).map((g) => { const A = g.a.people.includes(a) ? g.a : g.b, B = A === g.a ? g.b : g.a; return { g, pa: A.points, pb: B.points, d: A.points - B.points }; });
+  const one = rows.some((r) => !isSeries(r.g)) ? rows.filter((r) => !isSeries(r.g)) : rows;
+  const avgA = wks.reduce((s, r) => s + r.pa, 0) / wks.length, avgB = wks.reduce((s, r) => s + r.pb, 0) / wks.length;
+  const bigA = [...one].sort((x, y) => y.d - x.d)[0], bigB = [...one].sort((x, y) => x.d - y.d)[0];
+  const closest = [...one].sort((x, y) => Math.abs(x.d) - Math.abs(y.d))[0];
+  const high = [...wks].sort((x, y) => (y.pa + y.pb) - (x.pa + x.pb))[0];
   let best = { who: '', n: 0 }, run = { who: '', n: 0 };
   for (const r of rows) { const w = r.d > 0 ? a : r.d < 0 ? b : ''; run = w && w === run.who ? { who: w, n: run.n + 1 } : { who: w, n: w ? 1 : 0 }; if (run.n > best.n) best = run; }
-  const wk = (r: typeof rows[number]) => `${r.g.season} Wk ${r.g.weeks.join('–')}`;
-  const link = (r: typeof rows[number]) => (r.g.type === 'regular' ? matchupLink(r.g.season, r.g.weeks[0], r.g.id.split('-').pop()!) : undefined);
+  const wk = (r: typeof rows[number]) => `${r.g.season} ${gameTag(r.g)}`;
+  const link = (r: typeof rows[number]) => gameHref(r.g);
   const cell = ({ label, r, text, stat }: { label: string; r?: typeof rows[number]; text: string; stat: string }) => {
     const l = r && link(r);
     return <div className="h2h-cell"><span className="eyebrow">{label}</span><b className="mono">{l ? <Link to={l} style={{ color: 'inherit' }}>{text}</Link> : text}</b>{r && <span className="muted" style={{ fontSize: 12 }}>{wk(r)}</span>}<Link to={gridHref(stat)} className="h2h-all">All teams ›</Link></div>;
@@ -679,17 +673,14 @@ function PairTrades({ a, b }: { a: PersonId; b: PersonId }) {
     <section style={{ marginTop: 12 }}>
       <div className="sechead"><h2>Trades between them</h2><span className="eyebrow">{list.length} deal{list.length === 1 ? '' : 's'}</span></div>
       {!list.length ? <div className="card empty">No trades between these two.</div> : (
-        <div className="grid">
+        <More first={3} step={20} className="tbt">
           {[...list].reverse().map((e) => (
-            <Link key={e.id} to={`/explore/trade/${e.id}`} className="card pad mkt" style={{ color: 'inherit', textDecoration: 'none' }}>
-              <div className="eyebrow">{e.season} · Week {e.leg}{e.legs.some((l) => { const f = who(e.season, l.from), t = who(e.season, l.to); return (f.length && !f.includes(a) && !f.includes(b)) || (t.length && !t.includes(a) && !t.includes(b)); }) ? ' · multi-team' : ''}</div>
-              <div className="mkt-sides">
-                <div><b>{personName(a)}</b> got<div className="muted" style={{ fontSize: 12.5 }}>{got(e, a).join(', ') || '—'}</div></div>
-                <div><b>{personName(b)}</b> got<div className="muted" style={{ fontSize: 12.5 }}>{got(e, b).join(', ') || '—'}</div></div>
-              </div>
+            <Link key={e.id} to={`/explore/trade/${e.id}`}>
+              <small>{e.season}, Week {e.leg}{e.legs.some((l) => { const f = who(e.season, l.from), t = who(e.season, l.to); return (f.length && !f.includes(a) && !f.includes(b)) || (t.length && !t.includes(a) && !t.includes(b)); }) ? ', with another team' : ''}</small>
+              <span><b>{shortPerson(a)}</b> got {got(e, a).join(', ') || 'nothing listed'}</span><span><b>{shortPerson(b)}</b> got {got(e, b).join(', ') || 'nothing listed'}</span>
             </Link>
           ))}
-        </div>
+        </More>
       )}
     </section>
   );

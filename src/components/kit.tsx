@@ -1,9 +1,11 @@
-import { dp } from '../lib/format';
+import { commas, dp } from '../lib/format';
 // Shared building blocks: theme toggle, team badges, sortable data tables with column explanations, count-up numbers.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Children, Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { usePrefersReducedMotion } from '../lib/hooks';
-import { personName } from '../lib/model';
+import { personName, shortTeam, teamPeopleLabel, type Team } from '../lib/model';
+import { cellFacts } from '../lib/cellInfo';
+import { seenText } from '../lib/seen';
 
 // ---------- theme ----------
 export function useTheme() {
@@ -40,20 +42,28 @@ export function TeamBadge({ people, size }: { people: string[]; size?: 'sm' | 'l
   return <span className={`tb ${size ?? ''}`} style={{ ['--tb' as string]: teamColor(people) }} aria-hidden="true">{initials(people)}</span>;
 }
 
+/** Every team in one row of badges, to pick who a chart or comparison shows, or to open each one's page (names join
+ *  them on wide screens). */
+export function TeamPick<T extends { rosterId: number; people: Team['people'] }>({ teams, on, pick, to, label = 'Show team' }: { teams: T[]; on: (t: T) => boolean; pick?: (t: T) => void; to?: (t: T) => string; label?: string }) {
+  const face = (t: T) => <><TeamBadge people={t.people} size="sm" /><span aria-hidden="true">{shortTeam(t.people)}</span></>, full = (t: T) => ({ 'aria-label': teamPeopleLabel(t.people), title: teamPeopleLabel(t.people) });
+  return <div className="tpk" role="group" aria-label={label} style={{ ['--n' as string]: teams.length }}>{teams.map((t) => (to ? <Link key={t.rosterId} to={to(t)} {...full(t)}>{face(t)}</Link> : <button key={t.rosterId} type="button" aria-pressed={on(t)} {...full(t)} onClick={() => pick?.(t)}>{face(t)}</button>))}</div>;
+}
+
 // ---------- count-up number ----------
 export function Num({ value, decimals, duration = 700 }: { value: number; decimals?: number; duration?: number }) {
   const reduce = usePrefersReducedMotion();
-  const [v, setV] = useState(reduce ? value : 0);
-  const from = useRef(0);
+  // the real number from the first look; only a change (a live score moving) counts up
+  const [v, setV] = useState(value);
+  const from = useRef(value);
   useEffect(() => {
-    if (reduce) { setV(value); return; }
+    if (reduce || from.current === value) { from.current = value; setV(value); return; }
     const start = performance.now(), a = from.current, b = value;
     let raf = 0;
     const step = (t: number) => { const k = Math.min(1, (t - start) / duration); const e = 1 - Math.pow(1 - k, 3); setV(a + (b - a) * e); if (k < 1) raf = requestAnimationFrame(step); else from.current = b; };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
   }, [value, duration, reduce]);
-  return <>{v.toFixed(decimals ?? dp())}</>;
+  return <>{commas(v.toFixed(decimals ?? dp()))}</>;
 }
 
 // ---------- skeleton ----------
@@ -97,10 +107,16 @@ export interface Col<T> {
 }
 // a leading rank column: on phones the name column next to it stays visible too
 const isRank = (c: { key: string; label: ReactNode }) => c.label === '#' || c.key === 'rank' || c.key === 'rk';
-export function DataTable<T>({ rows, cols, rowKey, initial, rowClass, caption, legend }: {
+// "Tap a column to sort" shows under tables until you've done it once on this device, then never again
+const TIP = 'gldl.tabletip';
+const tableTip = () => { try { return localStorage.getItem(TIP) !== '1'; } catch { return true; } };
+const learned = () => { try { localStorage.setItem(TIP, '1'); } catch { /* storage blocked */ } };
+
+export function DataTable<T>({ rows, cols, rowKey, initial, rowClass, caption, legend, limit, pool }: {
   rows: T[]; cols: Col<T>[]; rowKey: (r: T) => string; initial?: { key: string; dir: 'asc' | 'desc' };
-  rowClass?: (r: T, i: number, sorted: boolean) => string | undefined; caption?: string; legend?: ReactNode;
+  rowClass?: (r: T, i: number, sorted: boolean) => string | undefined; caption?: string; legend?: ReactNode; /** long lists start with this many rows and a button for more */ limit?: number; /** everyone to rank and average against, when the table shows only some of them (a division) */ pool?: T[];
 }) {
+  const [more, setMore] = useState(1), [wide, setWide] = useState(false), [tip, setTip] = useState(tableTip), [cell, setCell] = useState<{ row: string; col: string; text: string; who: string } | null>(null);
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(initial ?? null);
   const sorted = useMemo(() => {
     if (!sort) return rows;
@@ -116,12 +132,20 @@ export function DataTable<T>({ rows, cols, rowKey, initial, rowClass, caption, l
   }, [rows, cols, sort]);
   const isDefault = !sort || (initial && sort.key === initial.key && sort.dir === initial.dir);
   const click = (c: Col<T>) => {
-    if (c.sortable === false || !c.value) return;
+    if (c.sortable === false || !c.value) return; learned(); setTip(false);
     setSort((s) => (s?.key === c.key ? { key: c.key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key: c.key, dir: c.desc === false ? 'asc' : (c.num || c.desc ? 'desc' : 'asc') }));
   };
+  // tap a number: what it is, where it ranks here, and how far it sits from the average
+  const tap = (e: MouseEvent<HTMLTableCellElement>, r: T, c: Col<T>) => {
+    if ((e.target as HTMLElement).closest('a,button,input,select,label,summary')) return; const k = rowKey(r); if (cell && cell.row === k && cell.col === c.key) { setCell(null); return; }
+    const text = seenText(e.currentTarget), tr = e.currentTarget.parentElement as HTMLTableRowElement, first = [...tr.cells].find((x) => !x.classList.contains('rk')), n = first?.cloneNode(true) as HTMLElement | undefined; n?.querySelectorAll('.tb,.sub,.pos,.tag,.mk,.ns,small,input').forEach((x) => x.remove());
+    if (!text || text === '—') return; learned(); setTip(false); setCell({ row: k, col: c.key, text, who: first === e.currentTarget ? '' : (n?.textContent ?? '').replace(/\s+/g, ' ').trim() });
+  };
+  const facts = (r: T, c: Col<T>) => { const f = cellFacts(cell!.text, c.value?.(r), (pool ?? rows).map((x) => c.value?.(x))), league = !!pool || (rows.length >= 8 && rows.length <= 10 && /team|manager/i.test(cols.find((x) => !isRank(x))?.label ?? '')); return <tr className="cellx"><td colSpan={cols.length}><div role="status"><p><b>{cell!.who ? `${cell!.who}: ` : ''}{typeof c.label === 'string' ? c.label : ''} {cell!.text}</b>{f.rank && <span>{f.rank.charAt(0).toUpperCase() + f.rank.slice(1)}</span>}{f.avg && <span>{league ? 'League average' : 'Average here'} {f.avg} ({f.diff})</span>}</p>{c.info && <p className="small">{c.info}</p>}<button type="button" aria-label="Close" onClick={() => setCell(null)}>×</button></div></td></tr>; };
+  const extra = cols.some((c) => c.hideMobile), nums = cols.some((c) => c.num && (c.value || c.info));
   return (
     <>
-      <div className="tbl-wrap card">
+      <div className={`tbl-wrap card ${wide ? 'allcols' : ''}`}>
         <table className="tbl dt">
           {caption && <caption className="sr-only">{caption}</caption>}
           <thead><tr>{cols.map((c) => (
@@ -131,26 +155,34 @@ export function DataTable<T>({ rows, cols, rowKey, initial, rowClass, caption, l
                 : <span className={c.info ? 'has-info' : undefined} title={c.info}>{c.label}</span>}
             </th>
           ))}</tr></thead>
-          <tbody>{sorted.map((r, i) => (
-            <tr key={rowKey(r)} className={rowClass?.(r, i, !isDefault)}>
-              {cols.map((c) => <td key={c.key} className={`${c.num ? 'num' : ''} ${c.hideMobile ? 'hide-m' : ''} ${isRank(c) ? 'rk' : ''} ${c.className ?? ''}`}>{c.render ? c.render(r, i) : String(c.value?.(r) ?? '—')}</td>)}
-            </tr>
-          ))}</tbody>
+          <tbody>{(limit ? sorted.slice(0, limit * more) : sorted).map((r, i) => { const k = rowKey(r), open = cell?.row === k ? cols.find((c) => c.key === cell.col) : undefined; return (
+            <Fragment key={k}><tr className={rowClass?.(r, i, !isDefault)}>
+              {cols.map((c) => <td key={c.key} onClick={c.num && (c.value || c.info) ? (e) => tap(e, r, c) : undefined} className={`${c.num ? 'num' : ''} ${c.hideMobile ? 'hide-m' : ''} ${isRank(c) ? 'rk' : ''} ${c.className ?? ''} ${open === c ? 'cell-on' : ''}`}>{c.render ? c.render(r, i) : String(c.value?.(r) ?? '—')}</td>)}
+            </tr>{open && facts(r, open)}{open && <tr hidden />}</Fragment>
+          ); })}</tbody>
         </table>
       </div>
+      {limit && sorted.length > limit * more && <div className="tbl-more"><button type="button" className="capped-btn" onClick={() => setMore(more * 2)}>Show more</button><span className="small muted">{Math.min(sorted.length, limit * more).toLocaleString()} of {sorted.length.toLocaleString()}</span></div>}
       {/* one guide to the columns under the table, instead of an ⓘ beside every header (narrower tables on phones) */}
       <div className="tbl-legend">
-        {cols.some((c) => c.sortable !== false && c.value) && <span>Tap a column to sort</span>}
+        {extra && <button type="button" className="tbl-all" aria-pressed={wide} onClick={() => setWide(!wide)}>{wide ? 'Fewer columns' : 'All columns'}</button>}
         {cols.some((c) => c.info) && (
           <details className="tbl-guide">
             <summary>What the columns mean</summary>
             <dl>{cols.filter((c) => c.info).map((c) => <div key={c.key}><dt>{c.label}</dt><dd>{c.info}{c.stat && <> <Link to={`/explore/glossary#${c.stat}`}>More ›</Link></>}</dd></div>)}</dl>
           </details>
         )}
+        {tip && cols.some((c) => c.sortable !== false && c.value) && <span>Tap a column to sort{nums ? ', a number for more' : ''}</span>}
         {legend ? <span>{legend}</span> : null}
       </div>
     </>
   );
+}
+
+/** A long list a few at a time. Give it a new key when a filter changes, and it starts over. */
+export function More({ first = 10, step = 10, className, style, children }: { first?: number; step?: number; className?: string; style?: React.CSSProperties; children: ReactNode }) {
+  const l = Children.toArray(children), [n, setN] = useState(first);
+  return <><div className={className} style={style}>{l.slice(0, n)}</div>{l.length > n && <div className="tbl-more"><button type="button" className="capped-btn" onClick={() => setN(n + step)}>Show more</button><span className="small muted">{n} of {l.length}</span></div>}</>;
 }
 
 /** Long explanations collapse to one line with an info button, so pages lead with the numbers. */

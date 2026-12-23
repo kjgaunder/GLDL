@@ -3,7 +3,7 @@ import { DraftHistoryParts } from './Combined';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLeague } from '../lib/context';
-import { useAsync } from '../lib/hooks';
+import { arrived, useAfter } from '../lib/hooks';
 import { sleeper } from '../lib/sleeper';
 import { teamPeopleLabel, type SeasonData } from '../lib/model';
 import { allEvents } from '../lib/calendar';
@@ -14,9 +14,8 @@ import { cryptoRng, exactOdds, simulateDraw, TRADED_LABEL, type DrawResult } fro
 import { draftCenter, teamLabelById, type TradedPick } from '../lib/draftCenter';
 import { api, backendReady, teamIdFor } from '../lib/backend';
 import { fmtDate, fmtTime } from '../lib/time';
-import { DraftCapital, LotteryChart, PastFirstRounds, PickTradeActivity, PickValueCurve } from '../components/DraftInsights';
-import { useAll, useMoves, usePlayers } from './exploreData';
-import { useValues } from './valueData';
+import { DraftCapital, LotteryChart, PickTradeActivity, PickValueCurve } from '../components/DraftInsights';
+import { useAll, useMoves } from './exploreData';
 import { usePageTab, Related, Embedded } from '../components/nav';
 import { BoardRounds, DraftHub, LotteryMachine, LotteryOdds, PickValues, RoundOneHistory } from './DraftCentral';
 import { useMyPerson } from '../lib/gameday';
@@ -27,14 +26,15 @@ const Keepers = lazy(() => import('./Keepers'));
 export function useDraftData() {
   const { current, games, week } = useLeague();
   const cur = current.data;
-  const picks = useAsync(() => (cur ? sleeper.tradedPicks(cur.leagueId).then((r) => r.data as TradedPick[]) : Promise.reject(new Error('waiting'))), [cur?.leagueId]);
-  const dc = useMemo(() => (cur ? draftCenter(cur, games.data, picks.data ?? [], week) : null), [cur, games.data, picks.data, week]);
+  const picks = useAfter(current, cur, () => sleeper.tradedPicks(cur!.leagueId).then((r) => r.data as TradedPick[]), [cur?.leagueId]);
+  // the order needs the games and the traded picks: nothing says "no pick" before both are in
+  const ready = arrived(games) && arrived(picks), dc = useMemo(() => (cur && ready ? draftCenter(cur, games.data, picks.data ?? [], week) : null), [cur, ready, games.data, picks.data, week]);
   return { cur, picks, dc, games, current };
 }
 
 export default function Draft() {
   const { cur, picks, dc, current } = useDraftData();
-  const official = useAsync(() => (backendReady && dc ? api.lottery(dc.draftSeason).then((r) => r[0] ?? null) : Promise.resolve(null)), [dc?.draftSeason]);
+  const official = useAfter(current, dc || !backendReady, () => (backendReady ? api.lottery(dc!.draftSeason).then((r) => r[0] ?? null) : Promise.resolve(null)), [dc?.draftSeason]);
   const evs = allEvents().filter((e) => ['lottery', 'draft', 'deadline'].includes(e.focus ?? '') && e.id.match(/lottery|draft|keepers/));
   const lotteryEv = evs.find((e) => e.focus === 'lottery' && e.at && e.at > new Date());
   const draftEv = evs.find((e) => e.focus === 'draft' && e.at && e.at > new Date());
@@ -60,19 +60,12 @@ export default function Draft() {
       {stage && <LotteryStage results={stage.results} title={stage.title} label={label} onClose={() => setStage(null)} />}
       <div className="pagehead"><div><div className="eyebrow">Draft Central</div><h1>{dc ? `${dc.draftSeason} draft` : 'Draft'}</h1></div><DataStatus states={[current]} /></div>
       {tabBar}
-      <div className="grid g2">
+      <div className={tab === 'hub' ? 'grid g2' : undefined}>
         <div>
-          {tab === 'hub' && cur && dc && <div className="p-pane"><DraftHub cur={cur} dc={dc} order={order} lotteryAt={lotteryEv?.at ?? undefined} lotteryLabel={lotteryEv?.whenLabel} draftLabel={draftEv?.whenLabel} draftCertain={draftEv?.exact} label={label} onSim={simLottery} /></div>}
+          {!dc && tab !== 'keepers' && tab !== 'history' && <Skeleton rows={4} h={90} />}
+          {tab === 'hub' && cur && dc && <div className="p-pane"><DraftHub cur={cur} dc={dc} order={order} lotteryAt={lotteryEv?.at ?? undefined} lotteryLabel={lotteryEv?.whenLabel} draftLabel={draftEv?.whenLabel} label={label} onSim={simLottery} /></div>}
           {tab === 'lottery' && <>
-          {dc && !drawn && <div className="p-pane" style={{ marginBottom: 12 }}><section className="dc-hero"><div><div className="dc-kicker">Official draw</div><h2>Draft lottery</h2><div className="dc-when">{lotteryEv?.whenLabel ?? ''}</div></div><LotteryMachine /></section><LotteryOdds picks={dc.picks} label={label} myId={myId} /></div>}
-          {lotteryEv?.at && !drawn && (
-            <div className="deadline">
-              <div className="eyebrow">Official draft lottery · Super Bowl Sunday</div>
-              <h3>{lotteryEv.whenLabel}</h3>
-              <Countdown to={lotteryEv.at} />
-            </div>
-          )}
-
+          {dc && !drawn && <div className="p-pane" style={{ marginBottom: 12 }}><section className="dc-hero"><div><div className="dc-kicker">Official draw</div><h2>Draft lottery</h2><div className="dc-when">{lotteryEv?.whenLabel ?? ''}</div>{lotteryEv?.at && <Countdown to={lotteryEv.at} />}</div><LotteryMachine /></section><LotteryOdds picks={dc.picks} label={label} myId={myId} /></div>}
           <section>
             <div className="sechead"><h2>Lottery odds</h2><span className="eyebrow">{dc ? `${dc.dr.lotteryRule} · ${dc.dr.label}` : 'exact'}</span></div>
             {dc && dc.picks.length === 4 && <LotteryChart picks={dc.picks} odds={odds} label={label} />}
@@ -82,13 +75,13 @@ export default function Draft() {
                 <tbody>{dc.picks.map((p) => (
                   <tr key={p.pick_id}><td className="rk">{p.rank}th</td>
                     <td className="mgr"><b>{label(p.current_team)}</b><span className="sub">{p.traded ? `${label(p.original_team)}’s pick · ${TRADED_LABEL}` : 'Own pick · bonus eligible'}</span></td>
-                    <td className="num">{p.base}</td><td className="num">{p.traded ? <span className="muted" title={TRADED_LABEL}>none</span> : p.bonusKnown ? `+${p.bonus}` : <span className="muted">pending</span>}</td><td className="num"><b>{p.entries}</b></td>
+                    <td className="num">{p.base}</td><td className="num">{p.traded ? <span className="muted" title={TRADED_LABEL}>none</span> : p.bonusKnown ? `+${p.bonus}` : p.bonus ? <>+{p.bonus} <span className="muted">so far</span></> : <span className="muted">pending</span>}</td><td className="num"><b>{p.entries}</b></td>
                     {odds[p.pick_id].map((o, i) => <td key={i} className={`num ${i ? 'hide-m' : ''}`}>{(o * 100).toFixed(1)}%</td>)}</tr>
                 ))}</tbody>
               </table></div></details>
             ) : <div className="card empty">Odds appear once the four non-playoff teams are set.</div>}
             {dc && dc.flags.length > 0 && <ul className="muted" style={{ fontSize: 12.5, paddingLeft: 18 }}>{dc.flags.map((f, i) => <li key={i}>{f}</li>)}</ul>}
-            <Fold>Regular-season entries come from overall rank (14 for 10th down to 11 for 7th), plus Toilet Bowl entries (+2 for 7th overall, +1 for 8th). Entries are drawn one at a time for picks 1–4; once a pick is drawn, its remaining entries leave the pool. A traded lottery pick stays at its base entries: no bonus entries can be added to it, and the new owner can’t earn any for it. One manager can win more than one pick.</Fold>
+            <Fold>Regular-season entries come from overall rank (14 for 10th down to 11 for 7th), plus Toilet Bowl entries (+2 for 7th overall, +1 for 8th), added as soon as they’re locked in: winning the opening game means 8th or better. Entries are drawn one at a time for picks 1–4; once a pick is drawn, its remaining entries leave the pool. A traded lottery pick stays at its base entries: no bonus entries can be added to it, and the new owner can’t earn any for it. One manager can win more than one pick.</Fold>
           </section>
 
           {drawn && dc && (
@@ -142,7 +135,7 @@ export default function Draft() {
             <div className="sechead"><h2>Future pick ownership</h2><span className="eyebrow">Traded picks from Sleeper</span></div>
             {realError(picks) && <div className="card empty">Traded picks unavailable right now.</div>}
             <div className="chips" style={{ alignItems: 'center', marginBottom: 6 }}>
-              <select aria-label="Owner" value={fOwner} onChange={(e) => setFOwner(e.target.value)}><option value="all">Every team</option>{cur?.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>
+              <select aria-label="Owner" value={fOwner} onChange={(e) => setFOwner(e.target.value)}><option value="all">Everyone</option>{cur?.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>
               <select aria-label="Round" value={fRound} onChange={(e) => setFRound(e.target.value)}><option value="all">All rounds</option>{[1, 2, 3, 4, 5, 6, 7].map((r) => <option key={r} value={r}>Round {r}</option>)}</select>
               <label className="mono" style={{ fontSize: 12 }}><input type="checkbox" checked={fTraded} onChange={(e) => setFTraded(e.target.checked)} /> Traded picks only</label>
             </div>
@@ -168,17 +161,13 @@ export default function Draft() {
           {tab === 'keepers' && <Embedded name="keep" tabs><Suspense fallback={<Skeleton rows={4} />}><Keepers /></Suspense></Embedded>}
           {tab === 'capital' && cur && <><div className="p-pane" style={{ marginBottom: 12 }}><PickValues cur={cur} /></div><DraftDepth cur={cur} /></>}
           {/* every past draft (Dec 22, 2026): the old Draft history page's parts live under History */}
-          {tab === 'history' && cur && <DraftHistoryParts firsts={<><div className="p-pane" style={{ marginBottom: 12 }}><RoundOneHistory /></div><DraftHistory cur={cur} /></>} />}
+          {tab === 'history' && cur && <DraftHistoryParts firsts={<><div className="p-pane"><RoundOneHistory /></div><Related items={[{ to: '/rules/G1', title: 'Lottery rules', sub: 'G1' }, { to: '/trade-center?tab=calc', title: 'Trade calculator', sub: 'Price a pick' }]} /></>} />}
         </div>
-        <aside className="grid" style={{ alignContent: 'start' }}>
-          {draftEv?.at && <div className="deadline"><div className="eyebrow">Draft countdown</div><h3>{draftEv.whenLabel}</h3><Countdown to={draftEv.at} /></div>}
-          <section className="card pad"><h3>Draft dates</h3>{evs.map((e) => <EventRow key={e.id} e={e} />)}</section>
-          <section className="card pad">
-            <h3>Live draft (G3)</h3>
-            <p style={{ fontSize: 13.5 }}>Two minutes per pick; a timed-out pick swaps with the next one. The first ten picks go on cards to a League Official; the rest are made in Sleeper. Drafting itself stays in Sleeper.</p>
-            <Link to="/rules/G3" className="eyebrow">G3 ›</Link>
-          </section>
-        </aside>
+        {/* dates and how the live draft works, once: on the hub */}
+        {tab === 'hub' && <aside className="grid" style={{ alignContent: 'start' }}>
+          <section className="card pad"><h3>Draft dates</h3>{evs.map((e) => <EventRow key={e.id} e={e} />)}
+            <p className="small muted" style={{ margin: '10px 0 0' }}><b>On the clock:</b> two minutes a pick, and a timed-out pick swaps with the next one. The first ten go on cards to a League Official; the rest are made in Sleeper. <Link to="/rules/G3">Rule G3 ›</Link></p></section>
+        </aside>}
       </div>
     </>
   );
@@ -191,17 +180,6 @@ function DraftDepth({ cur }: { cur: SeasonData }) {
       <section><div className="sechead"><h2>Draft capital</h2><span className="eyebrow">Next three drafts · tap a team</span></div><DraftCapital cur={cur} /></section>
       <section><div className="sechead"><h2>What a pick is worth</h2><span className="eyebrow">By slot</span></div><PickValueCurve cur={cur} /></section>
       <section><div className="sechead"><h2>Pick trading</h2><span className="eyebrow">Since 2022</span></div>{moves.data ? <PickTradeActivity cur={cur} events={moves.data.events} /> : <div className="card empty">Loading trades…</div>}</section>
-    </>
-  );
-}
-
-function DraftHistory({ cur }: { cur: SeasonData }) {
-  const all = useAll(); const moves = useMoves(all.data); const players = usePlayers(); const V = useValues();
-  return (
-    <>
-      <section><div className="sechead"><h2>Past first rounds</h2><span className="eyebrow">What they're worth now</span></div>
-        {moves.data ? <PastFirstRounds cur={cur} events={moves.data.events} vals={V.vals as never} players={players.data as never} /> : <div className="card empty">Loading drafts…</div>}</section>
-      <Related items={[{ to: '/explore/drafts', title: 'Draft classes', sub: 'Every pick, grades, steals and busts' }, { to: '/rules/G1', title: 'Lottery rules', sub: 'G1' }, { to: '/trade-center?tab=calc', title: 'Trade calculator', sub: 'Price a pick' }]} />
     </>
   );
 }

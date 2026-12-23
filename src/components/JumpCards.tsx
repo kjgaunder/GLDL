@@ -4,9 +4,9 @@
 // section that holds it): the section draws first, then the page scrolls to the part.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { OPEN, useTabCtx } from './tabCtx';
 
 export interface Jump { id: string; title: string; sub?: ReactNode; /** the section that holds this part */ at?: string; /** cards with the same group sit together under its name */ group?: string; /** an old section now inside another one (`at`): no card of its own, but its old links still land on it */ hidden?: boolean }
-const OPEN = 'gldl:jsec-open';
 /** The jump cards' nine colors, in the order the stylesheet gives them (home-tiles nth-child 9n+1 … 9n+9). */
 const CARD_COLORS = ['var(--ink)', 'var(--s1)', 'var(--gold)', 'var(--s2)', 'var(--s4)', 'var(--s5)', 'var(--sea)', 'var(--muted)', 'var(--plum)'];
 const el = (id: string) => document.getElementById(`sec-${id}`);
@@ -91,14 +91,16 @@ export function JumpCards({ items, label = 'Jump to', param = 'tab' }: { items: 
 /** The page's zoom from the Text size setting: the rail sits inside the zoomed page, so its top is in zoomed pixels. */
 const pageZoom = () => { try { return parseFloat(getComputedStyle(document.querySelector('main') as Element).zoom) || 1; } catch { return 1; } };
 
+/** Where the bar goes: under the menu, and under the Time Machine's own bar when that's showing. */
+const barTop = () => Math.round((['.mast', '.tm-banner'].reduce((n, q) => n + (document.querySelector(q)?.getBoundingClientRect().height ?? 0), 0) || 60) / pageZoom());
+
 function SectionRail({ items, cards, label }: { items: Jump[]; cards: React.RefObject<HTMLElement | null>; label: string }) {
   const [show, setShow] = useState(false);
   const [active, setActive] = useState<string | null>(null);
   const [top, setTop] = useState(60);
   const rail = useRef<HTMLElement>(null);
   useEffect(() => {
-    const m = document.querySelector('.mast');
-    const measure = () => setTop(Math.round((m?.getBoundingClientRect().height ?? 60) / pageZoom()));
+    const measure = () => setTop(barTop());
     measure(); addEventListener('resize', measure);
     document.body.classList.add('has-rail');
     const io = new IntersectionObserver(([e]) => setShow(!e.isIntersecting && e.boundingClientRect.top < 0));
@@ -155,6 +157,7 @@ export function JSection({ id, title, children, eager, extra, cap, capWhat }: { 
   const ref = useRef<HTMLElement>(null);
   const [sp] = useSearchParams();
   const [on, setOn] = useState(!!eager || sp.get('tab') === id);
+  const tab = useTabCtx(), shown = !tab || tab.has(id);
   useEffect(() => {
     if (on || !ref.current) return;
     const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { setOn(true); io.disconnect(); } }, { rootMargin: '900px 0px' });
@@ -163,10 +166,11 @@ export function JSection({ id, title, children, eager, extra, cap, capWhat }: { 
     const open = (e: Event) => { if ((e as CustomEvent).detail === id) setOn(true); };
     window.addEventListener(OPEN, open);
     return () => { io.disconnect(); window.removeEventListener(OPEN, open); };
-  }, [on, id]);
+  }, [on, id, shown]);
+  if (!shown) return null; // another tab's section
   return (
-    <section id={`sec-${id}`} ref={ref} className="jsec jump-target">
-      <div className="jsec-head"><h2>{title}</h2>{extra}</div>
+    <section id={`sec-${id}`} ref={ref} className="jsec jump-target" aria-label={tab?.bare(id) ? title : undefined}>
+      {!tab?.bare(id) && <div className="jsec-head"><h2>{title}</h2>{extra}</div>}
       {on ? (cap ? <Capped max={cap} what={capWhat}>{children}</Capped> : children) : <div className="jsec-wait" />}
     </section>
   );
@@ -184,12 +188,12 @@ export function AutoRail({ path }: { path: string }) {
   const [top, setTop] = useState(60);
   const rail = useRef<HTMLElement>(null);
   useEffect(() => {
-    setHeads([]); setShow(false);
+    setHeads([]); setShow(false); if (path.split('?')[0] === '/') return; // Home is meant to be read down
     let tries = 0, last = '';
     const slug = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'section';
     const scan = () => {
       const main = document.querySelector('main');
-      if (!main || main.querySelector('.jc, .jc-grouped')) { setHeads([]); return; } // jump-card pages have their own bar
+      if (!main || main.querySelector('.jc, .jc-grouped, .ptabs')) { setHeads([]); return; } // these pages have their own bar
       // section headings: every h2 outside cards, tables, dialogs and heroes; pages built from smaller section
       // headings (the standings) use those when they have too few h2s. A page hosted inside another (the calendar on
       // the League office page) keeps its own headings out of the host's rail: its section is the rail's stop.
@@ -201,7 +205,7 @@ export function AutoRail({ path }: { path: string }) {
       const seen = new Set<string>();
       const list = els.flatMap((h) => {
         // a heading's parts (a rule letter and its title) read with a space between them
-        const title = [...h.childNodes].map((n) => (n.textContent ?? '').trim()).filter(Boolean).join(' ').replace(/\s+/g, ' ');
+        const title = [...h.childNodes].filter((n) => !(n instanceof Element && n.matches('.tag, .dtag, .tm-src'))).map((n) => (n.textContent ?? '').trim()).filter(Boolean).join(' ').replace(/\s+/g, ' ');
         if (!title || seen.has(title)) return [];
         seen.add(title);
         if (!h.id) { let id = `h-${slug(title)}`, n = 2; while (document.getElementById(id)) id = `h-${slug(title)}-${n++}`; h.id = id; }
@@ -217,8 +221,7 @@ export function AutoRail({ path }: { path: string }) {
   }, [path]);
   useEffect(() => {
     if (!heads.length) return;
-    const m = document.querySelector('.mast');
-    const measure = () => setTop(Math.round((m?.getBoundingClientRect().height ?? 60) / pageZoom()));
+    const measure = () => setTop(barTop());
     measure(); addEventListener('resize', measure);
     document.body.classList.add('has-rail');
     let raf = 0;
