@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { randomTimeline, rng } from '../lib/whatIfRandom';
 import type { MoveEvent } from '../lib/moves';
 
-const draft = (pickNo: number, pid: string, to: number): MoveEvent => ({ id: `d${pickNo}`, kind: 'draft', season: '2024', leg: 0, ts: 1e12 + pickNo, legs: [{ asset: `player:${pid}`, from: null, to }], draft: { round: 1, pickNo, slot: pickNo, pick: `pick:2024:1:${to}` } });
+const draft = (pickNo: number, pid: string, to: number): MoveEvent => ({ id: `d${pickNo}`, kind: 'draft', season: '2024', leg: 0, ts: 1e12 + pickNo, legs: [{ asset: `player:${pid}`, from: null, to }], draft: { round: 1, pickNo, n: pickNo, slot: pickNo, orig: to, pick: `pick:2024:1:${to}` } });
 const ctx = (events: MoveEvent[]) => ({ events, mine: (_s: string, r: number | null | undefined) => r === 1, pos: () => 'WR', live: (p: string) => p !== 'retired', name: (p: string) => p, chance: 1 });
 
 describe('random timeline', () => {

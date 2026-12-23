@@ -29,7 +29,7 @@ describe('GLDL LIVE phase 2', () => {
     expect(marginSeries(s, 1, 2).map((x) => x.m)).toEqual([0, 6, -3]);
     expect(pointsSince(s, 2, 60_000)).toBe(9);
     expect(marginSeries(Array.from({ length: 100 }, (_, i) => snap(i * 1000, [T(1, 1, { a: i }), T(2, 1, { b: 0 })])), 1, 2, 10)).toHaveLength(10);
-    expect(leadChanges([{ id: 'x', ts: 1, kind: 'lead', r: 2, opp: 1, batch: 1 }, { id: 'y', ts: 1, kind: 'lead', r: 3, opp: 4, batch: 1 }], 1, 2)).toBe(1);
+    expect(leadChanges([{ id: 'x', ts: 1, kind: 'lead', r: 2, opp: 1, parts: [], at: [] }, { id: 'y', ts: 1, kind: 'lead', r: 3, opp: 4, parts: [], at: [] }, { id: 'z', ts: 2, kind: 'td', r: 1, opp: 2, parts: [], at: [], also: [{ kind: 'lead', r: 1, opp: 2 }] }], 1, 2)).toBe(2);
   });
   it('leaders: starters only, gains since the first snapshot', () => {
     const s = [snap(0, [T(1, 1, { a: 5, z: 0 }, ['a'])]), snap(1, [T(1, 1, { a: 9, z: 30 }, ['a'])])];

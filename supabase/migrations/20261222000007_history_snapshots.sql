@@ -21,6 +21,8 @@ create table if not exists public.history_requests (
 
 alter table public.history_snapshots enable row level security;
 alter table public.history_requests enable row level security;
+-- New Supabase projects don't let the website read a new table until it's allowed here.
+grant select on public.history_snapshots to anon, authenticated;
 drop policy if exists history_snapshots_read on public.history_snapshots;
 create policy history_snapshots_read on public.history_snapshots for select using (true);
 -- history_requests: no policies, so nobody outside the database can read or write it.

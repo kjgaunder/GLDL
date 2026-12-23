@@ -135,11 +135,9 @@ describe('player views', () => {
       { season: '2026', week: 3, roster: t1.rosterId, players: ['p', 'q'], starters: ['p', 'q'], pp: { p: 12, q: 98 } }];
     const ev = [{ id: 'd', kind: 'waiver', season: '2026', leg: 1, ts: 1, legs: [{ asset: 'player:p', from: null, to: t1.rosterId }] }];
     const v = playerViews(A, ev as never, wr as never, 'p');
-    expect(v.impact[0].withRec).toEqual([2, 0]);
-    expect(v.impact[0].withoutRec).toEqual([0, 1]);
-    expect(v.impact[0].decided).toBe(2); // 30 > 10 and 12 > 10
-    expect(v.lineup[0]).toMatchObject({ starts: 2, benchPts: 20, benchedBig: 1, longestStreak: 1, firstStartWeek: 1 });
+    expect(v.seasons[0].reg).toMatchObject({ withRec: [2, 0], withoutRec: [0, 1], decided: 2, starts: 2, pts: 42 }); // 30 > 10 and 12 > 10
+    expect(v.seasons[0]).toMatchObject({ starts: 2, benchPts: 20, benchedBig: 1, longestStreak: 1, firstStartWeek: 1, post: null });
     expect(v.rivals[0]).toMatchObject({ games: 2, pts: 42, won: 2 });
-    expect(v.invest[0]).toMatchObject({ how: 'Waiver claim, 2026', cost: 'A roster spot', starts: 2, pts: 42 });
+    expect(v.invest[0]).toMatchObject({ how: 'Waiver claim, 2026', cost: 'a roster spot', starts: 2, pts: 42 });
   });
 });

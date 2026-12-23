@@ -36,7 +36,7 @@ describe('value model', () => {
   });
   it('pick curve never rises with later picks', () => {
     const vals = new Map([['a', { value: 50 }], ['b', { value: 80 }], ['c', { value: 5 }]] as [string, never][]);
-    const ev = [1, 2, 3].map((n, i) => ({ id: `d${n}`, kind: 'draft', season: '2025', leg: 0, ts: n, legs: [{ asset: `player:${'abc'[i]}`, from: null, to: 1 }], draft: { round: 1, pickNo: n, slot: n, pick: `pick:2025:1:${n}` } }));
+    const ev = [1, 2, 3].map((n, i) => ({ id: `d${n}`, kind: 'draft', season: '2025', leg: 0, ts: n, legs: [{ asset: `player:${'abc'[i]}`, from: null, to: 1 }], draft: { round: 1, pickNo: n, n, slot: n, orig: 1, pick: `pick:2025:1:${n}` } }));
     const { curve } = pickCurve(ev as never, vals as never, 3, 1);
     expect(curve[1]).toBeLessThanOrEqual(curve[0]); expect(curve[2]).toBeLessThanOrEqual(curve[1]);
   });

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// "This week for you": the lineup check comes first, then the result since the last visit (isolated test data).
+// "Your team" on Home: what needs doing comes first, then the facts in their order (isolated test data).
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -33,10 +33,13 @@ vi.mock('../lib/sleeper', async () => { const a = await vi.importActual<typeof i
 vi.mock('../pages/exploreData', async () => ({ ...(await vi.importActual<typeof import('../pages/exploreData')>('../pages/exploreData')),
   useAll: () => ({ data: undefined, loading: true }), useMoves: () => ({ data: undefined, loading: true }), usePlayers: () => ok(players) }));
 
+vi.mock('../lib/news', () => ({ useNews: () => ({ items: [], states: [], loading: false }) }));
+vi.mock('../components/YourTrade', () => ({ default: () => null }));
+
 import { ForYou } from '../components/ForYou';
 
 afterEach(cleanup);
-describe('This week for you', () => {
+describe('Your team', () => {
   it('leads with the lineup check, then the result since the last visit', async () => {
     localStorage.setItem('gldl.lastVisit', JSON.stringify({ t: 0, week: 13, season: '2026' }));
     render(<MemoryRouter><ForYou cur={season} sg={{ games, raw: { ...Object.fromEntries(Object.entries(W)), 15: raw15 }, regularWeeks: 14 }} week={15} me="alex-warman" /></MemoryRouter>);
@@ -45,10 +48,10 @@ describe('This week for you', () => {
     expect(item.textContent).toMatch(/spot is empty/);
     expect(item.textContent).toMatch(/Starter t0 is out/);
     expect(item.textContent).toMatch(/Starter t2 is on bye/);
-    const result = screen.getByText('Week 14 final').closest('a')!;
-    expect(result.textContent).toMatch(/You (won|lost|tied) against .+, \d+–\d+\. You’re \d+(st|nd|rd|th)/);
-    // most urgent first
-    const titles = [...document.querySelectorAll('.fy-item b')].map((b) => b.textContent);
-    expect(titles[0]).toBe('Lineup check');
+    const result = screen.getByText('Week 14').parentElement!;
+    expect(result.textContent).toMatch(/You (beat|lost to|tied) .+, \d+–\d+\. You’re \d+(st|nd|rd|th)/);
+    // what needs doing is above the facts, and the hurt starter is among your players
+    expect(document.querySelector('.yt')!.children[1].textContent).toContain('Lineup check');
+    expect(screen.getByText('Your players').parentElement!.textContent).toContain('Starter t0, out');
   });
 });

@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { generateDivisional, validateDivisional, teamBreakdown, mulberry32, spacingErrors } from '../lib/schedule';
 import { seasonAnalytics, optimalLineup } from '../lib/analytics';
 import { proveStatus, simulate, scenario, type OTeam, type Played, type Remaining } from '../lib/odds';
-import { replay, makeSchedule, distribution, type WTeam } from '../lib/whatif';
 import { normalize, tradeTree, flatten, production, type TreeCtx } from '../lib/moves';
 import WEEKS from '../data/snapshot/weeks2026.json';
 import type { Game } from '../lib/model';
@@ -103,27 +102,6 @@ describe('playoff odds and proofs', () => {
   it('scenario picks change seeds and report unresolved games', () => {
     const s = scenario(teams, played, remaining, { '14:a:b': 'b' });
     expect(s.unresolved).toBe(2);
-  });
-});
-
-describe('What If', () => {
-  const teams: WTeam[] = [...D1.map((k, i) => ({ key: k, div: 1, seedOrder: i })), ...D2.map((k, i) => ({ key: k, div: 2, seedOrder: i }))];
-  const scores = new Map(teams.map((t, i) => [t.key, new Map(Array.from({ length: 14 }, (_, w) => [w + 1, 100 + i * 3 + w] as [number, number]))]));
-  it('keeps every manager’s actual weekly scores and only changes opponents', () => {
-    const s = makeSchedule(teams, 14, 5)!;
-    const r = replay(teams, scores, s, 14);
-    for (const t of teams) expect(r.st.get(t.key)!.pf).toBe([...scores.get(t.key)!.values()].reduce((a, b) => a + b, 0));
-    const totalW = [...r.st.values()].reduce((a, t) => a + t.wins, 0);
-    expect(totalW).toBe(70);
-  });
-  it('uses completed weeks only', () => {
-    const r = replay(teams, scores, makeSchedule(teams, 14, 9)!, 6);
-    expect([...r.st.values()].reduce((a, t) => a + t.wins + t.losses + t.ties, 0)).toBe(60);
-  });
-  it('distribution runs many schedules', () => {
-    const d = distribution(teams, scores, 14, 30, 3, 14);
-    expect(d.runs).toBe(30);
-    expect(d.rows.find((r) => r.key === 'JT')!.playoffPct).toBeGreaterThan(0.5); // highest scorer
   });
 });
 

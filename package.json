@@ -7,6 +7,7 @@
     "dev": "vite",
     "prebuild": "node scripts/contracts.mjs",
     "build": "tsc -b && vite build",
+    "data": "vite build --ssr scripts/data/build.ts --outDir .data-job --emptyOutDir --logLevel warn && node .data-job/build.js",
     "lint": "oxlint",
     "preview": "vite preview"
   },

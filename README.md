@@ -17,7 +17,7 @@ Without the database connected, stage 3 pages say so plainly instead of pretendi
 ```bash
 npm install
 npm run dev          # http://localhost:5173
-npm test             # 119 tests, including server tests against the real migration
+npm test             # every calculation, the pages, and the server rules against the real migration
 npm run build        # static site in dist/
 ```
 
@@ -34,6 +34,12 @@ The stage 1 site is static files that call `api.sleeper.app` from the visitor's 
 Custom domain: optional, about $10–12 a year. It's the only cost.
 
 Links look like `/#/rules/C4`, `/#/explore/h2h?a=kyle-gaunder&b=ryan-gaunder`.
+
+## How things are worked out
+
+`docs/ENGINES.md` explains every calculation, where its numbers come from, what the labels mean and the limits. The heavy work
+(other schedules, grades, injuries, nemeses) runs in a free GitHub job twice a week (`.github/workflows/data.yml`) and lands on
+the repo's `data` branch, where the site reads it. `npm run data` runs it by hand.
 
 ## Where the data lives
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseBoard, parseScoring, playersInPlay, playEvents, redZoneEvents } from '../lib/liveEspn';
+import { espnPlays, findPlayer, parseBoard, parseScoring, readPlay, redZoneEvents } from '../lib/liveEspn';
 import type { Snap } from '../lib/live';
 import type { SPlayer } from '../lib/sleeper';
 
@@ -9,27 +9,41 @@ const players: Record<string, SPlayer> = {
   '2': { player_id: '2', full_name: 'Joe Burrow', first_name: 'Joe', last_name: 'Burrow', team: 'CIN', position: 'QB' },
   '3': { player_id: '3', full_name: 'Terry McLaurin', first_name: 'Terry', last_name: 'McLaurin', team: 'WAS', position: 'WR' },
   '4': { player_id: '4', full_name: 'Joe Mixon', first_name: 'Joe', last_name: 'Mixon', team: 'HOU', position: 'RB' },
+  '5': { player_id: '5', full_name: 'Evan McPherson', first_name: 'Evan', last_name: 'McPherson', team: 'CIN', position: 'K' },
 };
-const snap: Snap = { ts: 0, teams: [{ r: 1, m: 1, p: 50, s: ['1', '2', 'CIN'], pp: {} }, { r: 2, m: 1, p: 40, s: ['3', '4'], pp: {} }] };
+const sc = { rec: 1, rec_yd: 0.1, rec_td: 6, pass_yd: 0.04, pass_td: 4, rec_td_50p: 5, pass_td_50p: 5, rush_yd: 0.1, rush_td: 6, xpm: 1, fgm_yds: 0.1, int: 2, def_td: 6, rec_2pt: 2 };
+const snap: Snap = { ts: 0, teams: [{ r: 1, m: 1, p: 50, s: ['1', '5', 'CIN'], pp: { '1': 0, '5': 0, CIN: 0 } }, { r: 2, m: 1, p: 40, s: ['2', '3', '4'], pp: { '2': 0, '3': 0, '4': 0 } }] };
+const play = (text: string, type = 'Passing Touchdown', team = 'CIN') => ({ scoringPlays: [{ id: '9', type: { text: type }, text, period: { number: 2 }, clock: { displayValue: '5:31' }, team: { abbreviation: team } }], drives: { previous: [{ plays: [{ id: '9', wallclock: '2026-12-21T19:02:03Z' }] }] } });
 
-describe('ESPN Mode A', () => {
+describe('ESPN plays', () => {
   it('parses the scoreboard, fixing team codes and reading the red zone', () => {
-    const [g] = parseBoard(board);
-    expect(g).toMatchObject({ id: '401', home: 'KC', away: 'WAS', hs: 14, as: 10, state: 'in', poss: 'WAS', redZone: true });
+    expect(parseBoard(board)[0]).toMatchObject({ id: '401', home: 'KC', away: 'WAS', hs: 14, as: 10, state: 'in', poss: 'WAS', redZone: true });
   });
-  it('matches scoring plays to starters on the scoring team only', () => {
-    const [p] = parseScoring({ scoringPlays: [{ id: '9', type: { text: 'Passing Touchdown' }, text: "Ja'Marr Chase 34 Yd pass from Joe Burrow (Evan McPherson Kick)", period: { number: 2 }, clock: { displayValue: '5:31' }, team: { abbreviation: 'CIN' } }] }, '401');
-    expect(playersInPlay(p, ['1', '2', '3', '4'], players).sort()).toEqual(['1', '2']);
-    expect(playersInPlay({ ...p, text: 'J.Chase 34 yd pass' }, ['1'], players)).toEqual(['1']);
-    expect(playersInPlay({ ...p, text: 'Joe Mixon 3 Yd Run' }, ['4'], players)).toEqual([]); // wrong team
-    expect(playersInPlay({ ...p, type: 'Interception Return Touchdown', text: 'X 40 Yd Interception Return' }, ['CIN'], players)).toEqual(['CIN']);
+  it('takes the real time of each play from the drive log', () => {
+    expect(parseScoring(play('x'), '401')[0].ts).toBe(Date.parse('2026-12-21T19:02:03Z'));
   });
-  it('makes one event per fantasy team and player, marking plays seen at load as earlier', () => {
-    const plays = parseScoring({ scoringPlays: [{ id: '9', type: { text: 'Passing Touchdown' }, text: "Ja'Marr Chase 34 Yd pass from Joe Burrow", period: { number: 2 }, clock: { displayValue: '5:31' }, team: { abbreviation: 'CIN' } }] }, '401');
-    const ev = playEvents(plays, snap, players, new Map([['401:9', { ts: 5, earlier: true }]]));
-    expect(ev).toHaveLength(2);
-    expect(ev[0]).toMatchObject({ kind: 'td', r: 1, earlier: true, clock: 'Q2 5:31', verified: true });
-    expect(playEvents(plays, snap, players, new Map())).toHaveLength(0);
+  it('reads who did what, including the extra point and two-point tries', () => {
+    expect(readPlay({ text: "Ja'Marr Chase 34 Yd pass from Joe Burrow (Evan McPherson Kick)", type: 'Passing Touchdown', team: 'CIN' }).roles.map((r) => [r.name, r.role, r.yds])).toEqual([["Ja'Marr Chase", 'catch', 34], ['Joe Burrow', 'pass', 34], ['Evan McPherson', 'xp', 0]]);
+    expect(readPlay({ text: 'Kaelon Black 8 Yd Rush (Eddy Pineiro PAT failed)', type: 'Rushing Touchdown', team: 'SF' }).roles).toHaveLength(1);
+    expect(readPlay({ text: 'Derius Davis 14 Yd pass from Justin Herbert (Justin Herbert Pass to David Njoku for Two-Point Conversion)', type: 'Passing Touchdown', team: 'LAC' }).roles.map((r) => r.role)).toEqual(['catch', 'pass', 'two', 'two']);
+    expect(readPlay({ text: 'Tyler Bass 45 Yd Field Goal', type: 'Field Goal Good', team: 'BUF' })).toMatchObject({ td: false, roles: [{ role: 'kick', yds: 45 }] });
+  });
+  it('makes one play for the scorer and the passer, worth what the league pays', () => {
+    const [p] = espnPlays(parseScoring(play("Ja'Marr Chase 60 Yd pass from Joe Burrow (Evan McPherson Kick)"), '401'), snap, players, sc);
+    expect(p).toMatchObject({ td: true, text: "Ja'Marr Chase 60-yard touchdown catch from Joe Burrow", clock: 'Q2 5:31' });
+    expect(p.parts).toEqual([{ pid: '1', pts: 18, what: '60-yard touchdown catch' }, { pid: '2', pts: 11.4, what: '60-yard touchdown pass' }, { pid: '5', pts: 1, what: 'extra point' }]);
+  });
+  it('a kicker on someone else’s touchdown is an extra point, never a touchdown', () => {
+    const [p] = espnPlays(parseScoring(play('Some Body 2 Yd Rush (Evan McPherson Kick)', 'Rushing Touchdown'), '401'), snap, players, sc);
+    expect(p).toMatchObject({ td: false, parts: [{ pid: '5', what: 'extra point' }] });
+  });
+  it('pays the team defense for a return touchdown', () => {
+    expect(espnPlays(parseScoring(play('X Y 40 Yd Interception Return (Evan McPherson Kick)', 'Interception Return Touchdown'), '401'), snap, players, sc)[0].parts[0]).toEqual({ pid: 'CIN', pts: 8, what: 'interception return touchdown' });
+  });
+  it('matches players on the scoring team only', () => {
+    const info = (p: string) => ({ full: players[p].full_name!, last: players[p].last_name!, team: players[p].team ?? null });
+    expect(findPlayer('Joe Mixon', 'CIN', ['1', '2', '4'], info)).toBeNull();
+    expect(findPlayer("Ja'Marr Chase", 'CIN', ['1', '2', '4'], info)).toBe('1');
   });
   it('red zone alerts fire once per trip inside the 20', () => {
     const g = parseBoard(board); const st = new Map();

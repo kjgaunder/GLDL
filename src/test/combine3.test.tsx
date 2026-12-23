@@ -60,11 +60,12 @@ describe('a section’s parts keep their old links', () => {
       <Where /></>} /></Routes></MemoryRouter>);
     await waitFor(() => expect(screen.getByText(/^at /).textContent).toBe('at /free-agents?tab=wire&fa-tab=watch'));
   });
-  it('a page’s tab can hold jump cards that read another address key', async () => {
+  it('a page’s tab can hold tabs of its own under another address key', async () => {
     render(<MemoryRouter initialEntries={['/draft?tab=history&part=trail']}><Routes><Route path="/draft" element={
       <CombinedParts label="Parts of draft history" param="part" parts={[{ id: 'firsts', title: 'First rounds', sub: '', embed: 'f', node: <p>firsts</p> }, { id: 'trail', title: 'Pick trail', sub: '', embed: 't', node: <p>trail</p> }]} />
     } /></Routes></MemoryRouter>);
-    await waitFor(() => expect((Element.prototype.scrollIntoView as unknown as { mock: { contexts: Element[] } }).mock.contexts.map((e) => e.id)).toContain('sec-trail'));
+    expect(await screen.findByText('trail')).toBeTruthy(); expect(screen.queryByText('firsts')).toBeNull();
+    expect(screen.getByRole('tab', { name: 'Pick trail' }).getAttribute('aria-selected')).toBe('true');
   });
 });
 
@@ -80,7 +81,7 @@ describe('the menus follow the combined pages', () => {
   });
   it('no tab or view is an old address, and every row stays short', () => {
     for (const h of HUBS) {
-      expect(h.tabs.length, h.title).toBeLessThanOrEqual(7);
+      expect(h.tabs.length, h.title).toBeLessThanOrEqual(8);
       for (const t of h.tabs) { expect(t.to in MERGED, t.to).toBe(false); for (const [to] of t.views ?? []) expect(to in MERGED, to).toBe(false); }
     }
   });

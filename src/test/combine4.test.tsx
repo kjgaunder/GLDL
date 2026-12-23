@@ -120,7 +120,10 @@ describe('the menus follow', () => {
   });
   it('cards point at the new pages and parts', () => {
     const cards = SECTIONS.flatMap((s) => s.groups.flatMap((g) => g.cards.map(([to]) => to)));
-    for (const to of ['/explore/analytics', '/compare', '/trade-center', '/trade-center?tab=calc', '/draft?tab=keepers', '/hall?tab=titles', '/explore/heartbreak?tab=spoilers', '/rules?tab=sandbox', '/s/office#g-calendar', '/teams?tab=power']) expect(cards, to).toContain(to);
+    for (const to of ['/explore/analytics', '/compare', '/trade-center', '/draft', '/draft?tab=keepers', '/hall', '/explore/report', '/rules?tab=sandbox', '/s/office#g-calendar', '/teams', '/players/values']) expect(cards, to).toContain(to);
+    // the refinement (Dec 23, 2026): one card for each page, and its tabs are on the page
+    expect(new Set(cards).size).toBe(cards.length);
+    for (const tab of ['/trade-center?tab=calc', '/trade-center?tab=plan', '/trade-center?tab=block', '/hall?tab=titles', '/draft?tab=history']) expect(cards, tab).not.toContain(tab);
   });
   it('knows every new home', () => {
     expect(pagePath('/explore/td?tab=bonus')).toBe('/explore/analytics');

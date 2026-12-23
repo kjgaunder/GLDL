@@ -27,6 +27,7 @@ vi.mock('../lib/backend', async () => {
 import SectionHub from '../pages/SectionHub';
 import More from '../pages/More';
 import { HomeBulletin } from '../pages/HomeTiles';
+import { HomeDates } from '../pages/HomeHQ';
 
 afterEach(() => { cleanup(); who.official = false; who.member = false; });
 function Where() { const l = useLocation(); return <p>at {l.pathname}{l.search}{l.hash}</p>; }
@@ -35,15 +36,15 @@ describe('one League office page', () => {
   it('has the old office page’s links and the display settings, and the old address lands on it', () => {
     render(<MemoryRouter initialEntries={['/more']}><Routes><Route path="/more" element={<More />} /><Route path="/s/:key" element={<><SectionHub /><Where /></>} /></Routes></MemoryRouter>);
     expect(screen.getByText('at /s/office')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'League office' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'League Office' })).toBeTruthy();
     expect(screen.getByRole('link', { name: /Connection check/ })).toBeTruthy();
-    expect(screen.getByRole('link', { name: /Sign in or join/ })).toBeTruthy(); // a guest
+    expect(screen.getByRole('link', { name: /Manager sign-in/ })).toBeTruthy(); // not signed in
     expect(screen.queryByRole('link', { name: /Official panel/ })).toBeNull();
     expect(screen.getByRole('heading', { name: 'Display' })).toBeTruthy();
     expect(screen.getByRole('radiogroup', { name: 'Text size' })).toBeTruthy();
     expect(screen.getByRole('radiogroup', { name: 'Numbers' })).toBeTruthy();
     // the Calendar card shows the next date; the calendar itself is a section of this page now (fourth round)
-    expect(screen.getAllByRole('link', { name: /Calendar/ }).find((l) => l.classList.contains('home-tile'))!.textContent).toMatch(/next: .+ in \d+ days?/);
+    expect(screen.getAllByRole('link', { name: /Calendar/ }).find((l) => l.classList.contains('home-tile'))!.textContent).toMatch(/next: .+ (today|tomorrow|in \d+ days)$/);
     expect(screen.getByRole('heading', { name: 'Calendar' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Every page' })).toBeTruthy();
   });
@@ -57,16 +58,16 @@ describe('one League office page', () => {
 });
 
 describe('one Home bulletin row', () => {
-  it('puts the officials’ note, the next date, this week’s picks and trivia in one box', async () => {
-    const next = { id: 'lottery-2027', title: 'Draft lottery and exit notices', whenLabel: 'Sun, Feb 14, 2027 · 5 PM ET', at: new Date(Date.now() + 5 * 86400e3), exact: true, certainty: 'confirmed' } as never;
-    render(<MemoryRouter><HomeBulletin next={next} inSeason week={16} /></MemoryRouter>);
+  it('puts the officials’ note, this week’s picks and trivia in one box, and the next dates in their own', async () => {
+    const next = { id: 'lottery-2027', title: 'Draft lottery and exit notices', whenLabel: 'Sun, Feb 14, 2027 · 5 PM ET', at: new Date(Date.now() + 5 * 86400e3), exact: true, certainty: 'confirmed', focus: 'lottery' } as never;
+    render(<MemoryRouter><HomeBulletin inSeason week={16} /><HomeDates events={[next]} /></MemoryRouter>);
     expect(await screen.findByText('Draft lottery is February 14.')).toBeTruthy();
     expect(screen.queryByText('Not yet.')).toBeNull();
     const box = screen.getByRole('region', { name: 'League bulletin' });
-    expect(box.querySelectorAll('.bl-tile')).toHaveLength(3);
+    expect(box.querySelectorAll('.bl-tile')).toHaveLength(2);
     expect(screen.getByRole('link', { name: /Weekly picks/ }).textContent).toContain('Week 16');
     expect(screen.getByRole('link', { name: /GLDL trivia/ })).toBeTruthy();
-    expect(screen.getByRole('link', { name: /Next up/ }).getAttribute('href')).toBe('/s/office?event=lottery-2027');
+    const date = screen.getByRole('link', { name: /Draft lottery and exit notices/ }); expect(date.getAttribute('href')).toBe('/s/office?event=lottery-2027'); expect(date.textContent).toContain('in 5 days');
   });
 
   it('drops the picks tile outside the season', async () => {

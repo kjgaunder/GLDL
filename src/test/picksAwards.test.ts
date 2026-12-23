@@ -73,7 +73,7 @@ describe('official award winners', () => {
   it('puts team and player awards on the manager’s shelf, newest first', () => {
     const b = managerAwardBadges(rows, 'kyle-gaunder');
     expect(b.map((x) => x.label)).toEqual(['2026 MVP', '2026 Manager of the Year']);
-    expect(b[0].detail).toBe('Josh Allen on their team');
+    expect(b[0].detail).toBe('Josh Allen on the team');
     expect(b[1].detail).toBe('Most points by 40');
   });
   it('matches a joint team’s season only with the same managers', () => {

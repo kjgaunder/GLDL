@@ -81,3 +81,13 @@ describe('GLDL trivia', () => {
     expect(dailySeed(new Date('2026-12-23T03:30:00Z')).day).toBe('2026-12-22'); // 10:30 pm on the 22nd in Detroit
   });
 });
+
+describe('this season in the history tables (Dec 2026)', () => {
+  it('shows a real place once games are played, and none before', () => {
+    const y = seasonRows({ season: '2026', teams, games }).find((h) => h.season === '2026')!;
+    expect(y.standings.map((r) => r.rank).sort((a, b) => a! - b!)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(y.standings.find((r) => r.rank === 1)!.wins).toBe(Math.max(...teams.map((t) => t.wins)));
+    const fresh = teams.map((t) => ({ ...t, wins: 0, losses: 0, ties: 0, pf: 0 }));
+    expect(seasonRows({ season: '2026', teams: fresh, games: [] }).find((h) => h.season === '2026')!.standings.every((r) => r.rank === null)).toBe(true);
+  });
+});

@@ -1,6 +1,6 @@
 // Second website audit (Dec 22, 2026): game status, scores that agree with their margins, trade weeks, byes.
 import { describe, expect, it } from 'vitest';
-import { scoreLine, scorePair } from '../lib/format';
+import { projGap, scoreLine, scorePair } from '../lib/format';
 import { buildBracket, type Seeded } from '../lib/bracket';
 import { weekStarted, type Game } from '../lib/model';
 import { normalize, weekAt, weekStarts } from '../lib/moves';
@@ -18,6 +18,8 @@ describe('scores shown with a margin agree with it (item 8)', () => {
   it('a sub-point margin shows its hundredths, and never a fake tie', () => {
     expect(scoreLine(136.16, 136.0)).toMatchObject({ pair: '136.16–136.00', margin: '0.16' }); // was 136–136, margin 0.16
     expect(scoreLine(143.0, 142.55)).toMatchObject({ margin: '0.45' });
+    expect(projGap(126.4, 123.6)).toBe('2'); // shown as 126 and 124: never "by 3"
+    expect(projGap(126.4, 125.6)).toBe('less than a point');
     expect(scorePair(136.16, 136.0)).toBe('136.2–136.0');
     expect(scorePair(121.3, 98.7)).toBe('121–99');
   });

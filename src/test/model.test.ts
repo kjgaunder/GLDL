@@ -52,7 +52,7 @@ describe('history', () => {
   });
   it('keeps look-alike names separate and never moves wins with a roster slot', () => {
     expect(get('jake-taylor').wins).toBe(8 + 4 + 3); // 2024, 2025, 2026
-    expect(get('jake-bushu').wins).toBe(4 + 4);
+    expect(get('jake-bushu').wins).toBe(3 + 4); // 2022 (Sleeper's 3–10; the PDF's 4–9 was a typo) and 2023
     expect(get('john-baird').seasons).toEqual(['2026', '2025']);
     expect(get('jacob-gaunder').seasons).toEqual(['2024', '2023', '2022', '2021']);
   });

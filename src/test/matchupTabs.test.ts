@@ -63,16 +63,7 @@ describe('three-year outlook estimate', () => {
   it('gives no estimate without real scoring', () => { expect(outlook('RB', 24, 0, 0, null, 2026)).toBeNull(); });
 });
 
-import { dealStyle } from '../pages/PlayerDeals';
-describe('trade deal styles', () => {
-  it('labels pick-heavy deals Rebuild and win-now player deals Contend now', () => {
-    expect(dealStyle([{ id: 'pick:a', label: '1st', value: 80, kind: 'pick' }, { id: 'player:b', label: 'B', value: 20, kind: 'player', win: 10 }])[0]).toBe('rebuild');
-    expect(dealStyle([{ id: 'player:a', label: 'A', value: 50, kind: 'player', win: 60 }, { id: 'player:b', label: 'B', value: 50, kind: 'player', win: 50 }])[0]).toBe('contend');
-    expect(dealStyle([{ id: 'player:a', label: 'A', value: 60, kind: 'player', win: 20 }, { id: 'pick:b', label: '2nd', value: 40, kind: 'pick' }])[0]).toBe('balanced');
-  });
-});
-
-import { lineupPpg } from '../pages/PlayerDeals';
+import { lineupPpg } from '../lib/tradeFinder';
 describe('lineup points per game', () => {
   it('uses GLDL’s real lineup: a third QB can’t fill a Flex spot', () => {
     const info: Record<string, { pos: string; ppg: number }> = { a: { pos: 'QB', ppg: 20 }, b: { pos: 'QB', ppg: 15 }, c: { pos: 'QB', ppg: 10 }, d: { pos: 'TE', ppg: 8 } };

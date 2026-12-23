@@ -33,7 +33,7 @@ Tabs: Live Feed, Scoreboard, My Matchup, NFL Games, Leaders, Momentum, Recap, pl
   to the Home Screen.
 - Recap tab: player of the day, highest score, biggest comeback, closest and wildest games, biggest swing, bench
   regret, your game, key moments. Links to the full weekly Recap page.
-- Demo Mode: League → GLDL LIVE → Try Demo Mode (or add `?demo=1`). Simulated in this browser only, never saved.
+- Between games, LIVE shows when the next game starts and a replay of the last finished week. Any week since 2022 can be replayed from the season and week pickers.
 
 Not possible / not included: exact play times (ESPN gives game clock, not wall time, for scoring plays), play-by-play
 for players ESPN names differently than Sleeper, push alerts with the site closed (would need a paid push service),

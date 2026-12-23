@@ -84,12 +84,13 @@ export const HISTORY: HistSeason[] = [
   {
     season: '2023', teams: 8, coverage: 'full', source: 'History PDF p.6',
     champions: [{ people: P('josh-bushu'), points: 305.68 }],
-    runnerUp: { people: P('kyle-krager'), points: 299.32 }, championshipWeeks: '16–17',
+    // the PDF says 299.32; Sleeper's two weeks add up to 299.22, and Sleeper is what officials went with for 2025's PF
+    runnerUp: { people: P('kyle-krager'), points: 299.22 }, championshipWeeks: '16–17',
     bottom: { label: 'Last place', people: P('jacob-gaunder') }, punishment: null,
     standings: [
       { rank: 1, people: P('kyle-krager'), wins: 10, losses: 3, pf: 2103.18 },
       { rank: 2, people: P('josh-bushu'), wins: 8, losses: 5, pf: 1968.24 },
-      { rank: 3, people: P('alex-warman'), wins: 8, losses: 5, pf: 2006.02 },
+      { rank: 3, people: P('alex-warman'), wins: 7, losses: 6, pf: 2006.02 } /* PDF printed 8–5; his games on Sleeper are 7–6, and the PDF's wins add up to 53 for 52 games */,
       { rank: 4, people: P('kyle-gaunder'), wins: 7, losses: 6, pf: 1958.4 },
       { rank: 5, people: P('lucas-meyer'), wins: 7, losses: 6, pf: 1951.3 },
       { rank: 6, people: P('ryan-gaunder'), wins: 6, losses: 7, pf: 2042.98 },
@@ -112,7 +113,7 @@ export const HISTORY: HistSeason[] = [
       { rank: 4, people: P('lucas-meyer'), wins: 7, losses: 6, pf: 2008.8 },
       { rank: 5, people: P('jacob-gaunder'), wins: 7, losses: 6, pf: 1937.4 },
       { rank: 6, people: P('alex-warman'), wins: 5, losses: 8, pf: 1894.0 },
-      { rank: 7, people: P('jake-bushu'), wins: 4, losses: 9, pf: 1881.92 },
+      { rank: 7, people: P('jake-bushu'), wins: 3, losses: 10, pf: 1881.92 } /* PDF printed 4–9; Sleeper has 3–10, and the PDF's wins add up to 53 for 52 games */,
       { rank: 8, people: P('kyle-gaunder'), wins: 3, losses: 10, pf: 1653.84 },
     ],
     notes: ['Two champions are recognized for 2022 (officials confirmed, Dec 2026): Ryan Gaunder won the final on Sleeper; Kyle Krager is co-champion by the Damar Hamlin designation. Both count as titles everywhere.'],

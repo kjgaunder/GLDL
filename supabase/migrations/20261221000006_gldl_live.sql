@@ -43,6 +43,8 @@ drop policy if exists live_snapshots_read on public.live_snapshots;
 create policy live_config_read on public.live_config for select using (true);
 create policy live_snapshots_read on public.live_snapshots for select using (true);
 -- live_requests: no policies, so nobody outside the database can read or write it.
+-- New Supabase projects don't let the website read a new table until it's allowed here.
+grant select on public.live_config, public.live_snapshots to anon, authenticated;
 
 -- Live windows: September through January, noon to 12:30 AM Eastern, every day (covers Thursday, Saturday,
 -- holiday and Monday games). Outside them nothing is requested at all.

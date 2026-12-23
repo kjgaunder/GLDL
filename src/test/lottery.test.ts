@@ -17,6 +17,12 @@ describe('G1 lottery engine', () => {
     const { flags } = buildPicks('2027', np, {}, (r) => ({ team: String(r), traded: false }));
     expect(flags).toHaveLength(4);
   });
+  it('counts a bonus entry as soon as it is locked in: opening-game winners can finish no worse than 8th', () => {
+    const own = (r: number) => ({ team: String(r), traded: false });
+    const { picks, flags } = buildPicks('2027', np, { colin: [7, 8], foreigns: [7, 8], jake: [9, 10], john: [9, 10] }, (r) => (r === 5 ? { team: '3', traded: true } : own(r)));
+    expect(picks.map((p) => [p.base, p.bonus, p.bonusMax, p.entries, p.bonusKnown])).toEqual([[11, 0, 0, 11, true], [12, 1, 2, 13, false], [13, 0, 0, 13, true], [14, 0, 0, 14, true]]);
+    expect(flags).toEqual(['foreigns: 1 bonus entry locked in, 2 for finishing 7th']);
+  });
   it('exact odds: 1.01 equals entries / total; every slot and every pick sums to 1', () => {
     const picks = [{ pick_id: 'a', entries: 13 }, { pick_id: 'b', entries: 12 }, { pick_id: 'c', entries: 13 }, { pick_id: 'd', entries: 14 }];
     const o = exactOdds(picks);

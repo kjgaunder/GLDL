@@ -509,3 +509,68 @@ Kyle picked eleven merges, adding nothing. Every old address still opens the rig
 - Menus, section cards, search, the glossary and links point at the new pages and parts (MERGED in
   src/lib/merged.ts lists every old address). The section rail leaves a hosted page's own headings out (the
   calendar's months don't fill the office page's rail).
+
+## 3.0 (Dec 23, 2026): the look-back engines, the plan, and the site review
+Kyle's two documents ("Advanced Dynasty Intelligence & Historical Analysis" and the site review) plus four queued
+updates. How every number is worked out is in docs/ENGINES.md. No new pages in the menus: the six ideas live inside
+pages that were already there.
+- Alternate schedules: Alternate history, each season page, each team's Performance tab, standings, the Hall
+  (titles expected). Perfect GM: the old Manager report page, team and manager pages. The one that got away: record
+  book, player, team, trade and draft pages. Injuries: Teams, team pages, player pages, matchup pages. Nemeses:
+  Close games & nemeses, player pages, matchup alerts, Home. Rebuild builder: Trade center's Plan tab, team pages.
+- Real tabs instead of long scrolls: team pages have five, and Roster and Performance show one part at a time
+  (PTab.split). Every old link still opens the part it named.
+- Your team everywhere: My Team in the menu, asked for once ("Set your team"), your rows and bars picked out in
+  every table (MyRows marks them, so a new table gets it for free), your seed explained, players tagged Yours or
+  Facing you, who would help you.
+- Tables: tap a number for its rank, the league average and what it means; All columns on phones. Division tables
+  rank against the whole league.
+- Nothing is ranked or priced before the data it needs is in, so no zeros or wrong places while loading. The outside
+  values get seven seconds, then the site goes on without them for that visit.
+- Whole numbers in all of the new text, following the decimals button.
+- Kyle G. and Kyle K. (Jake T. and Jake B.) everywhere a short name shows (shortLabel in lib/model).
+- Fixed along the way: old recap links lost their week; Prev and Next stuck in two-week playoff rounds; playoff wins
+  were said to change a team's record; the breadcrumb repeated My Team.
+- Last pass: the phone bracket (names broke mid-word because two pieces shared a style name; src/test/styles.test.ts now
+  catches that), no scores on games that haven't been played, team pages tell one story about the schedule (all-play luck
+  stays on the Schedule luck page and the standings, and the page says why the two can differ), charts use each team's
+  own badge color, and when the trade finder says hold, the deals someone might really say yes to come first.
+
+## 3.1 (Dec 23, 2026): the super refinement
+Kyle held 3.0 back to refine it first, going by the site review again, and asked for the ticking time bombs on the way.
+Nothing was taken out; no new pages in the menus. Starting point: tag v3.0 (7a81afc).
+- Time bombs: a tracker (who's closest, who holds him) and a history (who went off, who was stuck, who got out in time)
+  as a part of Player values, on each team's Dynasty tab, on player pages, in trade cards, the short version of a team,
+  Did you know, search and the glossary. The saved file is public/data/bombs.json, made by the data job.
+- A real bug: during a season only the games through the current week were loaded, so in Week 8 teams would have shown as
+  clinched or eliminated with five games left. The rest of the schedule is loaded now, and one playoff-chance engine
+  replaced five.
+- Live games agree everywhere: the same projected finals, win chances and gaps on Home, Scores, the matchup page and
+  GLDL LIVE (Home used to count a player in the middle of his game as finished). Home's story follows the game: up or
+  down by how much, who's left, and what the result means once it's over.
+- The Playoff picture opens with who can still win it, during the semifinals and the Championship.
+- Every missed lineup call is a Mistake, Questionable or Hindsight, on every page that shows one.
+- Shorter pages: 82 main pages at phone size went from 266,000 to 191,000 pixels. Menus list each page once. Boxes that
+  said the same thing twice were merged (team outlook and checklist, keeper math, related links, trade center buttons).
+- Matchups open with one big game card; two columns on wide screens.
+- Trades read as one story: the deal in team colors, a sentence on how it stands, one side-by-side table (points in the
+  lineup, worth that day, worth now, still on the team), then the call that day and what became of it. The list shows
+  both sides next to each other with those numbers, so the "Values then & now" switch is gone (it's always on). The
+  Butterfly Effect opens with what's left of the deal now, then how it got there (12,800 to 4,200 pixels).
+- Next season shows one team's opponents at a time (yours first) and every rival pair.
+- First visits and bad connections: a page never says "no lineup", "available", "first meeting" or 0 before the data it
+  needs is in. A load that waits on another one counts as loading (useAfter in lib/hooks), and player values wait for
+  every piece, so a number doesn't change under you. If Sleeper isn't answering, one notice says so on any page, and the
+  page fills in by itself when it's back. Kickoff weather no longer opens on Week 1 from a direct link.
+- Numbers: commas from 1,000 up, real values from the first look (no counting up from zero), decimals only when two
+  scores would look tied or a final margin wouldn't add up. A game that's still on stays whole.
+- Dates count by the calendar in league time ("tomorrow", not "in 2 days"). Old and mistyped links open the page on its
+  normal choice.
+- Checked again against everything asked for since 2.18 (27 screenshots, both documents) and against the version that was
+  live: every heading, tab, column and control was matched to where it is now. Found and fixed: the season record book
+  (white on white in light mode, leaders cut off on phones), games Sleeper hasn't posted yet couldn't be opened from
+  Scores, three faint labels. Official panel, Data checks, League setup now also checks the two saved-data tables
+  (database updates 6 and 7) and gives the one line to run if the site can't read one.
+- Checked: every route on a slow connection (what shows before the data arrives) and with Sleeper unreachable, then back.
+- Checked: every route at phone and laptop size, and the main ones in four made-up times of year (Week 8, a live
+  semifinal Sunday, the Tuesday after, February), light and dark contrast, and every page with broken link values.

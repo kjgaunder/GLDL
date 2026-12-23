@@ -34,7 +34,7 @@ describe('matchup card probabilities stay with their team', () => {
   it('labels shared owners and same first names clearly', () => {
     expect(ownerLabel(['curtis-elliot', 'josiah-goff'])).toBe('Curtis & Josiah');
     expect(ownerLabel(['kyle-gaunder'], ['kyle-krager'])).toBe('Kyle G.');
-    expect(ownerLabel(['kyle-krager'], ['alex-warman'])).toBe('Kyle');
+    expect(ownerLabel(['kyle-krager'], ['alex-warman'])).toBe('Kyle K.');
   });
 });
 
@@ -188,7 +188,7 @@ describe('2025 championship run audit (Sleeper league 1221856925944123392)', () 
 
 import { sideReturns, returnGap } from '../lib/tradeStats';
 describe('trade returns never double count', () => {
-  const stamp = { season: '2026', week: 1, ts: 1 };
+  const stamp = { season: '2026', leg: 1, ts: 1 };
   const wr = [
     { season: '2026', week: 2, roster: 1, players: ['p1'], starters: ['p1'], pp: { p1: 10 } },
     { season: '2026', week: 3, roster: 1, players: ['p1'], starters: [], pp: { p1: 4 } },
@@ -257,7 +257,7 @@ describe('what could have been', () => {
     { season: '2025', week: 2, roster: 1, players: ['a'], starters: ['a'], pp: { a: 12 } },
     { season: '2025', week: 2, roster: 2, players: ['b', 'x'], starters: ['b', 'x'], pp: { b: 20, x: 18 } },
   ];
-  const draft = (id: string, pickNo: number, pid: string, to: number) => ({ id, kind: 'draft', season: '2025', leg: 0, ts: 1, legs: [{ asset: `player:${pid}`, from: null, to }], draft: { round: 1, pickNo, slot: pickNo, pick: `pick:2025:1:${to}` } });
+  const draft = (id: string, pickNo: number, pid: string, to: number) => ({ id, kind: 'draft', season: '2025', leg: 0, ts: 1, legs: [{ asset: `player:${pid}`, from: null, to }], draft: { round: 1, pickNo, n: pickNo, slot: pickNo, orig: to, pick: `pick:2025:1:${to}` } });
   it('only counts players drafted later as available, and skips picks that were already the best left', () => {
     const ev = [draft('d1', 1, 'a', 1), draft('d2', 2, 'b', 2), draft('d3', 3, 'x', 2)] as never[];
     const val: Record<string, number> = { a: 50, b: 80, x: 40 };
@@ -381,7 +381,7 @@ describe('trade builder packages', () => {
   });
 });
 
-import { closeGames, closeRecord, core, deadWeight, weeklyMvps, gradeClasses, windowLabel } from '../lib/seasonStories';
+import { closeGames, closeRecord, core, deadWeight, weeklyMvps, gradeClasses } from '../lib/seasonStories';
 describe('Around the League stories', () => {
   const side = (rosterId: number, points: number) => ({ rosterId, key: `k${rosterId}`, people: [`p${rosterId}`] as never, teamName: `T${rosterId}`, points });
   const g = (id: string, w: number, a: number, ap: number, b: number, bp: number) => ({ id, season: '2026', weeks: [w], type: 'regular' as const, a: side(a, ap), b: side(b, bp), winner: (ap > bp ? 'a' : 'b') as 'a' | 'b', final: true });
@@ -421,10 +421,6 @@ describe('Around the League stories', () => {
     expect(gr.find((x) => x.rid === 3)!.grade).toBeNull();
     expect(gr.find((x) => x.rid === 1)!.grade).not.toBe('F');
   });
-  it('window labels', () => {
-    expect(windowLabel(1, 2, 25)).toBe('Built to Last'); expect(windowLabel(2, 8, 29)).toBe('Win Now');
-    expect(windowLabel(8, 2, 24)).toBe('On the Rise'); expect(windowLabel(9, 9, 27)).toBe('Rebuild'); expect(windowLabel(5, 5, 27)).toBe('Retool');
-  });
 });
 
 import { draftClass, startsFor as startsFor9, leagueMvps as leagueMvps9 } from '../lib/seasonStories';
@@ -438,7 +434,7 @@ describe('Around the League on a full synthetic season', () => {
       const pp: Record<string, number> = {}; roster.forEach((p) => { pp[p] = Math.round(rnd() * 3000) / 100; });
       (wr as unknown[]).push({ season: s, week: w, roster: r, players: roster, starters: roster.slice(0, 10), pp });
     }
-    roster.slice(0, 4).forEach((p, k) => (events as unknown[]).push({ id: `d${s}${r}${k}`, kind: 'draft', season: s, leg: 0, ts: 0, legs: [{ asset: `player:${p}`, from: null, to: r }], draft: { round: k + 1, pickNo: k * 10 + r, slot: r, pick: 'x' } }));
+    roster.slice(0, 4).forEach((p, k) => (events as unknown[]).push({ id: `d${s}${r}${k}`, kind: 'draft', season: s, leg: 0, ts: 0, legs: [{ asset: `player:${p}`, from: null, to: r }], draft: { round: k + 1, pickNo: k * 10 + r, n: k * 10 + r, slot: r, orig: r, pick: "x" } }));
   }
   for (let w = 1; w <= 14; w++) for (let m = 0; m < 5; m++) {
     const a = m * 2 + 1, b = m * 2 + 2; const sum = (r: number) => (wr as { season: string; week: number; roster: number; starters: string[]; pp: Record<string, number> }[]).filter((x) => x.season === '2026' && x.week === w && x.roster === r)[0];
@@ -508,7 +504,7 @@ describe('2022 startup draft and 2026 supplemental draft', () => {
     ]);
     expect(ev.find((e) => e.id.startsWith('draft-850040544435503104'))!.kind).toBe('import'); // July startup
     expect(ev.find((e) => e.id.startsWith('draft-850048519787102208'))!.kind).toBe('draft'); // Aug rookie draft stays
-    expect(ev.find((e) => e.id === 's1')!.kind).toBe('supplemental');
+    expect(ev.find((e) => e.id === 's1')!.kind).toBe('expansion');
     expect(ev.find((e) => e.id === 'c1')!.kind).toBe('commissioner');
   });
 });
