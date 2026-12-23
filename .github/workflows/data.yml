@@ -1,0 +1,54 @@
+# The league's free weekly data job. Every Tuesday and Friday morning it reads Sleeper and the public NFL files, works out
+# real scoring plays, other schedules, decisions, injuries, nemeses and the rest, and saves the results to this repo's
+# "data" branch. The website reads the newest copy from there on its own, so nothing has to be uploaded or published.
+# To run it any time: Actions tab, League data, Run workflow. It only reads from Sleeper, and it uses no passwords or keys.
+name: League data
+
+on:
+  schedule:
+    - cron: '23 10 * * 2' # Tuesday, after Monday night's game
+    - cron: '23 10 * * 5' # Friday, after Thursday night's game and Sleeper's stat corrections
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: league-data
+  cancel-in-progress: true
+
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # past seasons' NFL files don't change, so they're kept between runs; this season's are downloaded again
+      - uses: actions/cache@v6
+        with:
+          path: .data-cache
+          key: league-data-${{ github.run_id }}
+          restore-keys: league-data-
+      - name: Drop this season's saved files
+        run: rm -f .data-cache/*_"$(date -u -d '3 months ago' +%Y)".* .data-cache/db_playerids.csv
+      - run: npm run data
+      - name: Save the results to the data branch
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          test -s public/data/index.json
+          rm -rf /tmp/out && cp -r public/data /tmp/out && cd /tmp/out
+          printf '[build]\n  ignore = "exit 0"\n' > netlify.toml # this branch is only files; Netlify never needs to build it
+          git init -q -b data
+          git config user.name 'League data job'
+          git config user.email 'actions@users.noreply.github.com'
+          git add -A
+          git commit -qm "Data for $(date -u +%F)"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data
