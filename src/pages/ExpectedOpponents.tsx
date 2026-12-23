@@ -20,7 +20,7 @@ export function ExpectedOpponents({ cur, games, nextSeason }: { cur: SeasonData;
   const final = lastWk >= (cur.league.settings.playoff_week_start || 15) - 1;
   return (
     <section>
-      <div className="sechead"><h2>{nextSeason} opponents</h2><span className="tag tent">expected</span></div>
+      <div className="sechead"><h2>{nextSeason} opponents</h2><span className="tag tent"> expected</span></div>
       <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
         From {cur.season} standings {final ? 'at the end of Week 14' : `through Week ${lastWk} (not final yet)`} under <Link to="/rules/C2">C2–C3</Link>: four division opponents twice, the same-seed rival from the other division twice (Week 1 is Rivalry Week), and the other four teams once — 14 games. Weeks 2–14 are drawn randomly with at least three weeks between meetings, so dates aren’t known until officials generate the schedule.
       </p>

@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // 50+ Yard Bonus Tracker: every long touchdown that earned GLDL's bonus, who got the points (and whether they
 // were started), the games the bonus decided, and a simulator for other bonus values and distances.
 import { useState } from 'react';
@@ -11,10 +12,10 @@ import { fantasyPoints } from '../lib/scoring';
 import { bonusPlays, bonusRules, distinctPlays, keyAt, rescore, won, type BonusGame, type BonusPlay, type BonusRule } from '../lib/bonus';
 import { ctxFor, field } from '../lib/replay';
 import { isTitleGame } from '../lib/byeEffect';
-import { usePageTab } from '../components/nav';
+import { usePageTab, useResetParams } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
-import { margin, rate, whole } from '../lib/format';
+import { margin, rate, whole, scorePair } from '../lib/format';
 
 type Pl = Record<string, import('../lib/sleeper').SPlayer> | undefined;
 const KIND: Record<BonusRule['kind'], string> = { pass: 'Passing TD', rush: 'Rushing TD', rec: 'Receiving TD' };
@@ -26,7 +27,8 @@ export default function BonusTracker() {
   const moves = useMoves(all.data);
   const [sp, setSp] = useSearchParams();
   const [tab, bar] = usePageTab([{ key: 'overview', label: 'Overview' }, { key: 'log', label: 'Play log' }, { key: 'sim', label: 'Simulator' }, { key: 'impact', label: 'History' }, { key: 'how', label: 'How it’s verified' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const reset = useResetParams();
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   const seasons = (all.data?.seasons ?? []).filter((s) => all.data!.games.some((g) => g.season === s.season && g.final));
   const season = sp.get('season') ?? seasons[0]?.season ?? '';
   const chosen = season === 'all' ? seasons : seasons.filter((s) => s.season === season);
@@ -54,7 +56,7 @@ export default function BonusTracker() {
       <DataStatus states={[all, players, moves, packs]} />
       {bar}
       {tab !== 'how' && <div className="pp-sel">
-        <select aria-label="Season" value={season} onChange={(e) => setSp({ season: e.target.value, tab }, { replace: true })}><option value="all">All seasons</option>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
+        <select aria-label="Season" value={season} onChange={(e) => reset({ season: e.target.value, tab })}><option value="all">All seasons</option>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
         {(tab === 'log' || tab === 'overview') && <select aria-label="Type" value={sp.get('kind') ?? ''} onChange={(e) => set('kind', e.target.value || null)}><option value="">All play types</option><option value="rush">Rushing</option><option value="rec">Receiving</option><option value="pass">Passing</option></select>}
       </div>}
       {tab !== 'how' && (packs.loading || !packs.data) && <Skeleton rows={3} h={60} />}
@@ -71,7 +73,7 @@ export default function BonusTracker() {
   );
 }
 
-function Head() { return <div className="pagehead"><div><div className="eyebrow"><Link to="/explore/power">League analytics</Link></div><h1>50+ yard bonus tracker</h1></div></div>; }
+function Head() { return <div className="pagehead"><div><div className="eyebrow"><Link to="/teams?tab=power">League analytics</Link></div><h1>50+ yard bonus tracker</h1></div></div>; }
 const nmOf = (P: SeasonPack[], season: string, rid: number | null) => (rid == null ? 'Free agent' : shortTeam(P.find((p) => p.sd.season === season)?.sd.teams.find((t) => t.rosterId === rid)?.people ?? []));
 const allPlays = (P: SeasonPack[], kind?: string | null) => P.flatMap((p) => p.plays).filter((x) => !kind || x.kind === kind);
 
@@ -160,7 +162,7 @@ function SimResult({ P, res, flips, allGames }: { P: SeasonPack[]; res: { p: Sea
             {title && won(title.cur, 0) !== won(title.test, 0) && <p className="sob-say need">The title game flips.</p>}
           </div>);
       })}
-      {flips.length > 0 && <div className="card nm-lgl">{flips.map(({ p, x }) => <div key={x.id} className="nm-lg"><span><b>{p.sd.season} Wk {x.week}: {nmOf(P, p.sd.season, x.a)} vs {nmOf(P, p.sd.season, x.b)}</b><small>{whole(x.cur[0])}–{whole(x.cur[1])} → {margin(x.test[0])}–{margin(x.test[1])}</small></span><span /><em>{nmOf(P, p.sd.season, x.test[0] > x.test[1] ? x.a : x.b)}</em></div>)}</div>}
+      {flips.length > 0 && <div className="card nm-lgl">{flips.map(({ p, x }) => <div key={x.id} className="nm-lg"><span><b>{p.sd.season} Wk {x.week}: {nmOf(P, p.sd.season, x.a)} vs {nmOf(P, p.sd.season, x.b)}</b><small>{scorePair(x.cur[0], x.cur[1])} → {scorePair(x.test[0], x.test[1])}</small></span><span /><em>{nmOf(P, p.sd.season, x.test[0] > x.test[1] ? x.a : x.b)}</em></div>)}</div>}
     </>
   );
 }
@@ -192,10 +194,10 @@ function Impact({ P, players }: { P: SeasonPack[]; players: Pl }) {
       <LBox title="Most bonuses allowed" m={allowed} />
       <LBox title="Most bonuses wasted on the bench" m={bench} />
       <LBox title="Bonus kings (qualifying TDs on GLDL rosters)" m={kings} fmt={String} />
-      {bestGap && bestGap.d > 0 && <p className="sob-say"><b>Largest single-game bonus edge:</b> {bestGap.p.sd.season} Wk {bestGap.g.week}, {nmOf(P, bestGap.p.sd.season, bestGap.g.bonus[0] > bestGap.g.bonus[1] ? bestGap.g.a : bestGap.g.b)} +{whole(bestGap.d)}.</p>}
+      {bestGap && bestGap.d > 0 && <p className="sob-say"><b>Largest single-game bonus edge:</b> {bestGap.p.sd.season} Wk {bestGap.g.week}, {nmOf(P, bestGap.p.sd.season, bestGap.g.bonus[0] > bestGap.g.bonus[1] ? bestGap.g.a : bestGap.g.b)} +{margin(bestGap.d)}.</p>}
       {bestWeek && bestWeek.g.bonus[bestWeek.i] > 0 && <p className="sob-say"><b>Most bonus points in one week:</b> {nmOf(P, bestWeek.p.sd.season, bestWeek.i ? bestWeek.g.b : bestWeek.g.a)}, {bestWeek.p.sd.season} Wk {bestWeek.g.week}, {whole(bestWeek.g.bonus[bestWeek.i])}.</p>}
       <h3 className="ci-bh">Most devastating bonus plays (games they decided)</h3>
-      {!devastating.length ? <div className="card empty">No GLDL game has been decided by the bonus yet.</div> : <div className="card nm-lgl">{devastating.slice(0, 6).map(({ p, g }) => <div key={g.id} className="nm-lg"><span><b>{p.sd.season} Wk {g.week}: {nmOf(P, p.sd.season, g.a)} {whole(g.cur[0])}–{whole(g.cur[1])} {nmOf(P, p.sd.season, g.b)}</b><small>Without bonuses: {margin(g.test[0])}–{margin(g.test[1])}</small></span><span /><em>{whole(Math.abs(g.bonus[0] - g.bonus[1]))}</em></div>)}</div>}
+      {!devastating.length ? <div className="card empty">No GLDL game has been decided by the bonus yet.</div> : <div className="card nm-lgl">{devastating.slice(0, 6).map(({ p, g }) => <div key={g.id} className="nm-lg"><span><b>{p.sd.season} Wk {g.week}: {nmOf(P, p.sd.season, g.a)} {scorePair(g.cur[0], g.cur[1])} {nmOf(P, p.sd.season, g.b)}</b><small>Without bonuses: {scorePair(g.test[0], g.test[1])}</small></span><span /><em>{whole(Math.abs(g.bonus[0] - g.bonus[1]))}</em></div>)}</div>}
       <h3 className="ci-bh">Longest qualifying plays</h3>
       {!longest.length ? <div className="card empty">Sleeper’s stats here don’t include play lengths.</div> : <div className="card nm-lgl">{longest.map((x) => <div key={x.season + x.week + x.pid} className="nm-lg"><span><b>{playerName(players, x.pid)}</b><small>{x.season} Wk {x.week} · {KIND[x.kind]}</small></span><span /><em>{x.longest} yds</em></div>)}</div>}
     </>

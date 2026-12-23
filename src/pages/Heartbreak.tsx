@@ -1,17 +1,17 @@
 // Heartbreak Index: the most painful losses in GLDL history, each with a 0–100 rating and the reasons for it,
 // a franchise-by-franchise breakdown, and the all-time categories. Every event links to its matchup.
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useDamage } from './damageData';
 import { useMyPerson } from '../lib/gameday';
 import { playerName } from '../lib/allData';
 import { personName, teamPeopleLabel, shortName, shortTeam } from '../lib/model';
 import { HB_WEIGHTS, TAG_LABEL, type Event, type Tag } from '../lib/damage';
 import { gameHref } from '../lib/gameLink';
-import { usePageTab, PLink } from '../components/nav';
+import { usePageTab, PLink, PartLink, useScopedParams } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
-import { margin, vsScore, whole } from '../lib/format';
+import { whole, scoreLine } from '../lib/format';
 
 type Pl = Record<string, import('../lib/sleeper').SPlayer> | undefined;
 const first = (p: string[]) => shortTeam(p);
@@ -19,29 +19,30 @@ const first = (p: string[]) => shortTeam(p);
 export default function Heartbreak() {
   const D = useDamage();
   const [me] = useMyPerson();
-  const [sp, setSp] = useSearchParams();
-  const [tab, bar] = usePageTab([{ key: 'events', label: 'Rankings' }, { key: 'franchise', label: 'Franchises' }, { key: 'cats', label: 'Categories' }, { key: 'how', label: 'How it’s rated' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const S = useScopedParams(); const sp = S.P, set = S.set;
+  const [, bar, panel, besides] = usePageTab([{ key: 'events', label: 'Rankings' }, { key: 'franchise', label: 'Franchises' }, { key: 'cats', label: 'Categories' }, { key: 'how', label: 'How it’s rated' }]);
   if (!D.events) return <><Head /><DataStatus states={[D.all, D.players]} /><Skeleton rows={4} h={60} /></>;
   const seasons = [...new Set(D.events.map((e) => e.season))].sort().reverse();
-  const season = sp.get('season') ?? 'all', type = sp.get('type') ?? 'all', who = sp.get('who') ?? '';
-  const person = sp.get('p') ?? (me && D.people.includes(me) ? me : D.people[0]);
+  // season and manager are shared with the rest of the page; a value this page can't show falls back
+  const sw = sp.get('season'), ww = sp.get('who'), pw = sp.get('p');
+  const season = sw && seasons.includes(sw) ? sw : 'all', type = sp.get('type') ?? 'all', who = ww && D.people.includes(ww) ? ww : '';
+  const person = pw && D.people.includes(pw) ? pw : (me && D.people.includes(me) ? me : D.people[0]);
   const ev = D.events.filter((e) => (season === 'all' || e.season === season) && (type === 'all' || e.type === type || (type === 'post' && e.type !== 'regular')));
   return (
     <>
       <Head />
       <DataStatus states={[D.all, D.players]} />
       {bar}
-      {tab !== 'how' && <div className="pp-sel">
+      {besides('how') && <div className="pp-sel">
         <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value === 'all' ? null : e.target.value)}><option value="all">All seasons</option>{seasons.map((s) => <option key={s} value={s}>{s}</option>)}</select>
         <select aria-label="Games" value={type} onChange={(e) => set('type', e.target.value === 'all' ? null : e.target.value)}><option value="all">All games</option><option value="regular">Regular season</option><option value="playoff">Playoffs</option><option value="consolation">Consolation & Toilet Bowl</option></select>
-        {tab === 'events' && <select aria-label="Manager" value={who} onChange={(e) => set('who', e.target.value || null)}><option value="">Every manager</option>{D.people.map((p) => <option key={p} value={p}>{personName(p)}</option>)}</select>}
-        {tab === 'franchise' && <select aria-label="Franchise" value={person} onChange={(e) => set('p', e.target.value)}>{D.people.map((p) => <option key={p} value={p}>{personName(p)}</option>)}</select>}
       </div>}
-      {tab === 'events' && <Events ev={ev.filter((e) => !who || e.loser.people.includes(who))} players={D.players.data} raw={D.all.data?.raw} />}
-      {tab === 'franchise' && <Franchise ev={ev} person={person} people={D.people} players={D.players.data} raw={D.all.data?.raw} />}
-      {tab === 'cats' && <Cats ev={ev} people={D.people} players={D.players.data} raw={D.all.data?.raw} />}
-      {tab === 'how' && <How />}
+      {panel('events', <><div className="pp-sel"><select aria-label="Manager" value={who} onChange={(e) => set('who', e.target.value || null)}><option value="">Every manager</option>{D.people.map((p) => <option key={p} value={p}>{personName(p)}</option>)}</select></div>
+        <Events ev={ev.filter((e) => !who || e.loser.people.includes(who))} players={D.players.data} raw={D.all.data?.raw} /></>)}
+      {panel('franchise', <><div className="pp-sel"><select aria-label="Franchise" value={person} onChange={(e) => set('p', e.target.value)}>{D.people.map((p) => <option key={p} value={p}>{personName(p)}</option>)}</select></div>
+        <Franchise ev={ev} person={person} people={D.people} players={D.players.data} raw={D.all.data?.raw} /></>)}
+      {panel('cats', <Cats ev={ev} people={D.people} players={D.players.data} raw={D.all.data?.raw} />)}
+      {panel('how', <How />, true)}
     </>
   );
 }
@@ -52,10 +53,10 @@ export function EventCard({ e, players, raw, open, toggle, mode = 'heartbreak' }
   const score = mode === 'heartbreak' ? e.heartbreak : e.villain;
   return (
     <div className={`card ${open ? 'open' : ''}`}>
-      <button className="sob-mh hb-h" onClick={toggle} aria-expanded={open}><span><b>{mode === 'heartbreak' ? `${first(e.loser.people)} lost to ${first(e.winner.people)}` : `${first(e.winner.people)} beat ${first(e.loser.people)}`}</b><small>{e.season} · {e.label} · by {margin(e.margin)}</small></span><span /><em className="hb-score">{score}</em></button>
+      <button className="sob-mh hb-h" onClick={toggle} aria-expanded={open}><span><b>{mode === 'heartbreak' ? `${first(e.loser.people)} lost to ${first(e.winner.people)}` : `${first(e.winner.people)} beat ${first(e.loser.people)}`}</b><small>{e.season} · {e.label} · by {scoreLine(e.winner.points, e.loser.points).margin}</small></span><span /><em className="hb-score">{score}</em></button>
       {open && <div className="sob-mb">
         <div className="sc-tbl"><span className="hd">Team</span><span className="hd" /><span className="hd">Score</span>
-          {[e.winner, e.loser].map((s, i) => <span key={i} className="sc-r"><b>{teamPeopleLabel(s.people)}</b><span /><b className={i === 0 ? 'win' : ''}>{vsScore(s.points, (i ? e.winner : e.loser).points)}</b></span>)}
+          {[e.winner, e.loser].map((s, i) => <span key={i} className="sc-r"><b>{teamPeopleLabel(s.people)}</b><span /><b className={i === 0 ? 'win' : ''}>{i === 0 ? scoreLine(e.winner.points, e.loser.points).a : scoreLine(e.winner.points, e.loser.points).b}</b></span>)}
         </div>
         <h4>Why it rated {score}</h4>
         <ul className="hb-why">{(mode === 'heartbreak' ? e.reasons : e.reasons.filter((r) => e.villainTags.includes(r.tag))).map((r) => <li key={r.tag}><span>{r.label}</span><b>+{mode === 'heartbreak' ? r.pts : ''}</b></li>)}{!e.reasons.length && <li>An ordinary loss.</li>}</ul>
@@ -108,7 +109,7 @@ function Franchise({ ev, person, people, players, raw }: { ev: Event[]; person: 
       </div>
       {worst && <><h3 className="ci-bh">Worst loss</h3><div className="sob-mgr"><EventCard e={worst} players={players} raw={raw} open={open !== 'x'} toggle={() => setOpen(open === 'x' ? null : 'x')} /></div></>}
       <h2 className="ww-h">League: heartbreak per season</h2>
-      <div className="card nm-lgl">{league.map((x, i) => <Link key={x.p} to={`?tab=franchise&p=${x.p}`} className={`nm-lg ${x.p === person ? 'me' : ''}`}><span><b>{i + 1}. {personName(x.p)}</b><small>{x.score} career</small></span><span /><em>{whole(x.per)}</em></Link>)}</div>
+      <div className="card nm-lgl">{league.map((x, i) => <PartLink key={x.p} u={{ p: x.p }} part="franchise" className={`nm-lg ${x.p === person ? 'me' : ''}`}><span><b>{i + 1}. {personName(x.p)}</b><small>{x.score} career</small></span><span /><em>{whole(x.per)}</em></PartLink>)}</div>
     </>
   );
 }

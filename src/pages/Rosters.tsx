@@ -1,7 +1,9 @@
-import { dp } from '../lib/format';
+import { liveParams } from '../lib/query';
+import { num } from '../lib/format';
 import { MarketNote } from './ValuesPage';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useTabParam } from '../components/nav';
 import { optimalLineup } from '../lib/analytics';
 import { useValues } from './valueData';
 import { demand, VPOS, type PVal, type VPos } from '../lib/values';
@@ -59,8 +61,10 @@ const heat = (rank: number, n: number) => `hsl(${Math.round(140 - (rank - 1) / M
 export default function Rosters() {
   const { cur, players, vals, states, loading, statsMissing } = useValues();
   const [sp, setSp] = useSearchParams();
-  const tab = sp.get('tab') ?? 'strength';
-  const setTab = (t: string) => setSp((prev) => { const n = new URLSearchParams(prev); n.set('tab', t); return n; }, { replace: true });
+  // on the Teams page its tab has its own key, so the page stays on this part
+  const tk = useTabParam();
+  const tab = sp.get(tk) ?? 'strength';
+  const setTab = (t: string) => setSp((prev) => { const n = liveParams(prev); n.set(tk, t); return n; }, { replace: true });
   const str = useMemo(() => (cur && vals ? teamStrength(cur, vals) : []), [cur, vals]);
   return (
     <>
@@ -89,7 +93,7 @@ function StrengthTable({ str }: { str: Strength[] }) {
         { key: 'depth', label: 'Backups', num: true, value: (r) => r.depth, render: (r) => <span className="heat" style={{ background: heat(r.depthRank, n) }}>{Math.round(r.depth)}<small>{ord(r.depthRank)}</small></span>, info: 'Combined value of everyone behind the starters: injury cover and trade chips.' },
         { key: 'winNow', label: 'Win now', num: true, value: (r) => r.winNow, render: (r) => <span><b>{Math.round(r.winNow)}</b><small className="muted"> {ord(r.winNowRank)}</small></span>, info: 'This season: the best legal lineup (flex and superflex included) by this-season value, from players who can start. IR players don’t count.' },
         { key: 'longTerm', label: 'Long term', num: true, value: (r) => r.longTerm, render: (r) => <span><b>{Math.round(r.longTerm)}</b><small className="muted"> {ord(r.longTermRank)}</small></span>, info: 'Long-term value of the whole roster, IR included: the best lineup counts fully, everyone else half.' },
-        { key: 'age', label: 'Avg age', num: true, value: (r) => r.age, render: (r) => (r.age ? r.age.toFixed(dp()) : '—'), hideMobile: true, info: 'Average age of the would-be starters. Younger means the value lasts longer.' },
+        { key: 'age', label: 'Avg age', num: true, value: (r) => r.age, render: (r) => (r.age ? num(r.age) : '—'), hideMobile: true, info: 'Average age of the would-be starters. Younger means the value lasts longer.' },
       ]} />
       <ValueNote />
     </>
@@ -104,7 +108,7 @@ function CompareTeams({ str, cur, players, vals }: { str: Strength[]; cur: Seaso
   const toggle = (rid: number) => {
     const cur2 = sel.includes(rid) ? sel.filter((x) => x !== rid) : sel.length >= 4 ? sel : [...sel, rid];
     if (cur2.length < 2) return;
-    const n = new URLSearchParams(sp); n.set('teams', cur2.join(',')); setSp(n, { replace: true });
+    const n = liveParams(sp); n.set('teams', cur2.join(',')); setSp(n, { replace: true });
   };
   const rows = sel.map((rid) => str.find((r) => r.team.rosterId === rid)!).filter(Boolean);
   const maxW = Math.max(1, ...rows.map((r) => r.winNow)), maxL = Math.max(1, ...rows.map((r) => r.longTerm));
@@ -125,7 +129,7 @@ function CompareTeams({ str, cur, players, vals }: { str: Strength[]; cur: Seaso
             <div className="pbar"><i style={{ width: `${(r.winNow / maxW) * 100}%` }} /><b>{Math.round(r.winNow)}</b></div>
             <div className="eyebrow" style={{ marginTop: 6 }}>Long term · {ord(r.longTermRank)}</div>
             <div className="pbar"><i style={{ width: `${(r.longTerm / maxL) * 100}%` }} /><b>{Math.round(r.longTerm)}</b></div>
-            <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Avg starter age {r.age ? r.age.toFixed(dp()) : '—'}</div>
+            <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Avg starter age {r.age ? num(r.age) : '—'}</div>
             {VPOS.map((p) => (
               <div key={p} style={{ marginTop: 6 }}>
                 <div className="eyebrow">{p} · {ord(r.rank[p])}</div>
@@ -160,7 +164,7 @@ function SideBySide({ cur, players, vals }: { cur: SeasonData; players: Record<s
               <Link to={`/team/${t.season}/${t.rosterId}`} className="who sbs-h"><TeamBadge people={t.people} size="sm" /><b>{t.teamName}</b></Link>
               {list.length ? list.map(({ id, v }) => (
                 <Link key={id} to={`/explore/player/${id}`} className="sbs-p">
-                  <span>{playerName(players, id)}{(r?.reserve ?? []).includes(id) && <span className="tag tent">IR slot</span>}{(r?.taxi ?? []).includes(id) && <span className="tag">taxi</span>}<span className="muted" style={{ display: 'block', fontSize: 11 }}>{players[id]?.team ?? 'FA'}{players[id]?.age ? ` · ${players[id].age}` : ''}{players[id]?.injury_status ? ` · injury: ${players[id].injury_status}` : ''}</span></span>
+                  <span>{playerName(players, id)}{(r?.reserve ?? []).includes(id) && <span className="tag tent"> IR slot</span>}{(r?.taxi ?? []).includes(id) && <span className="tag"> taxi</span>}<span className="muted" style={{ display: 'block', fontSize: 11 }}>{players[id]?.team ?? 'FA'}{players[id]?.age ? ` · ${players[id].age}` : ''}{players[id]?.injury_status ? ` · injury: ${players[id].injury_status}` : ''}</span></span>
                   <span className="mono">{v ? Math.round(v.value) : '—'}</span>
                 </Link>
               )) : <div className="muted" style={{ padding: 8, fontSize: 13 }}>None</div>}
@@ -198,7 +202,7 @@ function IrTaxi({ cur, players }: { cur: SeasonData; players: Record<string, SPl
       <DataTable rows={rows} rowKey={(r) => r.t.key} cols={[
         { key: 'mgr', label: 'Team', value: (r) => r.t.teamName, render: (r) => <Link to={`/team/${r.t.season}/${r.t.rosterId}`} className="who" style={{ color: 'inherit', textDecoration: 'none' }}><TeamBadge people={r.t.people} size="sm" /><b>{r.t.teamName}</b></Link> },
         { key: 'active', label: 'Active', num: true, value: (r) => r.a.active, render: (r) => <span className={r.a.active > D1.active ? 'bad' : ''}>{r.a.active}</span>, info: 'Players on the active roster, starters included (not IR). Limit 27.' },
-        { key: 'ir', label: 'IR', value: (r) => r.a.ir.length, render: (r) => r.a.ir.length ? <span>{r.a.ir.map((id) => { const st = players[id]?.injury_status ?? null; return <span key={id} style={{ display: 'block' }}><Link to={`/explore/player/${id}`}>{nm(id)}</Link> <span className={`tag ${st && IR_OK.has(st) ? 'tent' : 'live'}`}>{st ?? 'healthy'}</span></span>; })}</span> : <span className="muted">empty · 4 open</span>, info: 'Players on injured reserve and their Sleeper designation. Out, IR, PUP, NA, DNR/Holdout and Doubtful qualify; Suspended doesn’t.' },
+        { key: 'ir', label: 'IR', value: (r) => r.a.ir.length, render: (r) => r.a.ir.length ? <span>{r.a.ir.map((id) => { const st = players[id]?.injury_status ?? null; return <span key={id} style={{ display: 'block' }}><Link to={`/explore/player/${id}`}>{nm(id)}</Link> <span className={`tag ${st && IR_OK.has(st) ? 'tent' : 'live'}`}> {st ?? 'healthy'}</span></span>; })}</span> : <span className="muted">empty · 4 open</span>, info: 'Players on injured reserve and their Sleeper designation. Out, IR, PUP, NA, DNR/Holdout and Doubtful qualify; Suspended doesn’t.' },
         { key: 'qb', label: 'QBs', num: true, value: (r) => r.a.pos.QB.active, render: (r) => posCell(r.a.pos.QB, D1.QB), info: 'Quarterbacks on the active roster (limit 5). IR QBs don’t count and are listed underneath.' },
         { key: 'k', label: 'K', num: true, value: (r) => r.a.pos.K.active, render: (r) => posCell(r.a.pos.K, D1.K), hideMobile: true, info: 'Kickers on the active roster (limit 3). IR doesn’t count.' },
         { key: 'def', label: 'DEF', num: true, value: (r) => r.a.pos.DEF.active, render: (r) => posCell(r.a.pos.DEF, D1.DEF), hideMobile: true, info: 'Team defenses on the active roster (limit 3). IR doesn’t count.' },

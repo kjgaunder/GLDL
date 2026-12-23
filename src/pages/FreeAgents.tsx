@@ -1,4 +1,4 @@
-import { dp, plural } from '../lib/format';
+import { plural, num } from '../lib/format';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLeague } from '../lib/context';
@@ -125,16 +125,16 @@ export default function FreeAgents() {
       {statsMissing && <div className="notice">Sleeper’s season stats didn’t load, so season points show as — until they do. Projections and names still work.</div>}
       {!players.data || stats.loading ? <Skeleton rows={8} /> : (
         <DataTable rows={shown} rowKey={(r) => r.pid} initial={{ key: 'season', dir: 'desc' }} legend={<>Showing {shown.length} of {rows.length} available</>} cols={[
-          { key: 'name', label: 'Player', value: (r) => r.name, render: (r) => <span><span className={`pos ${r.pos}`}>{r.pos}</span> <Link to={`/explore/player/${r.pid}`}>{r.name}</Link>{r.rookie && <span className="tag rookie">ROOKIE</span>}{r.inj && <span className="tag tent" style={{ marginLeft: 6 }}>{r.inj}</span>}</span> },
+          { key: 'name', label: 'Player', value: (r) => r.name, render: (r) => <span><span className={`pos ${r.pos}`}>{r.pos}</span> <Link to={`/explore/player/${r.pid}`}>{r.name}</Link>{r.rookie && <span className="tag rookie"> ROOKIE</span>}{r.inj && <span className="tag tent" style={{ marginLeft: 6 }}>{r.inj}</span>}</span> },
           { key: 'nfl', label: 'NFL', value: (r) => r.nfl, info: 'NFL team per Sleeper. FA means he isn’t on an NFL roster.' },
-          { key: 'season', label: `${season} pts`, num: true, value: (r) => r.season, render: (r) => (statsMissing ? '—' : r.season.toFixed(dp())), info: `Total ${season} regular-season fantasy points in GLDL scoring.` },
-          { key: 'ppg', label: 'Per game', num: true, value: (r) => (r.games ? r.season / r.games : null), render: (r) => (r.games ? (r.season / r.games).toFixed(dp()) : '—'), hideMobile: true, info: 'Season points divided by NFL games played.' },
-          { key: 'recent', label: `Last ${recentWeeks.length || span}`, num: true, value: (r) => r.recent, render: (r) => (r.recent == null ? '—' : <span>{r.recent.toFixed(dp())}<span className="muted" style={{ fontSize: 11, display: 'block' }}>{(r.recent / Math.max(1, r.recentGames)).toFixed(dp())}/g</span></span>), info: `Points over the last ${span} NFL weeks that have stats, with points per game played.` },
+          { key: 'season', label: `${season} pts`, num: true, value: (r) => r.season, render: (r) => (statsMissing ? '—' : num(r.season)), info: `Total ${season} regular-season fantasy points in GLDL scoring.` },
+          { key: 'ppg', label: 'Per game', num: true, value: (r) => (r.games ? r.season / r.games : null), render: (r) => (r.games ? num((r.season / r.games)) : '—'), hideMobile: true, info: 'Season points divided by NFL games played.' },
+          { key: 'recent', label: `Last ${recentWeeks.length || span}`, num: true, value: (r) => r.recent, render: (r) => (r.recent == null ? '—' : <span>{num(r.recent)}<span className="muted" style={{ fontSize: 11, display: 'block' }}>{num((r.recent / Math.max(1, r.recentGames)))}/g</span></span>), info: `Points over the last ${span} NFL weeks that have stats, with points per game played.` },
           { key: 'value', label: 'Value', num: true, value: (r) => r.value, render: (r) => (r.value == null ? '—' : Math.round(r.value)), hideMobile: true, info: 'Trade value on the 0–10,000 scale (Players → Player values explains it).' },
           { key: 'trend', label: 'Trend', num: true, value: (r) => (r.adds ?? 0) - (r.drops ?? 0), render: (r) => (r.adds || r.drops ? <span className="mono" style={{ fontSize: 12 }}>{r.adds ? <span className="up">+{r.adds}</span> : null}{r.adds && r.drops ? ' / ' : ''}{r.drops ? <span className="down">−{r.drops}</span> : null}</span> : '—'), hideMobile: true, info: 'Adds and drops across all Sleeper leagues in the last 24 hours (Sleeper’s top 100 each way).' },
           ...(nextWeek ? [{ key: 'opp', label: `Wk ${nextWeek}`, value: (r: FRow) => r.opp ?? '', render: (r: FRow) => r.opp ?? <span className="muted">bye/—</span>, hideMobile: true, info: 'NFL opponent next week from Sleeper’s schedule.' }] : []),
-          { key: 'last', label: `Wk ${lastWeek}`, num: true, hideMobile: true, value: (r) => r.last, render: (r) => (r.last == null ? '—' : r.last.toFixed(dp())), info: `Points in NFL Week ${lastWeek}.` },
-          ...(nextWeek ? [{ key: 'proj', label: `Wk ${nextWeek} proj`, num: true, value: (r: FRow) => r.proj, render: (r: FRow) => (r.proj == null ? '—' : r.proj.toFixed(dp())), info: `RotoWire projection for Week ${nextWeek} via Sleeper, in GLDL scoring.` }] : []),
+          { key: 'last', label: `Wk ${lastWeek}`, num: true, hideMobile: true, value: (r) => r.last, render: (r) => (r.last == null ? '—' : num(r.last)), info: `Points in NFL Week ${lastWeek}.` },
+          ...(nextWeek ? [{ key: 'proj', label: `Wk ${nextWeek} proj`, num: true, value: (r: FRow) => r.proj, render: (r: FRow) => (r.proj == null ? '—' : num(r.proj)), info: `RotoWire projection for Week ${nextWeek} via Sleeper, in GLDL scoring.` }] : []),
           { key: 'age', label: 'Age', num: true, value: (r) => r.age ?? null, render: (r) => r.age ?? '—', hideMobile: true },
         ]} />
       )}
@@ -165,7 +165,7 @@ function SmartAdds({ cur, rows, vals, players, rid }: { cur: NonNullable<ReturnT
       <div className="sechead" style={{ marginTop: 0 }}><h3>Smart adds for {mine.teamName}</h3><button className="linkbtn small" onClick={() => setMe(null)}>change team</button></div>
       {picks.length ? picks.map(({ f, gain }) => (
         <div key={f.pid} className="ev"><div><span className={`pos ${f.pos}`}>{f.pos}</span> <Link to={`/explore/player/${f.pid}`}><b>{f.name}</b></Link> <span className="muted small">{f.nfl}{f.inj ? ` · ${f.inj}` : ''}</span>
-          <div className="small muted">Better this season than your {ordinalN(NEED[f.pos] ?? 1)} {f.pos} by {Math.round(gain).toLocaleString()} value{f.recent != null ? ` · ${f.recent.toFixed(dp())} pts lately` : ''}</div></div>
+          <div className="small muted">Better this season than your {ordinalN(NEED[f.pos] ?? 1)} {f.pos} by {Math.round(gain).toLocaleString()} value{f.recent != null ? ` · ${num(f.recent)} pts lately` : ''}</div></div>
           <span className="mono small">{Math.round(win(f.pid)).toLocaleString()}</span></div>
       )) : <p className="small muted" style={{ margin: '4px 0' }}>No free agent beats the players you’d start right now. Check back after injuries and waivers.</p>}
       {drop.length > 0 && <p className="small" style={{ margin: '8px 0 0' }}><b>Drop candidates:</b> {drop.map((d, i) => <span key={d.id}>{i > 0 && ', '}<Link to={`/explore/player/${d.id}`}>{playerName(players, d.id)}</Link> ({Math.round(d.v)})</span>)}</p>}

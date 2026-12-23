@@ -1,7 +1,7 @@
 // Playoffs as a broadcast graphic: "Road to the title" and the Toilet Bowl, from the real divisional bracket.
 // Scores can be hidden (spoiler-free); the choice is remembered in this browser.
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { divisionalBracket, teamPeopleLabel, type SeasonData, type SeasonGames } from '../lib/model';
 import type { BGame } from '../lib/bracket';
 import { payouts } from '../data/seasonRules';
@@ -32,7 +32,8 @@ function ToiletSvg() {
 }
 
 export function PlayoffShow({ cur, sg, week }: { cur: SeasonData; sg: SeasonGames; week: number }) {
-  const [side, setSide] = useState<'champ' | 'tb'>('champ');
+  const [sp] = useSearchParams();
+  const [side, setSide] = useState<'champ' | 'tb'>(() => (sp.get('bowl') === 'tb' ? 'tb' : 'champ'));
   const [show, setShow] = useShowScores();
   const reg = sg.games.filter((g) => g.type === 'regular');
   const b = divisionalBracket(cur, reg, week, sg.raw);

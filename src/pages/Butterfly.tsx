@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // The Butterfly Effect: pick any trade, draft pick, pickup or release and follow it forward through every later
 // trade and pick, then remove it and see what that season and today's rosters might have looked like.
 import { useMemo, useState } from 'react';
@@ -5,7 +6,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useValues } from './valueData';
 import { playerName, playerPositions } from '../lib/allData';
 import { shortTeam, type SeasonData } from '../lib/model';
-import { parsePick, type MoveEvent, type TreeNode } from '../lib/moves';
+import { parsePick, pickName, type MoveEvent, type TreeNode } from '../lib/moves';
 import { anyRosterPts, chainProduction, effectOf, type Effect } from '../lib/butterfly';
 import { lossWithout, merge, replay, weekGain, type Ctx } from '../lib/onePlayer';
 import { ctxFor, field } from '../lib/replay';
@@ -23,14 +24,14 @@ export default function Butterfly() {
   const V = useValues();
   const [sp, setSp] = useSearchParams();
   const [tab, bar] = usePageTab([{ key: 'explore', label: 'Follow a move' }, { key: 'biggest', label: 'Biggest effects' }, { key: 'how', label: 'How it works' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   const M = V.moves.data, all = V.all.data, players = V.players.data;
   const effects = useMemo(() => (M ? M.events.filter((e) => kindOf(e)).map((e) => effectOf(M.ctx, e)).filter((x): x is Effect => !!x) : null), [M]);
   if (V.moves.error && !M) return <><Head /><div className="card empty">Move history from Sleeper didn’t load, so moves can’t be followed right now.</div></>;
   if (!M || !all || !effects) return <><Head /><DataStatus states={[V.all, V.moves]} /><Skeleton rows={4} h={60} /></>;
   const sdOf = (s: string): SeasonData => all.seasons.find((x) => x.season === s) ?? all.seasons[0];
   const nm = (season: string, rid: number) => shortTeam(sdOf(season).teams.find((t) => t.rosterId === rid)?.people ?? []);
-  const assetName = (a: string) => (a.startsWith('player:') ? playerName(players, a.slice(7)) : (() => { const p = parsePick(a); return `${p.season} round ${p.round} pick (${nm(p.season, p.orig) || 'orig.'})`; })());
+  const assetName = (a: string) => (a.startsWith('player:') ? playerName(players, a.slice(7)) : (() => { const p = parsePick(a); return pickName(a, nm(p.season, p.orig) || undefined); })());
   const ctxV = V.vals ? { vals: V.vals, curve: V.curve?.curve, drafted: draftedMap(M.events), currentSeason: V.cur?.season ?? '', teams: V.cur?.teams.length ?? 10 } : null;
   const value = (a: string) => (ctxV ? assetValueNow(a, ctxV) : null);
   return (
@@ -142,7 +143,7 @@ function Detail({ E, nm, assetName, players, wr, all, value }: { E: Effect; nm: 
         {!E.branches.length ? <p className="small">No later move used these assets, so nothing else is in doubt.</p> : <><p className="small">These later moves used assets from this trade. Without it they couldn’t have happened as recorded, and there’s no way to know what those managers would have done instead:</p>
           <div className="card nm-lgl">{E.branches.map((b) => <div key={b.id} className="nm-lg"><span><b>{when(b)}</b><small>{label(b, nm, assetName)}</small></span><span /><em>?</em></div>)}</div></>}
       </>}
-      <div className="sob-h"><button className="chip" onClick={() => { void navigator.clipboard?.writeText(`${summary} ${location.href}`).then(() => setCopied(true)).catch(() => setCopied(false)); }}>{copied ? 'Copied' : 'Copy summary'}</button><Link to={e.kind === 'trade' ? `/explore/trade/${e.id}` : '/explore/moves'}>Open in the transaction history ›</Link></div>
+      <div className="sob-h"><button className="chip" onClick={() => { void navigator.clipboard?.writeText(`${summary} ${location.href}`).then(() => setCopied(true)).catch(() => setCopied(false)); }}>{copied ? 'Copied' : 'Copy summary'}</button><Link to={e.kind === 'trade' ? `/explore/trade/${e.id}` : '/explore/trades?tab=moves'}>Open in the transaction history ›</Link></div>
       <p className="small muted">{summary} Estimates replay only {e.season} from the move on, with opponents as played; kept players start only when they’d have outscored the starter they replace. Hypothetical, never official.</p>
     </>
   );

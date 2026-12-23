@@ -1,13 +1,13 @@
 // The Revolving Door: the players who moved around GLDL the most. Leaderboards, each player's full journey
 // (every franchise, how he arrived and left, starts and points), and the players two franchises swap most.
 import { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useStints } from './stintData';
 import { useMyPerson } from '../lib/gameday';
 import { playerName } from '../lib/allData';
 import { personName, shortName } from '../lib/model';
 import { howJoined, howLeft, journey, wk, type Journey } from '../lib/stints';
-import { usePageTab } from '../components/nav';
+import { usePageTab, PartLink, useScopedParams } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
 import { useValues } from './valueData';
@@ -21,9 +21,8 @@ export default function RevolvingDoor() {
   const D = useStints();
   const V = useValues();
   const [me] = useMyPerson();
-  const [sp, setSp] = useSearchParams();
-  const [tab, bar] = usePageTab([{ key: 'boards', label: 'Leaderboards' }, { key: 'journey', label: 'Player journey' }, { key: 'pair', label: 'Between two teams' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const S = useScopedParams(); const sp = S.P, set = S.set;
+  const [, bar, panel] = usePageTab([{ key: 'boards', label: 'Leaderboards', title: 'Who moved the most' }, { key: 'journey', label: 'Player journey', title: 'One player’s journey' }, { key: 'pair', label: 'Between two teams', title: 'Between two franchises' }]);
   const J = useMemo(() => {
     if (!D.stints || !D.moves.data) return null;
     const pids = [...new Set(D.stints.map((s) => s.pid))];
@@ -37,9 +36,9 @@ export default function RevolvingDoor() {
       <Head />
       <DataStatus states={[D.all, D.moves, D.players]} />
       {bar}
-      {tab === 'boards' && <Boards J={J} D={D} players={D.players.data} vals={V.vals} nFr={nFr} board={(sp.get('board') as Board) || 'franchises'} setBoard={(b) => set('board', b)} pos={sp.get('pos') ?? ''} setPos={(p) => set('pos', p || null)} />}
-      {tab === 'journey' && <JourneyTab J={J} D={D} players={D.players.data} pid={sp.get('p')} setPid={(p) => set('p', p)} />}
-      {tab === 'pair' && <Pair D={D} players={D.players.data} a={sp.get('a') ?? me ?? D.people[0]} b={sp.get('b') ?? D.people.find((p) => p !== (sp.get('a') ?? me ?? D.people[0])) ?? ''} set={set} />}
+      {panel('boards', <Boards J={J} D={D} players={D.players.data} vals={V.vals} nFr={nFr} board={(sp.get('board') as Board) || 'franchises'} setBoard={(b) => set('board', b)} pos={sp.get('pos') ?? ''} setPos={(p) => set('pos', p || null)} />)}
+      {panel('journey', <JourneyTab J={J} D={D} players={D.players.data} pid={sp.get('p')} setPid={(p) => set('p', p)} />)}
+      {panel('pair', <Pair D={D} players={D.players.data} a={sp.get('a') ?? me ?? D.people[0]} b={sp.get('b') ?? D.people.find((p) => p !== (sp.get('a') ?? me ?? D.people[0])) ?? ''} set={set} />)}
       <p className="small muted">From Sleeper transactions and weekly rosters. A franchise is the manager (or co-managers) who ran the team that season. Stays count in-season weeks.</p>
     </>
   );
@@ -59,7 +58,7 @@ function Boards({ J, D, players, vals, nFr, board, setBoard, pos, setPos }: { J:
       <div className="pp-sel"><select aria-label="Leaderboard" value={board} onChange={(e) => setBoard(e.target.value as Board)}>{BOARDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select><select aria-label="Position" value={pos} onChange={(e) => setPos(e.target.value)}><option value="">All positions</option>{['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map((p) => <option key={p}>{p}</option>)}</select><button className="chip" onClick={() => setAsc(!asc)} aria-label="Reverse order">{asc ? 'Lowest first ▲' : 'Highest first ▼'}</button></div>
       <h2 className="ww-h">{BOARDS.find(([k]) => k === board)![1]}</h2>
       {!rows.length ? <div className="card empty">Nobody qualifies yet{board === 'valuable' ? ' (three or more franchises and a current value)' : ''}.</div> :
-        <div className="card nm-lgl">{rows.map((j, i) => <Link key={j.pid} to={`?tab=journey&p=${j.pid}`} className="nm-lg"><span><b>{i + 1}. {playerName(players, j.pid)}</b><small>{j.franchises} franchise{j.franchises === 1 ? '' : 's'} · {j.trades} trade{j.trades === 1 ? '' : 's'} · {j.releases} release{j.releases === 1 ? '' : 's'}</small></span><span className="small">{D.ownerOf(j.stints[j.stints.length - 1].roster, j.stints[j.stints.length - 1].from.season).split(' ')[0]}{j.stints[j.stints.length - 1].current ? ' now' : ' last'}</span><em>{label(j)}</em></Link>)}</div>}
+        <div className="card nm-lgl">{rows.map((j, i) => <PartLink key={j.pid} u={{ p: j.pid }} part="journey" className="nm-lg"><span><b>{i + 1}. {playerName(players, j.pid)}</b><small>{j.franchises} franchise{j.franchises === 1 ? '' : 's'} · {j.trades} trade{j.trades === 1 ? '' : 's'} · {j.releases} release{j.releases === 1 ? '' : 's'}</small></span><span className="small">{D.ownerOf(j.stints[j.stints.length - 1].roster, j.stints[j.stints.length - 1].from.season).split(' ')[0]}{j.stints[j.stints.length - 1].current ? ' now' : ' last'}</span><em>{label(j)}</em></PartLink>)}</div>}
       <p className="small muted">{board === 'share' ? `Share of the ${nFr} franchises in GLDL’s Sleeper history.` : board === 'reunions' ? 'Returns to a franchise he had left, plus times released and picked back up by the same team.' : board === 'valuable' ? 'Three or more franchises, ranked by today’s value (the site’s RosterAudit-based ratings).' : ''}</p>
     </>
   );
@@ -119,7 +118,7 @@ function Pair({ D, players, a, b, set }: { D: ReturnType<typeof useStints>; play
       <div className="pp-sel">{(['a', 'b'] as const).map((k) => <select key={k} aria-label={k === 'a' ? 'First franchise' : 'Second franchise'} value={k === 'a' ? a : b} onChange={(e) => set(k, e.target.value)}>{D.people.map((p) => <option key={p} value={p}>{personName(p)}</option>)}</select>)}</div>
       <h2 className="ww-h">Players between {shortName(a)} and {shortName(b)}</h2>
       {!rows.length ? <div className="card empty">No player has gone straight between these two.</div> :
-        <div className="card nm-lgl">{rows.map(([pid, x]) => <Link key={pid} to={`?tab=journey&p=${pid}`} className="nm-lg"><span><b>{playerName(players, pid)}</b><small>{x.how.join(' · ')}</small></span><span className="small">{shortName(a)}→{shortName(b)} {x.ab} · back {x.ba}</span><em>{x.ab + x.ba}</em></Link>)}</div>}
+        <div className="card nm-lgl">{rows.map(([pid, x]) => <PartLink key={pid} u={{ p: pid }} part="journey" className="nm-lg"><span><b>{playerName(players, pid)}</b><small>{x.how.join(' · ')}</small></span><span className="small">{shortName(a)}→{shortName(b)} {x.ab} · back {x.ba}</span><em>{x.ab + x.ba}</em></PartLink>)}</div>}
     </>
   );
 }

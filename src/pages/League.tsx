@@ -1,4 +1,4 @@
-import { margin, dp } from '../lib/format';
+import { margin, num } from '../lib/format';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { SMatchup } from '../lib/sleeper';
@@ -43,7 +43,7 @@ function standingCols(compact?: boolean, seedLabel = 'Seed', withDiv = false, ex
     { key: 'rank', label: seedLabel, value: (r) => r.rank, desc: false, render: (r) => <span className="rk">{r.rank}</span>, info: 'Position after the tiebreakers. Sort another column and the seeds stay in their own column.' },
     { key: 'mgr', label: 'Manager', value: (r) => r.team.teamName, render: (r) => <span className="mgr"><Link to={`/team/${r.team.season}/${r.team.rosterId}`} style={{ color: 'inherit', textDecoration: 'none' }}><People ids={r.team.people} badge={!compact} plain /><span className="sub">{r.team.teamName}</span></Link>{r.note && <span className="sub" title="Tiebreaker">{r.note}{r.coinFlipNeeded ? ' — officials must record the flip' : ''}</span>}</span> },
     { key: 'wl', label: 'W–L', num: true, value: (r) => r.team.wins + r.team.ties / 2 - r.team.losses / 100, render: (r) => rec(r.team), info: 'Regular-season record.' },
-    { key: 'pf', label: 'PF', num: true, value: (r) => r.team.pf, render: (r) => r.team.pf.toFixed(dp()), info: 'Points for: everything your starters scored.' },
+    { key: 'pf', label: 'PF', stat: 'pf', num: true, value: (r) => r.team.pf, render: (r) => num(r.team.pf), info: 'Points for: everything your starters scored.' },
   ];
   if (compact) return cols;
   if (ex) cols.push(
@@ -52,16 +52,16 @@ function standingCols(compact?: boolean, seedLabel = 'Seed', withDiv = false, ex
   );
   cols.push(
     { key: 'pct', label: 'Win %', num: true, value: (r) => (r.gp ? (r.team.wins + r.team.ties / 2) / r.gp : null), render: (r) => (r.gp ? ((r.team.wins + r.team.ties / 2) / r.gp).toFixed(3).replace(/^0/, '') : '—'), info: 'Wins divided by games played; a tie counts as half a win.' },
-    { key: 'pa', label: 'PA', num: true, value: (r) => r.team.pa, render: (r) => r.team.pa.toFixed(dp()), info: 'Points against: what your opponents scored on you.' },
-    { key: 'diff', label: 'Diff', num: true, value: (r) => r.team.pf - r.team.pa, render: (r) => { const d = r.team.pf - r.team.pa; return `${d >= 0 ? '+' : ''}${d.toFixed(dp())}`; }, info: 'Points for minus points against.' },
-    { key: 'ppg', label: 'PPG', num: true, value: (r) => (r.gp ? r.team.pf / r.gp : null), render: (r) => (r.gp ? (r.team.pf / r.gp).toFixed(dp()) : '—'), info: 'Points for per game played.' },
-    { key: 'maxpf', label: 'Max PF', num: true, value: (r) => (mxOk(r) ? r.mx!.maxPf : null), render: (r) => (mxOk(r) ? f2(r.mx!.maxPf) : '—'), hideMobile: true, info: 'What your best legal lineup would have scored each week, added up. Uses Sleeper’s points for every rostered player. Shows — until player data loads.' },
+    { key: 'pa', label: 'PA', stat: 'pa', num: true, value: (r) => r.team.pa, render: (r) => num(r.team.pa), info: 'Points against: what your opponents scored on you.' },
+    { key: 'diff', label: 'Diff', num: true, value: (r) => r.team.pf - r.team.pa, render: (r) => { const d = r.team.pf - r.team.pa; return `${d >= 0 ? '+' : ''}${num(d)}`; }, info: 'Points for minus points against.' },
+    { key: 'ppg', label: 'PPG', num: true, value: (r) => (r.gp ? r.team.pf / r.gp : null), render: (r) => (r.gp ? num((r.team.pf / r.gp)) : '—'), info: 'Points for per game played.' },
+    { key: 'maxpf', label: 'Max PF', stat: 'optimal', num: true, value: (r) => (mxOk(r) ? r.mx!.maxPf : null), render: (r) => (mxOk(r) ? f2(r.mx!.maxPf) : '—'), hideMobile: true, info: 'What your best legal lineup would have scored each week, added up. Uses Sleeper’s points for every rostered player. Shows — until player data loads.' },
     { key: 'maxpa', label: 'Max PA', num: true, value: (r) => (mxOk(r) ? r.mx!.maxPa : null), render: (r) => (mxOk(r) ? f2(r.mx!.maxPa) : '—'), hideMobile: true, info: 'Your opponents’ best legal lineups in the weeks they played you, added up. Not their actual scores.' },
     { key: 'eff', label: 'Eff.', num: true, value: (r) => (mxOk(r) && r.mx!.maxPf ? r.mx!.pf / r.mx!.maxPf : null), render: (r) => (mxOk(r) && r.mx!.maxPf ? `${((r.mx!.pf / r.mx!.maxPf) * 100).toFixed(0)}%` : '—'), hideMobile: true, info: 'Lineup efficiency: points you started divided by your best possible lineup, in the weeks Sleeper has player points for.' },
     { key: 'benchpts', label: 'Bench', num: true, value: (r) => (mxOk(r) ? r.mx!.bench : null), render: (r) => (mxOk(r) ? f2(r.mx!.bench) : '—'), hideMobile: true, info: 'Every point your bench scored. Some is unavoidable depth; Max PF shows what was actually usable.' },
     { key: 'divrec', label: 'Div rec', num: true, value: (r) => (r.div ? r.div.w + r.div.t / 2 : null), render: (r) => (r.div ? `${r.div.w}–${r.div.l}${r.div.t ? `–${r.div.t}` : ''}` : '—'), hideMobile: true, info: 'Record against your own division.' },
     { key: 'med', label: 'Vs median', num: true, value: (r) => r.an?.medianPct ?? null, render: (r) => r.an ? `${r.an.medW}–${r.an.medL}${r.an.medT ? `–${r.an.medT}` : ''}` : '—', hideMobile: true, info: 'Record against the league median: a win every week you outscored the middle score of the week.' },
-    { key: 'luck', label: 'Luck', num: true, value: (r) => r.an?.luck ?? null, render: (r) => r.an ? `${r.an.luck >= 0 ? '+' : ''}${r.an.luck.toFixed(1)}` : '—', info: 'Actual wins minus your wins against the league median. Positive: luckier than your scores.' },
+    { key: 'luck', label: 'Luck', num: true, value: (r) => r.an?.luck ?? null, render: (r) => r.an ? `${r.an.luck >= 0 ? '+' : ''}${r.an.luck.toFixed(1)}` : '—', info: 'Actual wins minus expected wins (all-play: each week, the share of teams you outscored). Positive: luckier than your scores.' },
     ...(ex ? [{ key: 'power', label: 'Power', num: true, value: (r: SRow) => ex.power(r.team.key), render: (r: SRow) => { const p = ex.power(r.team.key); return p == null ? '—' : `#${p}`; }, info: 'Power ranking: record vs the median, recent form, scoring and consistency. See Power rankings.' } as Col<SRow>] : []),
     { key: 'streak', label: 'Streak', value: (r) => r.streak, hideMobile: true, info: 'Current run of wins (W) or losses (L).' },
     { key: 'last5', label: 'Last 5', value: (r) => (r.last5.match(/W/g) ?? []).length, render: (r) => <span className="form">{r.last5.split('').map((c, i) => <i key={i} className={c}>{c}</i>)}</span>, hideMobile: true, info: 'Results of the last five games, oldest first.' },
@@ -128,10 +128,10 @@ export default function League() {
             : <p className="muted" style={{ fontSize: 13 }}>Dashed line: top three in each division make the championship bracket (<Link to="/rules/F1">F1</Link>). Ties use <Link to="/rules/C4">C4</Link>: head-to-head among tied teams with restart, then Points For, Points Against, coin flip.{!sg && ' Head-to-head tiebreaks apply once weekly results load.'}</p>}
           <Related items={[
             { to: '/scores', title: 'Scores', sub: 'This week and every past week' },
-            { to: '/explore/odds', title: 'Playoff odds', sub: 'Chances for every team' },
-            { to: '/explore/power', title: 'Power rankings', sub: 'Who’s actually best' },
+            { to: '/teams?tab=odds', title: 'Playoff odds', sub: 'Chances for every team' },
+            { to: '/teams?tab=power', title: 'Power rankings', sub: 'Who’s actually best' },
             { to: '/brackets', title: 'Brackets', sub: 'Playoffs and Toilet Bowl' },
-            { to: '/calendar', title: 'Calendar', sub: 'Deadlines and game days' },
+            { to: '/s/office#g-calendar', title: 'Calendar', sub: 'Deadlines and game days' },
           ]} />
         </>
       )}
@@ -182,13 +182,13 @@ function LeagueLeaders({ cur, games }: { cur: SeasonData; games: Game[] }) {
   const rows = enrich(cur, cur.teams.map((t, i) => ({ team: t, rank: i + 1 })) as never, games);
   const streak = (k: string) => { const r = rows.find((x) => x.team.key === k)!; return r.streak.startsWith('W') ? Number(r.streak.slice(1)) : 0; };
   const items: [string, Team, string, string][] = [
-    ['Most points', by((k) => cur.teams.find((t) => t.key === k)!.pf), '', '/explore/score-records'],
-    ['Power rankings No. 1', by((k) => -an(k).powerRank, -1), '', '/explore/power'],
+    ['Most points', by((k) => cur.teams.find((t) => t.key === k)!.pf), '', '/explore/records?tab=scores'],
+    ['Power rankings No. 1', by((k) => -an(k).powerRank, -1), '', '/teams?tab=power'],
     ['Hottest', by(streak), '', '/scores'],
-    ['Unluckiest', by((k) => an(k).luck, 1), '', '/explore/power'],
-    ['Luckiest', by((k) => an(k).luck), '', '/explore/power'],
+    ['Unluckiest', by((k) => an(k).luck, 1), '', '/teams?tab=power'],
+    ['Luckiest', by((k) => an(k).luck), '', '/teams?tab=power'],
   ];
-  items[0][2] = `${by((k) => cur.teams.find((t) => t.key === k)!.pf).pf.toFixed(dp())} PF`;
+  items[0][2] = `${num(by((k) => cur.teams.find((t) => t.key === k)!.pf).pf)} PF`;
   items[1][2] = `power ${an(items[1][1].key).power.toFixed(0)}`;
   items[2][2] = streak(items[2][1].key) ? `${streak(items[2][1].key)} straight wins` : '—';
   items[3][2] = `${an(items[3][1].key).luck.toFixed(1)} wins vs expected`;
@@ -233,10 +233,10 @@ function TeamCards({ cur, games }: { cur: SeasonData; games: Game[] }) {
                       <span className="tc-rec">{rec(t)}<span>{r.last5 || '—'}</span></span>
                     </button>
                     <div className="tc-tags">
-                      {proof ? <span className={`tag tc-${proof[1]}`}>{proof[0]}</span> : sim && d.left.length ? <span className="tag">Playoffs {pct(sim.playoff)}</span> : null}
-                      {sim && d.left.length > 0 && sim.bye > 0 && <span className="tag">Bye {pct(sim.bye)}</span>}
-                      {a && <span className="tag">Power rank #{a.powerRank}</span>}
-                      <span className="tag">PF #{d.pfRank.get(t.key)} · {t.pf.toFixed(dp())}</span>
+                      {proof ? <span className={`tag tc-${proof[1]}`}> {proof[0]}</span> : sim && d.left.length ? <span className="tag"> Playoffs {pct(sim.playoff)}</span> : null}
+                      {sim && d.left.length > 0 && sim.bye > 0 && <span className="tag"> Bye {pct(sim.bye)}</span>}
+                      {a && <span className="tag"> Power rank #{a.powerRank}</span>}
+                      <span className="tag"> PF #{d.pfRank.get(t.key)} · {num(t.pf)}</span>
                       {opp && <Link className="tag tc-opp" to={`/explore/h2h?a=${t.people[0]}&b=${opp.people[0]}`}>Wk {d.thisWeek} vs {opp.teamName}</Link>}
                     </div>
                     {isOpen && (
@@ -246,8 +246,8 @@ function TeamCards({ cur, games }: { cur: SeasonData; games: Game[] }) {
                           {a && <div><b>{a.expectedWins.toFixed(1)}</b><span>Expected wins</span></div>}
                           {a && <div><b>{a.luck >= 0 ? '+' : ''}{a.luck.toFixed(1)}</b><span>Luck</span></div>}
                           {a && <div><b>{a.medW}–{a.medL}{a.medT ? `–${a.medT}` : ''}</b><span>Vs league median</span></div>}
-                          <div><b>{t.pa.toFixed(dp())}</b><span>Points against</span></div>
-                          {a && a.remainingSos != null && <div><b>{a.remainingSos.toFixed(dp())}</b><span>Opponents left avg</span></div>}
+                          <div><b>{num(t.pa)}</b><span>Points against</span></div>
+                          {a && a.remainingSos != null && <div><b>{num(a.remainingSos)}</b><span>Opponents left avg</span></div>}
                           {r.div && <div><b>{r.div.w}–{r.div.l}{r.div.t ? `–${r.div.t}` : ''}</b><span>Division record</span></div>}
                           {sim && d.left.length > 0 && <div><b>{sim.avgWins.toFixed(1)}</b><span>Projected wins</span></div>}
                         </div>
@@ -255,7 +255,7 @@ function TeamCards({ cur, games }: { cur: SeasonData; games: Game[] }) {
                           <Link className="chip" to={`/team/${cur.season}/${t.rosterId}`}>Team page ›</Link>
                           <Link className="chip" to={`/team/${cur.season}/${t.rosterId}?tab=roster`}>Roster ›</Link>
                           <Link className="chip" to={`/explore/manager/${t.people[0]}`}>Manager ›</Link>
-                          <Link className="chip" to="/explore/odds">Playoff odds ›</Link>
+                          <Link className="chip" to="/teams?tab=odds">Playoff odds ›</Link>
                           <Link className="chip" to={`/wrapped/${cur.season}/${t.rosterId}`}>Wrapped ›</Link>
                         </div>
                       </div>

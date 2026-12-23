@@ -82,7 +82,7 @@ export function PlayerCard({ r, weeks, onBench, open, toggle, watched, setWatche
         <PlayoffSchedule pid={r.pid} compact />
         <div className="ww-sub">Last {last3.length || 3} games · fantasy points</div>
         {last3.length ? <div className="ww-last">{last3.map(({ w, x }) => <div key={w}><span>W{w}</span><b>{whole(x!.pts)}</b></div>)}</div> : <div className="small muted">No games in the recent weeks.</div>}
-        <div className="ww-links"><Link to={`/explore/player/${r.pid}?tab=gamelog`}>Game log ›</Link>{onBench && <Link to={`/players/compare?p=${r.pid},${onBench}`}>Compare with bench ›</Link>}</div>
+        <div className="ww-links"><Link to={`/explore/player/${r.pid}?tab=gamelog`}>Game log ›</Link>{onBench && <Link to={`/compare?tab=players&p=${r.pid},${onBench}`}>Compare with bench ›</Link>}</div>
       </div>}
     </article>
   );

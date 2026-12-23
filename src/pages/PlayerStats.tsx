@@ -7,7 +7,7 @@ import { sleeper, type SStatLine } from '../lib/sleeper';
 import { fantasyPoints } from '../lib/scoring';
 import { playerName } from '../lib/allData';
 import { usePlayers } from './exploreData';
-import { dp } from '../lib/format';
+import { num } from '../lib/format';
 import { DataTable, Skeleton, TeamBadge } from '../components/kit';
 import { DataStatus } from '../components/ui';
 import { useUsage } from './usageData';
@@ -72,7 +72,7 @@ export default function PlayerStats() {
         <div className="chips" style={{ marginTop: 6, alignItems: 'center' }}>
           <label className="small muted" htmlFor="ps-n">Window</label>
           <select id="ps-n" value={n} onChange={(e) => setN(Number(e.target.value))}>{WINDOWS.map((w) => <option key={w} value={w}>{w ? `Last ${w} game${w > 1 ? 's' : ''}` : 'Whole season'}</option>)}</select>
-          <select aria-label="Who" value={who} onChange={(e) => setWho(e.target.value as typeof who)}><option value="all">Everyone</option><option value="rostered">On GLDL rosters</option><option value="free">Free agents</option></select>
+          <select aria-label="Who" data-no-viewbar value={who} onChange={(e) => setWho(e.target.value as typeof who)}><option value="all">Everyone</option><option value="rostered">On GLDL rosters</option><option value="free">Free agents</option></select>
           <button className={`chip ${perG ? 'on' : ''}`} onClick={() => setPerG(!perG)} aria-pressed={perG}>Per game</button>
           {(pos !== 'All' || n !== 3 || who !== 'all' || perG || q) && <button className="chip" onClick={() => { setPos('All'); setN(3); setWho('all'); setPerG(false); setQ(''); }}>Reset filters</button>}
           <input type="search" placeholder="Find a player" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1, minWidth: 140 }} />
@@ -82,22 +82,22 @@ export default function PlayerStats() {
         <DataTable rows={list} rowKey={(r) => r.pid} initial={{ key: 'win', dir: 'desc' }} cols={[
           { key: 'name', label: 'Player', value: (r) => playerName(players.data, r.pid), render: (r) => <span><span className={`pos ${r.pos}`}>{r.pos}</span> <Link to={`/explore/player/${r.pid}`}>{playerName(players.data, r.pid)}</Link> <span className="muted small">{r.team}</span></span> },
           { key: 'gldl', label: 'GLDL', value: (r) => (owner.has(r.pid) ? 1 : 0), render: (r) => { const o = owner.get(r.pid); return o ? <Link to={`/team/${season}/${o.rid}`}><TeamBadge people={o.people} size="sm" /></Link> : <span className="muted small">FA</span>; }, hideMobile: true },
-          { key: 'win', label: `${label} pts`, num: true, value: (r) => win(r).reduce((s, g) => s + g.pts, 0), render: (r) => <b>{win(r).reduce((s, g) => s + g.pts, 0).toFixed(dp())}</b>, info: 'GLDL points over the chosen window of games he actually played.' },
-          { key: 'avg', label: 'Avg', num: true, value: (r) => win(r).length ? win(r).reduce((s, g) => s + g.pts, 0) / win(r).length : null, render: (r) => win(r).length ? (win(r).reduce((s, g) => s + g.pts, 0) / win(r).length).toFixed(dp()) : '—' },
-          { key: 'last', label: 'Last game', num: true, value: (r) => r.games[r.games.length - 1]?.pts ?? null, render: (r) => { const g = r.games[r.games.length - 1]; return g ? <span>{g.pts.toFixed(dp())} <span className="muted small">wk {g.w}</span></span> : '—'; } },
-          { key: 'season', label: 'Season', num: true, value: (r) => r.games.reduce((s, g) => s + g.pts, 0), render: (r) => r.games.reduce((s, g) => s + g.pts, 0).toFixed(dp()), hideMobile: true },
+          { key: 'win', label: `${label} pts`, num: true, value: (r) => win(r).reduce((s, g) => s + g.pts, 0), render: (r) => <b>{num(win(r).reduce((s, g) => s + g.pts, 0))}</b>, info: 'GLDL points over the chosen window of games he actually played.' },
+          { key: 'avg', label: 'Avg', num: true, value: (r) => win(r).length ? win(r).reduce((s, g) => s + g.pts, 0) / win(r).length : null, render: (r) => win(r).length ? num((win(r).reduce((s, g) => s + g.pts, 0) / win(r).length)) : '—' },
+          { key: 'last', label: 'Last game', num: true, value: (r) => r.games[r.games.length - 1]?.pts ?? null, render: (r) => { const g = r.games[r.games.length - 1]; return g ? <span>{num(g.pts)} <span className="muted small">wk {g.w}</span></span> : '—'; } },
+          { key: 'season', label: 'Season', num: true, value: (r) => r.games.reduce((s, g) => s + g.pts, 0), render: (r) => num(r.games.reduce((s, g) => s + g.pts, 0)), hideMobile: true },
           { key: 'gp', label: 'GP', num: true, value: (r) => r.games.length, hideMobile: true },
           ...statCols.map((col) => ({ key: `st:${col.key}`, label: col.label, num: true, info: `${col.info}${perG && col.fmt === 'int' ? ', per game' : ''} (${col.group}).`, hideMobile: !mobileKeys.includes(col.key),
             value: (r: Row) => { const v = col.get(tot(r)); return v == null ? null : perG && col.fmt === 'int' ? v / Math.max(1, win(r).length) : v; },
             render: (r: Row) => showStat(col, tot(r), perG && col.fmt === 'int' ? win(r).length : undefined) })),
           ...(pos === 'K' || pos === 'DEF' ? [] : [
-            { key: 'tgtsh', label: 'Tgt %', num: true, value: (r: Row) => sh(r)?.tgtShare ?? -1, render: (r: Row) => pctTxt(sh(r)?.tgtShare), hideMobile: true, info: 'Share of his NFL team’s targets in the same games. More on Target & touch share.' },
+            { key: 'tgtsh', label: 'Tgt %', stat: 'share', num: true, value: (r: Row) => sh(r)?.tgtShare ?? -1, render: (r: Row) => pctTxt(sh(r)?.tgtShare), hideMobile: true, info: 'Share of his NFL team’s targets in the same games. More on Target & touch share.' },
             { key: 'attsh', label: 'Carry %', num: true, value: (r: Row) => sh(r)?.attShare ?? -1, render: (r: Row) => pctTxt(sh(r)?.attShare), hideMobile: true, info: 'Share of his NFL team’s carries in the same games.' },
             { key: 'ptssh', label: 'Pts %', num: true, value: (r: Row) => sh(r)?.ptsShare ?? -1, render: (r: Row) => pctTxt(sh(r)?.ptsShare), hideMobile: true, info: 'Share of the GLDL points scored by his NFL team’s QBs, RBs, WRs and TEs in the same games.' },
           ]),
         ]} />
       )}
-      <p className="muted small">From Sleeper’s weekly stat lines, scored with GLDL settings. “Last N” counts the games he played, skipping byes and missed games. Shares: <Link to="/players/share">Target & touch share</Link>. No values here: just production.</p>
+      <p className="muted small">From Sleeper’s weekly stat lines, scored with GLDL settings. “Last N” counts the games he played, skipping byes and missed games. Shares: <Link to="/players/stats?tab=share">Target & touch share</Link>. No values here: just production.</p>
     </>
   );
 }

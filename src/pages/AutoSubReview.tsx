@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // Auto-sub review (Kickoff planner): past weeks where a starter didn't play and an eligible bench player could
 // have stepped in (missed saves), auto-subs spotted in GLDL LIVE's saved lineups, and league totals.
 // Sleeper doesn't share which auto-subs were set, so saves are inferred and labeled that way.
@@ -6,7 +7,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useAll, usePlayers } from './exploreData';
 import { useWeekStats } from './statsData';
 import { useAsync } from '../lib/hooks';
-import { sb } from '../lib/backend';
+import { backendReady, db } from '../lib/backend';
 import { useLeague } from '../lib/context';
 import { playerName, playerPositions } from '../lib/allData';
 import { personName, shortTeam, type Game } from '../lib/model';
@@ -44,7 +45,8 @@ export function missedSaves(games: Game[], raw: Record<number, SMatchup[]>, stat
 interface Row { taken_at: string; body: { r: number; s: string[]; pp: Record<string, number> }[] }
 /** Starters that changed between the first and last GLDL LIVE snapshot of each week (likely auto-subs or late swaps). */
 async function liveSwaps(leagueId: string, weeks: number[]) {
-  if (!sb) return null;
+  if (!backendReady) return null;
+  const sb = await db();
   const out: { week: number; r: number; out: string; in: string; pts: number }[] = [];
   for (const w of weeks) {
     const [a, b] = await Promise.all([sb.from('live_snapshots').select('taken_at, body').eq('league_id', leagueId).eq('week', w).order('taken_at').limit(1), sb.from('live_snapshots').select('taken_at, body').eq('league_id', leagueId).eq('week', w).order('taken_at', { ascending: false }).limit(1)]);
@@ -74,7 +76,7 @@ export function AutoSubHistory({ mode }: { mode: 'saves' | 'totals' }) {
   const who = sp.get('who') ?? '';
   const sel = (m: { people?: string[]; rid?: number; r?: number }) => !who || (m.people ?? sd.teams.find((t) => t.rosterId === (m.rid ?? m.r))?.people ?? []).includes(who);
   const people = [...new Set(sd.teams.flatMap((t) => t.people))];
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   const likely = (swaps.data ?? []).filter((x) => { const st = S.data?.stats.get(x.week)?.get(x.out); return (!st || (st.gp ?? 0) === 0); });
   return (
     <>

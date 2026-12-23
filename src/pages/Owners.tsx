@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { api, backendReady, clientId, sb, type Ballot } from '../lib/backend';
+import { api, backendReady, clientId, db, type Ballot } from '../lib/backend';
 import { useAuth, OFFICE } from '../lib/auth';
 import { useAsync } from '../lib/hooks';
 import { useLeague } from '../lib/context';
@@ -41,7 +41,7 @@ export function SignIn() {
           <h3>{member.display_name}</h3><div className="muted">{member.official_rank ? OFFICE[member.official_rank] : 'Owner'} · {member.email}</div>
           <Err e={error} />
           <div className="chips" style={{ marginTop: 12 }}>
-            <Link className="chip" to="/">Home</Link><Link className="chip" to="/account">My account</Link><Link className="chip" to="/keepers">Keepers</Link><Link className="chip" to="/proposals">Proposals</Link><Link className="chip" to="/vote">Vote</Link><Link className="chip" to="/meeting">Meeting</Link>
+            <Link className="chip" to="/">Home</Link><Link className="chip" to="/account">My account</Link><Link className="chip" to="/draft?tab=keepers">Keepers</Link><Link className="chip" to="/meeting">Annual meeting</Link>
             {member.official_rank && <Link className="chip on" to="/official">Official panel</Link>}
             <button className="chip" onClick={signOut}>Sign out</button>
           </div>
@@ -64,7 +64,8 @@ function SignInForm({ onJoin }: { onJoin: () => void }) {
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   const send = async (e: FormEvent) => {
     e.preventDefault(); setErr(undefined); setBusy(true);
-    const { error } = await sb!.auth.signInWithPassword({ email: email.trim(), password: pw });
+    let error: { message: string } | null;
+    try { ({ error } = await (await db()).auth.signInWithPassword({ email: email.trim(), password: pw })); } catch (x) { error = { message: (x as Error).message }; }
     setBusy(false);
     if (error) setErr(/invalid/i.test(error.message) ? 'Email or password doesn’t match. First time here? Create your account instead.' : error.message);
   };
@@ -121,7 +122,7 @@ function JoinForm({ signedIn }: { signedIn?: boolean }) {
     e.preventDefault(); setErr(undefined); setBusy(true);
     try {
       if (!signedIn) {
-        const { data, error } = await sb!.auth.signUp({ email: email.trim(), password: pw });
+        const { data, error } = await (await db()).auth.signUp({ email: email.trim(), password: pw });
         if (error) throw new Error(/registered|exists/i.test(error.message) ? 'That email already has an account. Sign in instead.' : error.message);
         if (!data.session) throw new Error('Your account was made, but Supabase is asking for email confirmation. A League Official needs to turn off “Confirm email” in Supabase → Authentication.');
       }
@@ -157,7 +158,8 @@ function JoinForm({ signedIn }: { signedIn?: boolean }) {
 // ---------- proposals ----------
 /** The rule-change process (A4) in five steps, with the current one highlighted. */
 export function ProcessStrip({ step }: { step: number }) {
-  const steps: [string, string, string?][] = [['Suggest', 'Managers send proposals by Aug 1', '/proposals'], ['Posted', 'Rule proposals go to the group chat Aug 4', '/proposals'], ['Presented', 'Each one is discussed at the meeting', '/meeting'], ['Vote', 'One vote per team; 6 of 10 passes', '/vote'], ['Result', 'Passed rules apply next season', '/vote']];
+  // each step opens its part of the Annual meeting page
+  const steps: [string, string, string?][] = [['Suggest', 'Managers send proposals by Aug 1', '/meeting?tab=proposals'], ['Posted', 'Rule proposals go to the group chat Aug 4', '/meeting?tab=proposals'], ['Presented', 'Each one is discussed at the meeting', '/meeting?tab=meeting'], ['Vote', 'One vote per team; 6 of 10 passes', '/meeting?tab=votes'], ['Result', 'Passed rules apply next season', '/meeting?tab=votes']];
   return (
     <ol className="proc" aria-label="How a rule change works">
       {steps.map(([t, d, to], i) => (
@@ -183,7 +185,7 @@ export function Proposals() {
     <>
       <div className="pagehead"><div><div className="eyebrow">A4 · {season} meeting</div><h1>Proposals</h1></div></div>
       <ProcessStrip step={closed ? 2 : 1} />
-      <p className="small" style={{ marginTop: 0 }}><b>What you can do here:</b> managers send official rule proposals (any number) and one punishment idea. Anyone can also send an unofficial suggestion. Voting happens on the <Link to="/vote">Votes</Link> page.</p>
+      <p className="small" style={{ marginTop: 0 }}><b>What you can do here:</b> managers send official rule proposals (any number) and one punishment idea. Anyone can also send an unofficial suggestion. Voting happens under <Link to="/meeting?tab=votes">Votes & results</Link>.</p>
       {!backendReady && <NotConnected what="Proposals" />}
       {w && <div className="status" style={{ marginBottom: 10 }}>Deadline {fmtDate(new Date(w.deadline), { weekday: 'short', month: 'short', day: 'numeric' })} at {fmtTime(new Date(w.deadline))} ET{w.tentative ? ' (tentative)' : ''} · posted {fmtDate(new Date(w.posted_at), { month: 'short', day: 'numeric' })} · {closed ? 'closed' : 'open'}</div>}
       <div className="grid g2">
@@ -193,9 +195,9 @@ export function Proposals() {
             {rules.length ? rules.map((p) => <div key={p.id} className="card pad" style={{ marginBottom: 8 }}><div className="what">{p.title}</div>{p.body && <p style={{ margin: '6px 0', fontSize: 14 }}>{p.body}</p>}<div className="muted" style={{ fontSize: 12.5 }}>{p.author}{p.mine ? ' · yours' : ''}</div></div>) : <div className="card empty">{backendReady ? `Rule proposals appear here once posted${w ? ` on ${fmtDate(new Date(w.posted_at), { month: 'short', day: 'numeric' })}` : ''}.` : 'None to show.'}</div>}
           </section>
           <section>
-            <div className="sechead"><h2>Public suggestions</h2><span className="tag tent">unverified</span></div>
+            <div className="sechead"><h2>Public suggestions</h2><span className="tag tent"> unverified</span></div>
             <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>Anyone can suggest a rule change or punishment idea. Suggestions are moderated before they appear and never become ballot items on their own; only managers submit official proposals.</p>
-            {pub.map((p) => <div key={p.id} className="card pad" style={{ marginBottom: 8 }}><div className="what">{p.title} <span className="tag">{p.kind}</span><span className="tag tent">unverified</span></div>{p.body && <p style={{ margin: '6px 0', fontSize: 14 }}>{p.body}</p>}<div className="muted" style={{ fontSize: 12.5 }}>{p.author}</div></div>)}
+            {pub.map((p) => <div key={p.id} className="card pad" style={{ marginBottom: 8 }}><div className="what">{p.title} <span className="tag"> {p.kind}</span><span className="tag tent"> unverified</span></div>{p.body && <p style={{ margin: '6px 0', fontSize: 14 }}>{p.body}</p>}<div className="muted" style={{ fontSize: 12.5 }}>{p.author}</div></div>)}
           </section>
         </div>
         <aside className="grid" style={{ alignContent: 'start' }}>
@@ -278,9 +280,9 @@ export function Vote() {
   const cast = async (id: string, c: 'a' | 'b') => { setErr(undefined); try { await api.vote(id, c); b.refresh(); } catch (x) { setErr((x as Error).message); } };
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow">A4 · one vote per team</div><h1>Rule votes</h1></div></div>
+      <div className="pagehead"><div><div className="eyebrow">A4 · one vote per team</div><h1>Votes</h1></div></div>
       <ProcessStrip step={open.length ? 4 : closed.length ? 5 : 3} />
-      <p className="small" style={{ marginTop: 0 }}><b>What you can do here:</b> vote on open ballots (one per team, totals hidden until it closes) and see every result. Want to suggest a change? Use <Link to="/proposals">Proposals</Link>.</p>
+      <p className="small" style={{ marginTop: 0 }}><b>What you can do here:</b> vote on open ballots (one per team, totals hidden until it closes) and see every result. Want to suggest a change? Use <Link to="/meeting?tab=proposals">Proposals</Link>.</p>
       {!backendReady ? <NotConnected what="Voting" /> : !member && <div className="notice info">Voting needs an owner sign-in. <Link to="/signin">Sign in</Link>. Results below are public once a vote closes.</div>}
       <Err e={err} />
       {member && (
@@ -288,7 +290,7 @@ export function Vote() {
           <div className="sechead"><h2>Open now</h2><span className="eyebrow">{member.team_id === 'curtis-josiah' ? 'Shared team: one ballot for Curtis and Josiah' : 'Your team’s ballot'}</span></div>
           {open.length ? open.map((x) => (
             <div key={x.id} className="card pad" style={{ marginBottom: 10 }}>
-              <div className="what">{x.title}{x.status === 'advance' && <span className="tag tent">advance voting</span>}</div>
+              <div className="what">{x.title}{x.status === 'advance' && <span className="tag tent"> advance voting</span>}</div>
               {x.description && <p style={{ fontSize: 14, margin: '6px 0' }}>{x.description}</p>}
               {x.text_vote ? <div className="muted" style={{ fontSize: 13 }}>An official records this vote.</div>
                 : x.my_team_voted ? <div className="notice info" style={{ marginTop: 6 }}>Your team has voted. Totals stay hidden until the vote closes.</div>
@@ -324,7 +326,7 @@ export function ResultCard({ b }: { b: Ballot }) {
       <div style={{ display: 'flex', gap: 14, alignItems: 'baseline', flexWrap: 'wrap', marginTop: 4 }}>
         <b style={{ fontFamily: 'var(--head)', fontStyle: 'italic', fontSize: 24, color: r.outcome === 'failed' || r.outcome === 'no_decision' ? 'var(--red-ink)' : 'var(--ok-ink)' }}>{verdict}</b>
         <span className="mono">{b.option_a} {r.a} · {b.option_b} {r.b}</span>
-        {r.coin_flip && <span className="tag tent">5–5: coin flip</span>}
+        {r.coin_flip && <span className="tag tent"> 5–5: coin flip</span>}
       </div>
     </div>
   );

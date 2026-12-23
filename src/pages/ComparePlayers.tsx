@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // Compare up to three players side by side: value, age, team, scoring by season and week-by-week points.
 import { colsFor, liveCols, showStat } from '../lib/posStats';
 import { useMemo, useState } from 'react';
@@ -9,9 +10,10 @@ import { sleeper } from '../lib/sleeper';
 import { fantasyPoints } from '../lib/scoring';
 import { playerName, playerPositions } from '../lib/allData';
 import { useValues } from './valueData';
-import { dp } from '../lib/format';
+import { num } from '../lib/format';
 import { Skeleton } from '../components/kit';
 import { teamPeopleLabel } from '../lib/model';
+import { useUrlSeason } from '../components/nav';
 
 const COLORS = ['#007eae', '#f36032', '#1f8a57'];
 
@@ -23,10 +25,10 @@ export default function ComparePlayers() {
   const cur = current.data;
   const last = cur ? Number(cur.season) : 2026;
   const seasons = [last - 2, last - 1, last].map(String);
-  const [season, setSeason] = useState(String(last));
+  const [season, setSeason] = useUrlSeason(String(last), seasons);
   const [q, setQ] = useState('');
   const players = V.players.data;
-  const setIds = (xs: string[]) => setSp((p) => { const n = new URLSearchParams(p); if (xs.length) n.set('p', xs.join(',')); else n.delete('p'); return n; }, { replace: true });
+  const setIds = (xs: string[]) => setSp((p) => { const n = liveParams(p); if (xs.length) n.set('p', xs.join(',')); else n.delete('p'); return n; }, { replace: true });
   const hits = useMemo(() => {
     if (!players || q.trim().length < 2) return [];
     const t = q.trim().toLowerCase();
@@ -46,7 +48,7 @@ export default function ComparePlayers() {
     ['Overall rank', (pid) => { const i = ranked.findIndex((x) => x.pid === pid); return i >= 0 ? `#${i + 1}` : '—'; }],
     ['This season', (pid) => { const v = V.vals?.get(pid); return v ? Math.round(v.win).toLocaleString() : '—'; }],
     ['Long term', (pid) => { const v = V.vals?.get(pid); return v ? Math.round(v.dyn).toLocaleString() : '—'; }],
-    ...seasons.map((s, si) => [`${s} points per game`, (pid: string) => { const l = seasonLines.data?.[si]?.find((x) => x.player_id === pid); const gp = l?.stats?.gp ?? 0; return l && gp ? `${(fantasyPoints(l.stats, sc) / gp).toFixed(dp())} (${gp} g)` : '—'; }] as [string, (pid: string) => React.ReactNode]),
+    ...seasons.map((s, si) => [`${s} points per game`, (pid: string) => { const l = seasonLines.data?.[si]?.find((x) => x.player_id === pid); const gp = l?.stats?.gp ?? 0; return l && gp ? `${num((fantasyPoints(l.stats, sc) / gp))} (${gp} g)` : '—'; }] as [string, (pid: string) => React.ReactNode]),
   ];
   // season stat lines for the chosen season: each player's own position stats plus anything else he did
   const si = seasons.indexOf(season);
@@ -72,7 +74,7 @@ export default function ComparePlayers() {
             <tbody>{rows.map(([k, f]) => <tr key={k}><td className="muted small">{k}</td>{ids.map((id) => <td key={id}>{f(id)}</td>)}</tr>)}</tbody>
           </table></div>
           <section className="card pad" style={{ marginTop: 12 }}>
-            <div className="sechead" style={{ marginTop: 0 }}><h3>Week by week</h3><select aria-label="Season" value={season} onChange={(e) => setSeason(e.target.value)}>{seasons.map((s) => <option key={s}>{s}</option>)}</select></div>
+            <div className="sechead" style={{ marginTop: 0 }}><h3>Week by week</h3><select aria-label="Season" data-page-season value={season} onChange={(e) => setSeason(e.target.value)}>{seasons.map((s) => <option key={s}>{s}</option>)}</select></div>
             {weekly.loading && !weekly.data ? <Skeleton rows={1} h={120} /> : (
               <><Bars label="Weekly points" labels={Array.from({ length: 17 }, (_, w) => String(w + 1))} series={series.map((v, i) => ({ name: playerName(players, ids[i]), color: COLORS[i], values: v }))} fmt={(v) => v.toFixed(1)} />
               <BarKey items={ids.map((id, i) => [playerName(players, id), COLORS[i]] as [string, string])} /></>

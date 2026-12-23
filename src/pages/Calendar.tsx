@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { allEvents, type Resolved } from '../lib/calendar';
 import { Countdown, EventRow, RuleLinks } from '../components/ui';
 import { useNow } from '../lib/hooks';
 import { fmtDate, ymdET } from '../lib/time';
+import { EmbedCtx } from '../components/nav';
 
 export default function Calendar() {
   const now = useNow(60000);
@@ -17,15 +18,21 @@ export default function Calendar() {
     const el = document.getElementById(`ev-${focus}`);
     if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('ev-focus'); }
   }, [focus, view]);
+  // on the League office page (fourth round of combining) the page head is hidden, so the view switch sits above
+  const embedded = !!useContext(EmbedCtx);
+  const viewSwitch = (
+    <div className="chips" role="tablist" aria-label="View">
+      <button role="tab" aria-selected={view === 'list'} className={`chip ${view === 'list' ? 'on' : ''}`} onClick={() => setView('list')}>List</button>
+      <button role="tab" aria-selected={view === 'month'} className={`chip ${view === 'month' ? 'on' : ''}`} onClick={() => setView('month')}>Month</button>
+    </div>
+  );
   return (
     <>
       <div className="pagehead">
         <div><div className="eyebrow">All times Eastern (Detroit)</div><h1>Calendar</h1></div>
-        <div className="chips" role="tablist" aria-label="View">
-          <button role="tab" aria-selected={view === 'list'} className={`chip ${view === 'list' ? 'on' : ''}`} onClick={() => setView('list')}>List</button>
-          <button role="tab" aria-selected={view === 'month'} className={`chip ${view === 'month' ? 'on' : ''}`} onClick={() => setView('month')}>Month</button>
-        </div>
+        {!embedded && viewSwitch}
       </div>
+      {embedded && <div className="cal-embed-bar"><span className="small muted">All times Eastern (Detroit)</span>{viewSwitch}</div>}
       <UpNext evs={evs} first={upcomingIdx} />
       <YearStrip evs={evs} now={now} />
       {view === 'list' ? <ListView evs={evs} firstUpcoming={upcomingIdx} /> : <MonthView evs={evs} now={now} />}
@@ -97,7 +104,7 @@ function ListView({ evs, firstUpcoming }: { evs: Resolved[]; firstUpcoming: numb
                 <div key={e.id} id={`ev-${e.id}`} className={`cal-row card ${isNext ? 'next' : ''} ${isPast ? 'past' : ''}`} style={{ borderLeftColor: KIND[k][1] }}>
                   <div className="cal-date">{e.at ? <><b>{e.at.toLocaleDateString('en-US', { day: 'numeric', timeZone: 'America/Detroit' })}</b><span>{e.at.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'America/Detroit' })}</span></> : <b>—</b>}</div>
                   <div className="cal-main">
-                    <div className="cal-title">{isNext && <span className="tag live">NEXT</span>} {e.title}</div>
+                    <div className="cal-title">{isNext && <span className="tag live"> NEXT</span>} {e.title}</div>
                     <div className="cal-when">{e.whenLabel}{e.certainty !== 'confirmed' && <span className="muted"> · {e.certainty === 'tentative' ? 'tentative' : 'approximate'}</span>}</div>
                     {e.note && <div className="muted small">{e.note}</div>}
                   </div>

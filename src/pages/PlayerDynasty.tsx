@@ -5,7 +5,7 @@ import { useAsync } from '../lib/hooks';
 import { sleeper, type SPlayer } from '../lib/sleeper';
 import { useValues } from './valueData';
 import { logRows } from './PlayerGameLog';
-import { whole, plural } from '../lib/format';
+import { whole, plural, rate } from '../lib/format';
 import { Skeleton } from '../components/kit';
 import type { PVal } from '../lib/values';
 
@@ -126,7 +126,7 @@ export function DynastyOutlook({ pid, p }: { pid: string; p?: SPlayer }) {
           {[{ season, age: p?.age ?? null, ppg: o.base, now: true }, ...o.years.map((y) => ({ ...y, now: false }))].map((y) => (
             <div key={y.season} className="ol-row"><b>{y.season}</b><span className="muted">{y.age != null ? `Age ${y.age}` : ''}</span><span className="rt-bar"><i className={y.now ? 'now' : ''} style={{ width: `${(y.ppg / maxP) * 100}%` }} /></span><em>{whole(y.ppg)}</em></div>
           ))}
-          <div className="bd-note">{o.years[2].ppg < o.base ? `Estimated drop of ${whole(o.base - o.years[2].ppg)} points per game over three seasons.` : `Estimated rise of ${whole(o.years[2].ppg - o.base)} points per game over three seasons.`}</div>
+          <div className="bd-note">{o.years[2].ppg < o.base ? `Estimated drop of ${rate(o.base - o.years[2].ppg)} points per game over three seasons.` : `Estimated rise of ${whole(o.years[2].ppg - o.base)} points per game over three seasons.`}</div>
           <details style={{ marginTop: 8 }}><summary className="small" style={{ cursor: 'pointer', fontWeight: 700 }}>How this estimate works</summary><ul className="small">{o.factors.map((f) => <li key={f}>{f}</li>)}</ul><p className="small muted">A rough guess from age, team situation and scoring trend. Contracts aren’t included. Not a projection from Sleeper or anyone else.</p></details>
         </>}
       </section>

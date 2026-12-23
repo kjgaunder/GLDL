@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // NFL team exposure: which NFL teams a lineup's points depend on (projected before kickoff, real points
 // after), the NFL teams two opponents share, and the league-wide picture.
 import { useMemo, useState } from 'react';
@@ -11,7 +12,7 @@ import { lineIndex } from '../lib/weekdata';
 import { playerName, playerPositions } from '../lib/allData';
 import { teamPeopleLabel, type SeasonData } from '../lib/model';
 import { defenseClashes, exposure, sharedNotes, type ExpPlayer } from '../lib/exposure';
-import { usePageTab } from '../components/nav';
+import { usePageTab, useParamKey, useResetParams } from '../components/nav';
 import { DataStatus, matchupLink } from '../components/ui';
 import { Skeleton } from '../components/kit';
 import { whole } from '../lib/format';
@@ -24,41 +25,24 @@ export default function Exposure() {
   const all = useAll();
   const players = usePlayers();
   const [sp, setSp] = useSearchParams();
+  // own filter names on Team analytics, which hosts several pages (season and team stay shared)
+  const K = useParamKey(); const reset = useResetParams(K);
   const [me] = useMyPerson();
   const [tab, bar] = usePageTab([{ key: 'mine', label: 'My lineup' }, { key: 'opp', label: 'Opponent' }, { key: 'league', label: 'League' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(K(k)); else n.set(K(k), v); return n; }, { replace: true });
   const cur = current.data;
   const seasons: SeasonData[] = [...(cur ? [cur] : []), ...(all.data?.seasons ?? []).filter((s) => s.season !== cur?.season)];
-  const season = sp.get('season') ?? cur?.season ?? '';
+  const season = sp.get(K('season')) ?? cur?.season ?? '';
   const sd = seasons.find((s) => s.season === season);
   const isCur = season === cur?.season;
   const raw: Record<number, SMatchup[]> = (isCur ? games.data?.raw : all.data?.raw[season]?.raw) ?? {};
   const weeks = Object.keys(raw).map(Number).filter((w) => raw[w]?.some((m) => (m.starters ?? []).length)).sort((a, b) => a - b);
-  const wk = Number(sp.get('week') ?? (isCur ? Math.min(curWeek, weeks[weeks.length - 1] ?? curWeek) : weeks[weeks.length - 1] ?? 1));
-  const scope = sp.get('scope') === 'roster' ? 'roster' : 'starters';
-  const stats = useAsync(() => (season && wk ? sleeper.weekStats(season, wk).then((r) => r.data).catch(() => []) : Promise.resolve([])), [season, wk]);
-  const proj = useAsync(() => (season && wk ? sleeper.projections(season, wk).then((r) => r.data).catch(() => []) : Promise.resolve([])), [season, wk]);
-  const sched = useAsync(() => (season ? sleeper.schedule(season).then((r) => r.data).catch(() => []) : Promise.resolve([])), [season]);
+  const wk = Number(sp.get(K('week')) ?? (isCur ? Math.min(curWeek, weeks[weeks.length - 1] ?? curWeek) : weeks[weeks.length - 1] ?? 1));
+  const scope = sp.get(K('scope')) === 'roster' ? 'roster' : 'starters';
   const ms = raw[wk] ?? [];
-  const lineFor = useMemo(() => {
-    if (!sd) return null;
-    const sc = sd.league.scoring_settings ?? {};
-    const S = lineIndex(stats.data ?? [], sc), P = lineIndex(proj.data ?? [], sc);
-    const status = new Map<string, string>(); const opp = new Map<string, string>();
-    for (const g of sched.data ?? []) if (g.week === wk) { status.set(g.home, g.status); status.set(g.away, g.status); opp.set(g.home, g.away); opp.set(g.away, g.home); }
-    const done = isCur ? wk < curWeek : true;
-    const mk = (m: SMatchup, pid: string): ExpPlayer => {
-      const isDef = /^[A-Z]{2,3}$/.test(pid);
-      const nfl = (S.get(pid)?.line.team ?? P.get(pid)?.line.team ?? (isDef ? pid : players.data?.[pid]?.team) ?? '') as string;
-      const started = done || ['in_game', 'complete'].includes(status.get(nfl) ?? '');
-      const actual = m.players_points?.[pid];
-      const pts = started ? actual ?? S.get(pid)?.pts ?? 0 : P.get(pid)?.pts;
-      return { pid, pos: isDef ? 'DEF' : playerPositions(players.data, pid)[0] ?? '', nfl, pts: pts ?? 0, actual: started, missing: pts == null };
-    };
-    return { mk, oppOf: (t: string) => opp.get(t) ?? null, noProj: !(proj.data ?? []).length };
-  }, [sd, stats.data, proj.data, sched.data, wk, isCur, curWeek, players.data]);
+  const lineFor = useWeekLines(sd, wk, isCur, curWeek, players.data);
   if (!sd || !lineFor) return <><Head /><Skeleton rows={4} h={60} /></>;
-  const myM = ms.find((m) => m.roster_id === Number(sp.get('team'))) ?? ms.find((m) => sd.teams.find((t) => t.rosterId === m.roster_id && me && t.people.includes(me))) ?? ms[0];
+  const myM = ms.find((m) => m.roster_id === Number(sp.get(K('team')))) ?? ms.find((m) => sd.teams.find((t) => t.rosterId === m.roster_id && me && t.people.includes(me))) ?? ms[0];
   const oppM = myM && myM.matchup_id != null ? ms.find((m) => m.matchup_id === myM.matchup_id && m.roster_id !== myM.roster_id) : undefined;
   const nm = (rid: number) => teamPeopleLabel(sd.teams.find((t) => t.rosterId === rid)?.people ?? []);
   const lineup = (m?: SMatchup) => (m ? (scope === 'roster' ? m.players ?? [] : (m.starters ?? []).filter((p) => p && p !== '0')).map((p) => lineFor.mk(m, p)) : []);
@@ -68,7 +52,7 @@ export default function Exposure() {
       <DataStatus states={[current, all, players]} />
       {bar}
       <div className="pp-sel">
-        <select aria-label="Season" value={season} onChange={(e) => setSp({ season: e.target.value, tab }, { replace: true })}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
+        <select aria-label="Season" value={season} onChange={(e) => reset({ season: e.target.value, tab, week: null, team: null, scope: null })}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
         <select aria-label="Week" value={wk} onChange={(e) => set('week', e.target.value)}>{weeks.map((w) => <option key={w} value={w}>Week {w}</option>)}</select>
       </div>
       {tab !== 'league' && <div className="pp-sel">
@@ -80,6 +64,32 @@ export default function Exposure() {
         : <Side mine={lineup(tab === 'opp' ? oppM : myM)} theirs={lineup(tab === 'opp' ? myM : oppM)} who={tab === 'opp' ? (oppM ? nm(oppM.roster_id) : '') : nm(myM.roster_id)} other={tab === 'opp' ? nm(myM.roster_id) : oppM ? nm(oppM.roster_id) : ''} self={tab === 'mine'} players={players.data} oppOf={lineFor.oppOf} link={myM.matchup_id != null ? matchupLink(season, wk, myM.matchup_id) : null} noProj={lineFor.noProj} />}
     </>
   );
+}
+
+/** One week's lineup players with their NFL team and points (actual once their game starts, projected before),
+ *  for the exposure views here and on the team page. */
+export function useWeekLines(sd: SeasonData | undefined, wk: number, isCur: boolean, curWeek: number, players: Record<string, import('../lib/sleeper').SPlayer> | undefined) {
+  const season = sd?.season ?? '';
+  const stats = useAsync(() => (season && wk ? sleeper.weekStats(season, wk).then((r) => r.data).catch(() => []) : Promise.resolve([])), [season, wk]);
+  const proj = useAsync(() => (season && wk ? sleeper.projections(season, wk).then((r) => r.data).catch(() => []) : Promise.resolve([])), [season, wk]);
+  const sched = useAsync(() => (season ? sleeper.schedule(season).then((r) => r.data).catch(() => []) : Promise.resolve([])), [season]);
+  return useMemo(() => {
+    if (!sd) return null;
+    const sc = sd.league.scoring_settings ?? {};
+    const S = lineIndex(stats.data ?? [], sc), P = lineIndex(proj.data ?? [], sc);
+    const status = new Map<string, string>(); const opp = new Map<string, string>();
+    for (const g of sched.data ?? []) if (g.week === wk) { status.set(g.home, g.status); status.set(g.away, g.status); opp.set(g.home, g.away); opp.set(g.away, g.home); }
+    const done = isCur ? wk < curWeek : true;
+    const mk = (m: SMatchup, pid: string): ExpPlayer => {
+      const isDef = /^[A-Z]{2,3}$/.test(pid);
+      const nfl = (S.get(pid)?.line.team ?? P.get(pid)?.line.team ?? (isDef ? pid : players?.[pid]?.team) ?? '') as string;
+      const started = done || ['in_game', 'complete'].includes(status.get(nfl) ?? '');
+      const actual = m.players_points?.[pid];
+      const pts = started ? actual ?? S.get(pid)?.pts ?? 0 : P.get(pid)?.pts;
+      return { pid, pos: isDef ? 'DEF' : playerPositions(players, pid)[0] ?? '', nfl, pts: pts ?? 0, actual: started, missing: pts == null };
+    };
+    return { mk, oppOf: (t: string) => opp.get(t) ?? null, noProj: !(proj.data ?? []).length, loading: stats.loading || proj.loading };
+  }, [sd, stats.data, stats.loading, proj.data, proj.loading, sched.data, wk, isCur, curWeek, players]);
 }
 
 function Head() { return <div className="pagehead"><div><div className="eyebrow"><Link to="/scores">League analytics</Link></div><h1>NFL team exposure</h1></div></div>; }

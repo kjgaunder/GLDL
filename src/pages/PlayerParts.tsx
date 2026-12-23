@@ -1,5 +1,6 @@
 // Player profile pieces: the header (Sleeper headshot, jersey number, team), the watch list star,
 // and the "this week" box. Headshots load from Sleeper's image server; nothing is hosted here.
+import { BlockChip } from '../components/TradeBlockBits';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { SPlayer } from '../lib/sleeper';
@@ -8,10 +9,11 @@ import { useLeague } from '../lib/context';
 import { useAsync } from '../lib/hooks';
 import { lineIndex } from '../lib/weekdata';
 import { margin, whole } from '../lib/format';
-import { teamPeopleLabel, type Team } from '../lib/model';
+import { teamPeopleLabel, weekStarted, type Team } from '../lib/model';
 import { showProj } from '../components/prefs';
 import { useValues } from './valueData';
 import { useContractNote } from '../lib/contracts';
+import { PlayerShare } from '../components/Badges';
 
 const WATCH = 'gldl.watch';
 export function watchList(): string[] { try { return JSON.parse(localStorage.getItem(WATCH) ?? '[]'); } catch { return []; } }
@@ -45,17 +47,20 @@ export function PlayerHero({ pid, p, name, owner }: { pid: string; p?: SPlayer; 
         <div className="p-chips">
           <ValueTag pid={pid} />
           {owner ? <Link className="p-chip" to={`/team/${owner.season}/${owner.rosterId}`}>On {owner.teamName} · {teamPeopleLabel(owner.people)}</Link> : p ? <Link className="p-chip ghost" to="/free-agents">Not on a GLDL roster</Link> : null}
+          <BlockChip pid={pid} owner={owner} />
           {contract?.contractYear && <span className="p-chip cy" title={`${contract.season} is the last season of his NFL contract (${contract.source}, checked ${contract.fetched})`}>Contract year</span>}
           {p?.injury_status && <span className="p-chip warn">{p.injury_status}{p.injury_body_part ? ` · ${p.injury_body_part}` : ''}</span>}
         </div>
+        <div className="p-share"><PlayerShare pid={pid} name={name} meta={meta} /></div>
       </div>
       <WatchStar pid={pid} name={name} />
     </section>
   );
 }
 
-/** Points, projection and the difference for the current (or most recent) GLDL week. */
-export function ThisWeek({ pid }: { pid: string }) {
+/** Points, projection and the difference for the current (or most recent) GLDL week. Before his NFL game kicks off
+ *  the week is upcoming: projection only, never "0 points, 17 below projection" (audit, Dec 2026). */
+export function ThisWeek({ pid, players }: { pid: string; players?: Record<string, SPlayer> }) {
   const { current, games, week } = useLeague();
   const cur = current.data;
   const season = cur?.season ?? '';
@@ -63,23 +68,37 @@ export function ThisWeek({ pid }: { pid: string }) {
   const raw = games.data?.raw[w];
   const m = raw?.find((x) => x.players?.includes(pid));
   const proj = useAsync(() => (season && w ? sleeper.projections(season, w).then((r) => r.data).catch(() => null) : Promise.resolve(null)), [season, w]);
+  const sched = useAsync(() => (season && w ? sleeper.schedule(season).then((r) => r.data).catch(() => null) : Promise.resolve(null)), [season, w], { visibleMs: 5 * 60_000 });
   if (!cur || !w) return null;
   const idx = proj.data ? lineIndex(proj.data, cur.league.scoring_settings ?? {}) : undefined;
   const pr = idx?.get(pid)?.pts;
-  const pts = m?.players_points?.[pid];
+  const team = /^[A-Z]{2,3}$/.test(pid) ? pid : players?.[pid]?.team ?? null;
+  const game = team ? sched.data?.find((g) => g.week === w && (g.home === team || g.away === team)) : undefined;
+  // his game's state: from the NFL schedule when it's loaded, else from whether the week has any points yet
+  const state: 'pre' | 'live' | 'final' | 'bye' | 'postponed' = sched.data && team
+    ? !game ? 'bye' : game.status === 'complete' ? 'final' : game.status === 'in_game' ? 'live' : /postpon|delay|suspend/i.test(game.status) ? 'postponed' : 'pre'
+    : weekStarted(raw) ? 'final' : 'pre';
+  const counts = state === 'live' || state === 'final';
+  const pts = counts ? m?.players_points?.[pid] : undefined;
   const started = m?.starters?.includes(pid);
-  const projOk = showProj() && pr != null;
+  const projOk = showProj() && pr != null && state !== 'bye';
   // a free agent with nothing to show this week gets no card at all, rather than an empty one
   if (!m && !projOk) return null;
+  const kick = game?.date ? new Date(`${game.date}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : null;
+  const head = !m ? 'Not on a GLDL roster this week' : state === 'pre' ? (started ? 'In a GLDL starting lineup' : 'On a GLDL bench') : started ? 'Started in GLDL' : 'On a GLDL bench';
+  const tag = state === 'pre' ? `Upcoming${kick ? ` · ${kick}` : ''}` : state === 'live' ? 'Live' : state === 'bye' ? 'Bye week' : state === 'postponed' ? 'Postponed' : 'Final';
   return (
     <section className="card pad tw">
-      <div className="ms-head"><h3>Week {w}</h3><span className="muted small">{m ? (started ? 'Started in GLDL' : 'On a GLDL bench') : 'Not on a GLDL roster this week'}</span></div>
+      <div className="ms-head"><h3>Week {w}</h3><span className="muted small">{head} · <span className={state === 'live' ? 'tag live' : ''}>{tag}</span></span></div>
       <div className="tw-grid">
-        {(m || pts != null) && <div><b>{pts == null ? '—' : whole(pts)}</b><span>Points</span></div>}
+        {counts && (m || pts != null) && <div><b>{pts == null ? '—' : whole(pts)}</b><span>{state === 'live' ? 'Points so far' : 'Points'}</span></div>}
         {projOk && <div><b>{whole(pr!)}</b><span>Projected</span></div>}
-        {projOk && pts != null && <div><b className={pts - pr! >= 0 ? 'g' : 'r2'}>{pts - pr! >= 0 ? '+' : '−'}{margin(Math.abs(pts - pr!))}</b><span>{pts - pr! >= 0 ? 'Above' : 'Below'} projection</span></div>}
+        {projOk && counts && pts != null && <div><b className={pts - pr! >= 0 ? 'g' : 'r2'}>{pts - pr! >= 0 ? '+' : '−'}{margin(Math.abs(pts - pr!))}</b><span>{pts - pr! >= 0 ? 'Above' : 'Below'} projection{state === 'live' ? ' so far' : ''}</span></div>}
       </div>
-      {m && pts == null && <div className="small muted">Points show here once his team’s GLDL lineup is in Sleeper’s data for this week.</div>}
+      {state === 'pre' && <div className="small muted">His game hasn’t started, so there are no points yet{projOk ? '; the projection is Sleeper’s' : ''}.</div>}
+      {state === 'bye' && <div className="small muted">His NFL team doesn’t play this week.</div>}
+      {state === 'postponed' && <div className="small muted">His NFL game was postponed; points count when it’s played.</div>}
+      {counts && m && pts == null && <div className="small muted">Points show here once his team’s GLDL lineup is in Sleeper’s data for this week.</div>}
     </section>
   );
 }

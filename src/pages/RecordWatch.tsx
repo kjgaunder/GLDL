@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // Record watch: league, personal and "bad" records this season: who can still reach them and at what pace,
 // records just broken, and near misses. Regular season, final games only.
 import { useMemo, useState } from 'react';
@@ -6,7 +7,7 @@ import { useAll } from './exploreData';
 import { useMyPerson } from '../lib/gameday';
 import { regularWeeks, teamPeopleLabel } from '../lib/model';
 import { better, recordBefore, RECORDS, teamSeasons, type RecordDef, type TeamSeason } from '../lib/recordWatch';
-import { usePageTab } from '../components/nav';
+import { usePageTab, useParamKey, useResetParams } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
 import { margin, vsScore, whole } from '../lib/format';
@@ -18,14 +19,17 @@ export default function RecordWatch() {
   const [sp, setSp] = useSearchParams();
   const [me] = useMyPerson();
   const [tab, bar] = usePageTab([{ key: 'reach', label: 'In reach' }, { key: 'broken', label: 'Just broken' }, { key: 'near', label: 'Near misses' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const K = useParamKey(); // own names on the record book page, which also hosts Score records
+  const reset = useResetParams(K);
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(K(k)); else n.set(K(k), v); return n; }, { replace: true });
   const seasons = (all.data?.seasons ?? []).filter((s) => all.data!.games.some((g) => g.season === s.season && g.type === 'regular' && g.final));
-  const season = sp.get('season') ?? seasons[0]?.season ?? '';
+  // on the record book, Season by season can pick All seasons; record watch is one season, so it falls back to the latest
+  const want = sp.get('season'); const season = want && seasons.some((s) => s.season === want) ? want : seasons[0]?.season ?? '';
   const sd = seasons.find((s) => s.season === season);
   const doneW = all.data ? [...new Set(all.data.games.filter((g) => g.season === season && g.type === 'regular' && g.final).map((g) => g.weeks[0]))].sort((a, b) => a - b) : [];
   const lastW = doneW[doneW.length - 1] ?? 0;
-  const wk = Math.min(Number(sp.get('week') ?? lastW), lastW);
-  const scope = (sp.get('scope') ?? 'all') as Scope;
+  const wk = Math.min(Number(sp.get(K('week')) ?? lastW), lastW);
+  const scope = (sp.get(K('scope')) ?? 'all') as Scope;
   const label = (s: string, key: string) => teamPeopleLabel(all.data?.seasons.find((x) => x.season === s)?.teams.find((t) => t.key === key)?.people ?? []);
   const ts = useMemo(() => (all.data ? teamSeasons(all.data.games, label, { season, week: wk }) : []), [all.data, season, wk]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!all.data || !sd) return <><Head /><DataStatus states={[all]} /><Skeleton rows={4} h={60} /></>;
@@ -41,7 +45,7 @@ export default function RecordWatch() {
       <DataStatus states={[all]} />
       {bar}
       <div className="pp-sel">
-        <select aria-label="Season" value={season} onChange={(e) => setSp({ season: e.target.value, tab }, { replace: true })}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
+        <select aria-label="Season" value={season} onChange={(e) => reset({ season: e.target.value, tab, week: null })}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
         <select aria-label="Week" value={wk} onChange={(e) => set('week', e.target.value)}>{[...doneW].reverse().map((w) => <option key={w} value={w}>After Week {w}</option>)}</select>
       </div>
       <div className="pp-sel">

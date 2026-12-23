@@ -22,8 +22,9 @@ export default function Account() {
       <div className="pagehead"><div><div className="eyebrow">Settings</div><h1>My account</h1></div></div>
       <section className="card pad" style={{ marginBottom: 12 }}>
         <h3>{member.display_name}</h3>
-        <div className="muted">{member.official_rank ? OFFICE[member.official_rank] : 'Owner'} · {session?.user.email}</div>
-        <div className="chips" style={{ marginTop: 10 }}><Link className="chip" to="/keepers">Keepers</Link><Link className="chip" to="/proposals">Proposals</Link><Link className="chip" to="/vote">Vote</Link><button className="chip" onClick={signOut}>Sign out</button></div>
+        <div className="muted">{member.official_rank ? OFFICE[member.official_rank] : 'Owner'} · {session?.user.email ?? member.email}</div>
+        <div className="chips" style={{ marginTop: 10 }}><Link className="chip" to="/draft?tab=keepers">Keepers</Link><Link className="chip" to="/meeting">Annual meeting</Link><button className="chip" onClick={signOut}>Sign out</button></div>
+        <p style={{ fontSize: 14, margin: '10px 0 0' }}><Link to="/app">Phone app and alerts</Link>: put GLDL on your home screen and choose which alerts this device gets.</p>
         <p className="muted" style={{ fontSize: 12.5, marginBottom: 0 }}>Forgot your password later? Ask a League Official for a reset code, then use “Forgot your password?” on the sign-in page.</p>
       </section>
       <section className="card pad">
@@ -103,7 +104,7 @@ export function RetireAdmin() {
       {!list.length ? <div className="empty">No requests.</div> : list.map((r) => (
         <div key={r.id} className="ev" style={{ alignItems: 'flex-start' }}>
           <div style={{ flex: 1 }}>
-            <div className="what">{r.member_name} <span className={`tag ${r.status === 'pending' ? 'live' : r.status === 'acknowledged' ? 'tent' : ''}`}>{STATUS[r.status]}</span></div>
+            <div className="what">{r.member_name} <span className={`tag ${r.status === 'pending' ? 'live' : r.status === 'acknowledged' ? 'tent' : ''}`}> {STATUS[r.status]}</span></div>
             <div className="when">Sent {fmtDate(new Date(r.created_at))}{r.effective ? ` · ${r.effective}` : ''}</div>
             {r.reason && <div style={{ fontSize: 13 }}>Reason: {r.reason}</div>}
             {r.message && <div style={{ fontSize: 13 }}>“{r.message}”</div>}

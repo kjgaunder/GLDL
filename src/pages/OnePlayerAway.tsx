@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // One Player Away: the single player who could have changed a matchup, a season or a title. Seven kinds of
 // alternatives (lineup, waiver pickup, keeping a released or traded player, a different draft pick, cover for an
 // injured starter), with reasonable-at-the-time or perfect-hindsight decisions, and a league leaderboard.
@@ -18,16 +19,16 @@ import { addPlayer, lossWithout, merge, replay, weekGain, type Ctx, type Mode, t
 import { ctxFor, field } from '../lib/replay';
 import { isTitleRace } from '../lib/byeEffect';
 import { gameHref } from '../lib/gameLink';
-import { usePageTab, PLink } from '../components/nav';
+import { usePageTab, PLink, useResetParams, useTabHref } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
 import { margin, whole } from '../lib/format';
 
-type Kind = 'starter' | 'fa' | 'release' | 'trade' | 'draft' | 'injury';
-const KIND: Record<Kind, string> = { starter: 'One different starter', fa: 'One different waiver pickup', release: 'Kept instead of released', trade: 'Kept instead of traded', draft: 'One different draft pick', injury: 'Cover for an injured starter' };
+export type Kind = 'starter' | 'fa' | 'release' | 'trade' | 'draft' | 'injury';
+export const KIND: Record<Kind, string> = { starter: 'One different starter', fa: 'One different waiver pickup', release: 'Kept instead of released', trade: 'Kept instead of traded', draft: 'One different draft pick', injury: 'Cover for an injured starter' };
 type Pool = 'any' | 'roster' | 'fa' | 'draft';
-const POOL: Record<Pool, Kind[]> = { any: ['starter', 'fa', 'release', 'trade', 'draft', 'injury'], roster: ['starter'], fa: ['fa', 'injury'], draft: ['draft'] };
-interface Cand { kind: Kind; alt: string; used: string | null; when: string; note: string; r: Replay; playoff: string | null; title: string | null }
+export const POOL: Record<Pool, Kind[]> = { any: ['starter', 'fa', 'release', 'trade', 'draft', 'injury'], roster: ['starter'], fa: ['fa', 'injury'], draft: ['draft'] };
+export interface Cand { kind: Kind; alt: string; used: string | null; when: string; note: string; r: Replay; playoff: string | null; title: string | null }
 type Pl = Record<string, import('../lib/sleeper').SPlayer> | undefined;
 
 export default function OnePlayerAway() {
@@ -38,26 +39,15 @@ export default function OnePlayerAway() {
   const [me] = useMyPerson();
   const [sp, setSp] = useSearchParams();
   const [tab, bar] = usePageTab([{ key: 'team', label: 'Your team' }, { key: 'league', label: 'Leaderboard' }, { key: 'how', label: 'How it works' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const reset = useResetParams();
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   const seasons = (all.data?.seasons ?? []).filter((s) => all.data!.games.some((g) => g.season === s.season && g.final && g.type === 'regular'));
   const season = sp.get('season') ?? seasons[0]?.season ?? '';
   const sd = seasons.find((s) => s.season === season);
   const games = useMemo(() => (all.data ? all.data.games.filter((g) => g.season === season) : []), [all.data, season]);
   const weeks = [...new Set(games.filter((g) => g.final && g.weeks.length === 1).map((g) => g.weeks[0]))].sort((a, b) => a - b);
   const mode: Mode = sp.get('mode') === 'hindsight' ? 'hindsight' : 'reasonable';
-  const S = useWeekStats(season, weeks, tab !== 'how');
-  const proj = useAsync(() => (mode === 'reasonable' && season && tab !== 'how' ? Promise.all(weeks.map((w) => sleeper.projections(season, w).then((r) => r.data).catch(() => null))) : Promise.resolve(null)), [mode, season, weeks.join(), tab === 'how']);
-  const ctxFor2 = useMemo(() => {
-    if (!sd || !S.data || !players.data || (mode === 'reasonable' && !proj.data)) return null;
-    const sc = sd.league.scoring_settings ?? {};
-    const idx = mode === 'reasonable' ? new Map(weeks.map((w, i) => [w, proj.data?.[i] ? lineIndex(proj.data[i]!, sc) : null])) : null;
-    const posOf = (p: string) => (/^[A-Z]{2,3}$/.test(p) ? ['DEF'] : playerPositions(players.data, p));
-    const ptsCache = new Map<string, number | null>();
-    const pts = (pid: string, w: number) => { const k = `${pid}|${w}`; if (ptsCache.has(k)) return ptsCache.get(k)!; const st = S.data!.stats.get(w); const v = !st ? null : st.get(pid) ? fantasyPoints(st.get(pid), sc) : 0; ptsCache.set(k, v); return v; };
-    const projF = idx ? (pid: string, w: number) => idx.get(w)?.get(pid)?.pts ?? null : null;
-    const statPids = (w: number) => [...(S.data!.stats.get(w)?.keys() ?? [])];
-    return (rid: number): Ctx => ({ season, rid, games, raw: all.data!.raw[season]?.raw ?? {}, slots: sd.league.roster_positions ?? [], posOf, pts, statPids, proj: projF });
-  }, [sd, S.data, players.data, proj.data, mode, games]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { S, proj, ctxFor: ctxFor2 } = useOnePlayerCtx(sd, all.data?.raw[season]?.raw, games, weeks, mode, players.data, tab !== 'how');
   if (!all.data) return <><Head /><DataStatus states={[all]} /><Skeleton rows={4} h={60} /></>;
   if (!sd) return <><Head />{bar}<div className="card empty">No finished regular-season games yet.</div></>;
   const team = sd.teams.find((t) => t.rosterId === Number(sp.get('team'))) ?? sd.teams.find((t) => me && t.people.includes(me)) ?? sd.teams[0];
@@ -68,7 +58,7 @@ export default function OnePlayerAway() {
       <DataStatus states={[all, players, S, proj]} />
       {bar}
       {tab !== 'how' && <div className="pp-sel">
-        <select aria-label="Season" value={season} onChange={(e) => setSp({ season: e.target.value, tab, mode }, { replace: true })}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
+        <select aria-label="Season" value={season} onChange={(e) => reset({ season: e.target.value, tab, mode })}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
         {tab === 'team' && <select aria-label="Team" value={team.rosterId} onChange={(e) => set('team', e.target.value)}>{sd.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>}
         <select aria-label="Decisions" value={mode} onChange={(e) => set('mode', e.target.value === 'reasonable' ? null : e.target.value)}><option value="reasonable">Reasonable decisions</option><option value="hindsight">Perfect hindsight</option></select>
         {tab === 'team' && <select aria-label="Player pool" value={pool} onChange={(e) => set('pool', e.target.value === 'any' ? null : e.target.value)}><option value="any">Any alternative</option><option value="roster">Current roster only</option><option value="fa">Free agency only</option><option value="draft">Draft alternatives</option></select>}
@@ -85,9 +75,32 @@ export default function OnePlayerAway() {
 }
 
 function Head() { return <div className="pagehead"><div><div className="eyebrow"><Link to="/explore/whatif-rosters">History · What if</Link></div><h1>One player away</h1></div></div>; }
+
+/** Everything a one-player replay needs for a season: weekly stats, projections (for "reasonable" decisions) and
+ *  each team's lineups. The team page uses the same builder, so its numbers match this page. */
+export function useOnePlayerCtx(sd: SeasonData | undefined, raw: Record<number, import('../lib/sleeper').SMatchup[]> | undefined, games: import('../lib/model').Game[], weeks: number[], mode: Mode, players: Pl, enabled = true) {
+  const season = sd?.season ?? '';
+  const S = useWeekStats(season, weeks, enabled);
+  const proj = useAsync(() => (mode === 'reasonable' && season && enabled ? Promise.all(weeks.map((w) => sleeper.projections(season, w).then((r) => r.data).catch(() => null))) : Promise.resolve(null)), [mode, season, weeks.join(), enabled]);
+  const ctxFor = useMemo(() => {
+    if (!sd || !S.data || !players || (mode === 'reasonable' && !proj.data)) return null;
+    const sc = sd.league.scoring_settings ?? {};
+    const idx = mode === 'reasonable' ? new Map(weeks.map((w, i) => [w, proj.data?.[i] ? lineIndex(proj.data[i]!, sc) : null])) : null;
+    const posOf = (p: string) => (/^[A-Z]{2,3}$/.test(p) ? ['DEF'] : playerPositions(players, p));
+    const ptsCache = new Map<string, number | null>();
+    const pts = (pid: string, w: number) => { const k = `${pid}|${w}`; if (ptsCache.has(k)) return ptsCache.get(k)!; const st = S.data!.stats.get(w); const v = !st ? null : st.get(pid) ? fantasyPoints(st.get(pid), sc) : 0; ptsCache.set(k, v); return v; };
+    const projF = idx ? (pid: string, w: number) => idx.get(w)?.get(pid)?.pts ?? null : null;
+    const statPids = (w: number) => [...(S.data!.stats.get(w)?.keys() ?? [])];
+    return (rid: number): Ctx => ({ season, rid, games, raw: raw ?? {}, slots: sd.league.roster_positions ?? [], posOf, pts, statPids, proj: projF });
+  }, [sd, S.data, players, proj.data, mode, games]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { S, proj, ctxFor };
+}
 const rec = (r: [number, number, number]) => `${r[0]}–${r[1]}${r[2] ? `–${r[2]}` : ''}`;
 
 /** Playoff and title implications of a replay for one team. */
+/** Biggest impact first: a title, then a playoff change, then games flipped, then points. */
+export const byImpact = (a: Cand, b: Cand) => Number(!!b.title) - Number(!!a.title) || Number(!!b.playoff) - Number(!!a.playoff) || b.r.flips.length - a.r.flips.length || b.r.gained - a.r.gained;
+
 function implications(c: Ctx, r: Replay, sd: SeasonData, allGames: import('../lib/model').Game[]) {
   const ctx = ctxFor(sd, allGames);
   const full = allGames.filter((g) => g.season === sd.season && g.type === 'regular').every((g) => g.final) && ctx.reg.length > 0;
@@ -109,7 +122,7 @@ function TeamTab({ c, sd, kinds, D, picks, players, allGames, mode }: { c: Ctx; 
   const [open, setOpen] = useState<number | null>(0);
   const [sort, setSort] = useState<'impact' | 'points'>('impact');
   const list = useMemo(() => candidates(c, sd, kinds, D, picks, allGames, mode), [c, kinds.join()]); // eslint-disable-line react-hooks/exhaustive-deps
-  const sorted = [...list].sort((a, b) => sort === 'points' ? b.r.gained - a.r.gained : Number(!!b.title) - Number(!!a.title) || Number(!!b.playoff) - Number(!!a.playoff) || b.r.flips.length - a.r.flips.length || b.r.gained - a.r.gained);
+  const sorted = [...list].sort((a, b) => sort === 'points' ? b.r.gained - a.r.gained : byImpact(a, b));
   const nm = (rid: number) => shortTeam(sd.teams.find((t) => t.rosterId === rid)?.people ?? []);
   return (
     <>
@@ -118,7 +131,7 @@ function TeamTab({ c, sd, kinds, D, picks, players, allGames, mode }: { c: Ctx; 
         const pos = c.posOf(x.alt)[0] ?? '';
         return (
           <div key={i} className={`card ${open === i ? 'open' : ''}`}>
-            <button className="sob-mh" onClick={() => setOpen(open === i ? null : i)} aria-expanded={open === i}><span><b>{playerName(players, x.alt)} · {pos}</b><small>{KIND[x.kind]} · {x.when}</small></span><span className="small">{x.title ?? x.playoff ?? (x.r.flips.length ? `${x.r.flips.length} game${x.r.flips.length === 1 ? '' : 's'} flip` : 'no result change')}</span><em className="up">+{whole(x.r.gained)}</em></button>
+            <button className="sob-mh" onClick={() => setOpen(open === i ? null : i)} aria-expanded={open === i}><span><b>{playerName(players, x.alt)} · {pos}</b><small>{KIND[x.kind]} · {x.when}</small></span><span className="small">{x.title ?? x.playoff ?? (x.r.flips.length ? `${x.r.flips.length} game${x.r.flips.length === 1 ? '' : 's'} flip` : 'no result change')}</span><em className="up">+{margin(x.r.gained)}</em></button>
             {open === i && <div className="sob-mb"><div className="nm-kv">
               <span>Opportunity</span><b>{x.note}</b>
               <span>When</span><b>{x.when}</b>
@@ -137,7 +150,7 @@ function TeamTab({ c, sd, kinds, D, picks, players, allGames, mode }: { c: Ctx; 
   );
 }
 
-function candidates(c: Ctx, sd: SeasonData, kinds: Kind[], D: Pick<ReturnType<typeof useStints>, 'stints' | 'moves'> | null, picks: ReturnType<typeof usePickRows>['rows'], allGames: import('../lib/model').Game[], mode: Mode): Cand[] {
+export function candidates(c: Ctx, sd: SeasonData, kinds: Kind[], D: Pick<ReturnType<typeof useStints>, 'stints' | 'moves'> | null, picks: ReturnType<typeof usePickRows>['rows'], allGames: import('../lib/model').Game[], mode: Mode): Cand[] {
   const out: Cand[] = [];
   const weeks = [...new Set(c.games.filter((g) => g.final && g.weeks.length === 1).map((g) => g.weeks[0]))].sort((a, b) => a - b);
   const last = weeks[weeks.length - 1] ?? 0;
@@ -196,13 +209,14 @@ function candidates(c: Ctx, sd: SeasonData, kinds: Kind[], D: Pick<ReturnType<ty
 
 
 function League({ sd, mk, allGames, players, mode }: { sd: SeasonData; mk: (rid: number) => Ctx; allGames: import('../lib/model').Game[]; players: Pl; mode: Mode }) {
+  const tabHref = useTabHref();
   const rows = useMemo(() => sd.teams.map((t) => { const c = mk(t.rosterId); const list = candidates(c, sd, ['starter', 'injury'], null, [], allGames, mode); const best = [...list].filter((x) => x.playoff || x.title).sort((a, b) => a.r.gained - b.r.gained)[0] ?? [...list].sort((a, b) => b.r.flips.length - a.r.flips.length)[0]; return { t, best }; }), [sd, mk, mode]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
       <h2 className="ww-h">Closest to a different season</h2>
       <p className="small">The smallest lineup change on each team’s own roster that changes its playoffs or title run (or, failing that, flips the most games).</p>
       <div className="card nm-lgl">{rows.sort((a, b) => Number(!!b.best?.title) - Number(!!a.best?.title) || Number(!!b.best?.playoff) - Number(!!a.best?.playoff) || (a.best?.r.gained ?? 999) - (b.best?.r.gained ?? 999)).map(({ t, best }) => (
-        <Link key={t.rosterId} to={`?tab=team&team=${t.rosterId}&season=${sd.season}`} className="nm-lg"><span><b>{teamPeopleLabel(t.people)}</b><small>{best ? `${playerName(players, best.alt)} instead of ${best.used ? playerName(players, best.used) : '—'}, ${best.when} · ${best.title ?? best.playoff ?? `${best.r.flips.length} game${best.r.flips.length === 1 ? '' : 's'} flip`}` : 'No single lineup change flips a game'}</small></span><span /><em>{best ? `+${whole(best.r.gained)}` : '—'}</em></Link>))}
+        <Link key={t.rosterId} to={tabHref('team', { team: String(t.rosterId), season: sd.season })} className="nm-lg"><span><b>{teamPeopleLabel(t.people)}</b><small>{best ? `${playerName(players, best.alt)} instead of ${best.used ? playerName(players, best.used) : '—'}, ${best.when} · ${best.title ?? best.playoff ?? `${best.r.flips.length} game${best.r.flips.length === 1 ? '' : 's'} flip`}` : 'No single lineup change flips a game'}</small></span><span /><em>{best ? `+${margin(best.r.gained)}` : '—'}</em></Link>))}
       </div>
       <p className="small muted">Leaderboard uses the team’s own bench, so every team has the same kind of option. The Your team tab adds waivers, trades, releases and draft picks.</p>
     </>

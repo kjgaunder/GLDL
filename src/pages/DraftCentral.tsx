@@ -83,14 +83,15 @@ export function DraftHub({ cur, dc, order, lotteryAt, lotteryLabel, draftLabel, 
         <div><b>{lot ? pct(odds[lot.pick_id][0]) : '—'}</b><span>Chance at 1.01</span><small>{lot ? `${lot.entries} of ${entriesTotal} entries` : 'No lottery pick'}</small></div>
         <em>{lot ? (lot.bonusKnown || lot.traded ? 'Provisional odds until the season is final' : 'Provisional odds · bonus entries pending') : order ? 'Projected order from today’s standings' : 'Order appears once standings exist'}</em>
       </section>
+      <Link to="/draft?tab=mock" className="dc-mock"><b>Mock draft</b><span>Practice your picks against the computer with the 2027 rookie class</span><em>Try it ›</em></Link>
       <div className="sechead"><h2>Draft capital</h2><span className="eyebrow">Next three drafts</span></div>
       <div className="card pad"><div className="tw-grid"><div><b>#{myCap ? capital.indexOf(myCap) + 1 : '—'}</b><span>League rank</span></div><div><b>{myCap?.n ?? '—'}</b><span>Total picks</span></div><div><b>{myCap?.firsts ?? '—'}</b><span>Firsts</span></div></div></div>
-      <div className="sechead"><h2>Keeper tracker</h2><span className="eyebrow">Jun 30 · 11:59 PM ET</span></div>
-      {kc.total === 0 ? <div className="card empty">Roster sizes load from Sleeper.</div> : <div className="card pad">
-        <div className="kp-bar"><i style={{ width: `${Math.min(100, (20 / Math.max(20, kc.total)) * 100)}%` }} /></div>
-        <div className="small" style={{ display: 'flex', justifyContent: 'space-between' }}><span>{kc.total} rostered{kc.ir ? ` · ${kc.ir} on IR` : ''}</span><span>20 keeper limit</span></div>
-        <div className="kp-row"><b>{kc.cuts ? `${kc.cuts} cut${kc.cuts > 1 ? 's' : ''} needed` : 'Under the limit'}</b><Link className="btn ghost" to="/keepers">Plan keepers ›</Link></div>
-      </div>}
+      {/* keepers in one line here; the Keeper tracker page has the planner and every team (Dec 2026) */}
+      <Link to="/draft?tab=keepers" className="dc-keepline">
+        <b>Keepers</b>
+        <span>{kc.total === 0 ? 'Roster sizes load from Sleeper.' : <>{kc.total} rostered{kc.ir ? ` (${kc.ir} on IR)` : ''} · {kc.cuts ? <strong>{kc.cuts} to cut</strong> : 'under the 20 limit'} by June 30, 11:59 PM ET</>}</span>
+        <em>Keeper tracker ›</em>
+      </Link>
       {draftLabel && <div className="dc-draftbar"><span>📅</span><b>League draft</b><span>{draftLabel}</span>{!draftCertain && <em>Tentative</em>}</div>}
       {A.loading && !A.assets.size && <Skeleton rows={1} h={40} />}
     </>
@@ -186,7 +187,7 @@ export function RoundOneHistory() {
         <tbody>{shown.map((r) => <tr key={r.pid} className={r === best ? 'hl' : ''}><td><b>1.{String(r.slot).padStart(2, '0')}</b></td><td><Link to={`/explore/player/${r.pid}`}><b>{nm(r.pid)}</b></Link><small>{teamPeopleLabel(r.people)}</small></td><td className="num">{whole(r.value)}</td><td className="num">#{rank(r)}</td></tr>)}</tbody></table></div>
       <div className="small muted">Rank compares today’s values across Round 1. Values: the site’s RosterAudit-based ratings.</div>
       {best && second && best.value > 0 && <div className="dc-note">📈 {nm(best.pid).split(' ').slice(-1)[0]} leads {nm(second.pid).split(' ').slice(-1)[0]} by {whole(best.value - second.value)} value points.</div>}
-      <Link className="btn" style={{ display: 'flex', marginTop: 8 }} to={`/explore/drafts?season=${season}`}>View full first round ›</Link>
+      <Link className="btn" style={{ display: 'flex', marginTop: 8 }} to={`/draft?tab=history&part=classes&season=${season}`}>View full first round ›</Link>
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // Lineup continuity: how steady each team's starting lineup was. Week-to-week changes (and why), the core
 // players who started most, longest starting streaks, and the league ranked from steadiest to busiest.
 import { useMemo, useState } from 'react';
@@ -10,7 +11,7 @@ import { sleeper } from '../lib/sleeper';
 import { playerName, playerPositions } from '../lib/allData';
 import { teamPeopleLabel } from '../lib/model';
 import { continuity, teamWeeks, type CChange, type CResult } from '../lib/continuity';
-import { usePageTab } from '../components/nav';
+import { usePageTab, useParamKey, useResetParams } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
 import { rate, whole } from '../lib/format';
@@ -25,30 +26,25 @@ export default function LineupContinuity() {
   const { current } = useLeague();
   const [me] = useMyPerson();
   const [sp, setSp] = useSearchParams();
+  // own filter names on Team analytics, which hosts several pages (season and team stay shared)
+  const K = useParamKey(); const reset = useResetParams(K);
   const [tab, bar] = usePageTab([{ key: 'weekly', label: 'Weekly changes' }, { key: 'core', label: 'Core players' }, { key: 'ranks', label: 'League ranks' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(K(k)); else n.set(K(k), v); return n; }, { replace: true });
   const seasons = (all.data?.seasons ?? []).filter((s) => Object.values(all.data!.raw[s.season]?.raw ?? {}).some((ms) => ms.some((m) => (m.starters ?? []).length)));
-  const season = sp.get('season') ?? seasons[0]?.season ?? '';
+  const season = sp.get(K('season')) ?? seasons[0]?.season ?? '';
   const sd = seasons.find((s) => s.season === season);
   const raw = all.data?.raw[season]?.raw ?? {};
   const isCur = current.data?.season === season;
-  const sched = useAsync(() => (isCur && season ? sleeper.schedule(season).then((r) => r.data) : Promise.resolve(null)), [isCur, season]);
   const played = useMemo(() => (all.data ? [...new Set(all.data.games.filter((g) => g.season === season && g.type === 'regular').flatMap((g) => g.weeks))].sort((a, b) => a - b) : []), [all.data, season]);
   const lastW = played[played.length - 1] ?? 0;
-  const upTo = Math.min(Number(sp.get('upto') ?? lastW), lastW);
+  const upTo = Math.min(Number(sp.get(K('upto')) ?? lastW), lastW);
   const weeks = played.filter((w) => w <= upTo);
-  const pos = sp.get('pos') ?? '';
-  const posOf = (pid: string) => (/^[A-Z]{2,3}$/.test(pid) ? 'DEF' : playerPositions(players.data, pid)[0] ?? '');
+  const pos = sp.get(K('pos')) ?? '';
   const slots = (sd?.league.roster_positions ?? []).filter((s) => !['BN', 'IR', 'TAXI'].includes(s));
-  const byeOf = useMemo(() => {
-    const g = sched.data; if (!g?.length || !players.data) return undefined;
-    const has = new Set(g.map((x) => `${x.week}|${x.home}`).concat(g.map((x) => `${x.week}|${x.away}`)));
-    return (pid: string, w: number) => { const t = /^[A-Z]{2,3}$/.test(pid) ? pid : players.data![pid]?.team; return !!t && !has.has(`${w}|${t}`); };
-  }, [sched.data, players.data]);
-  const results = useMemo(() => (sd ? new Map(sd.teams.map((t) => [t.rosterId, continuity(teamWeeks(raw, t.rosterId, weeks), slots, byeOf, pos ? (p) => posOf(p) === pos : undefined)])) : null), [sd, raw, weeks.join(','), byeOf, pos, players.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { results, byeOf } = useSeasonContinuity(sd, raw, weeks, isCur, players.data, pos);
   if (!all.data) return <><Head /><DataStatus states={[all]} /><Skeleton rows={4} h={60} /></>;
   if (!sd || !results) return <><Head /><div className="card empty">Sleeper hasn’t sent any lineups yet.</div></>;
-  const team = sd.teams.find((t) => t.rosterId === Number(sp.get('team'))) ?? sd.teams.find((t) => me && t.people.includes(me)) ?? sd.teams[0];
+  const team = sd.teams.find((t) => t.rosterId === Number(sp.get(K('team')))) ?? sd.teams.find((t) => me && t.people.includes(me)) ?? sd.teams[0];
   const R = results.get(team.rosterId)!;
   return (
     <>
@@ -56,13 +52,13 @@ export default function LineupContinuity() {
       <DataStatus states={[all, players]} />
       {bar}
       <div className="pp-sel">
-        <select aria-label="Season" value={season} onChange={(e) => setSp({ season: e.target.value, tab }, { replace: true })}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
+        <select aria-label="Season" value={season} onChange={(e) => reset({ season: e.target.value, tab, upto: null, team: null, pos: null, wk: null })}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
         <select aria-label="Weeks" value={upTo} onChange={(e) => set('upto', e.target.value)}>{[...played].reverse().map((w) => <option key={w} value={w}>Weeks 1–{w}</option>)}</select>
         {tab !== 'ranks' && <select aria-label="Team" value={team.rosterId} onChange={(e) => set('team', e.target.value)}>{sd.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>}
         <select aria-label="Position" value={pos} onChange={(e) => set('pos', e.target.value || null)}><option value="">All positions</option>{['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map((p) => <option key={p}>{p}</option>)}</select>
       </div>
       {!R.weeks.length ? <div className="card empty">No lineups for {teamPeopleLabel(team.people)} in these weeks.</div> : <>
-        {tab === 'weekly' && <Weekly R={R} players={players.data} slots={slots} sel={Number(sp.get('wk')) || null} setSel={(w) => set('wk', String(w))} byeKnown={!!byeOf} />}
+        {tab === 'weekly' && <Weekly R={R} players={players.data} slots={slots} sel={Number(sp.get(K('wk'))) || null} setSel={(w) => set('wk', String(w))} byeKnown={!!byeOf} />}
         {tab === 'core' && <Core R={R} players={players.data} />}
       </>}
       {tab === 'ranks' && <Ranks results={results} sd={sd} players={players.data} me={me} />}
@@ -71,7 +67,26 @@ export default function LineupContinuity() {
   );
 }
 
-function Head() { return <div className="pagehead"><div><div className="eyebrow"><Link to="/explore/power">League analytics</Link></div><h1>Lineup continuity</h1></div></div>; }
+/** Every team's lineup continuity for a season's weeks (the team page shows the same numbers). Bye weeks are
+ *  known for the current season (from the NFL schedule). */
+export function useSeasonContinuity(sd: import('../lib/model').SeasonData | undefined, raw: Record<number, import('../lib/sleeper').SMatchup[]>, weeks: number[], isCur: boolean, players: Record<string, import('../lib/sleeper').SPlayer> | undefined, pos = '') {
+  const season = sd?.season ?? '';
+  const sched = useAsync(() => (isCur && season ? sleeper.schedule(season).then((r) => r.data) : Promise.resolve(null)), [isCur, season]);
+  const byeOf = useMemo(() => {
+    const g = sched.data; if (!g?.length || !players) return undefined;
+    const has = new Set(g.map((x) => `${x.week}|${x.home}`).concat(g.map((x) => `${x.week}|${x.away}`)));
+    return (pid: string, w: number) => { const t = /^[A-Z]{2,3}$/.test(pid) ? pid : players[pid]?.team; return !!t && !has.has(`${w}|${t}`); };
+  }, [sched.data, players]);
+  const results = useMemo(() => {
+    if (!sd) return null;
+    const slots = (sd.league.roster_positions ?? []).filter((s) => !['BN', 'IR', 'TAXI'].includes(s));
+    const posOf = (pid: string) => (/^[A-Z]{2,3}$/.test(pid) ? 'DEF' : playerPositions(players, pid)[0] ?? '');
+    return new Map(sd.teams.map((t) => [t.rosterId, continuity(teamWeeks(raw, t.rosterId, weeks), slots, byeOf, pos ? (p) => posOf(p) === pos : undefined)]));
+  }, [sd, raw, weeks.join(','), byeOf, pos, players]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { results, byeOf };
+}
+
+function Head() { return <div className="pagehead"><div><div className="eyebrow"><Link to="/teams?tab=power">League analytics</Link></div><h1>Lineup continuity</h1></div></div>; }
 type Pl = Record<string, import('../lib/sleeper').SPlayer> | undefined;
 
 function Weekly({ R, players, slots, sel, setSel, byeKnown }: { R: CResult; players: Pl; slots: string[]; sel: number | null; setSel: (w: number) => void; byeKnown: boolean }) {

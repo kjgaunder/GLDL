@@ -7,7 +7,7 @@ import { headToHead } from '../lib/history';
 import { useAll } from './exploreData';
 import { DataStatus, h2hLink, matchupLink } from '../components/ui';
 import { Skeleton, TeamBadge } from '../components/kit';
-import { dp } from '../lib/format';
+import { scorePair } from '../lib/format';
 
 const ord = (k: number) => ['1st', '2nd', '3rd', '4th', '5th'][k] ?? `${k + 1}th`;
 
@@ -29,7 +29,7 @@ export default function RivalryWeek() {
       <Head />
       <p className="small" style={{ marginTop: 0 }}>Week 1 is Rivalry Week. Teams are paired by matching division seed at the end of Week 14 the season before: each division's 1st plays the other division's 1st, 2nd plays 2nd, and so on. Rivals play twice, and the pairs change every year (<Link to="/rules/C2">C2</Link>).</p>
       <section>
-        <div className="sechead"><h2>{next} rivals</h2><span className={`tag ${regDone ? 'conf' : 'tent'}`}>{regDone ? 'set by final Week 14 standings' : 'projected from current standings'}</span></div>
+        <div className="sechead"><h2>{next} rivals</h2><span className={`tag ${regDone ? 'conf' : 'tent'}`}> {regDone ? 'set by final Week 14 standings' : 'projected from current standings'}</span></div>
         {pairs.length ? <div className="rw-grid">{pairs.map(([a, b], k) => <RivalCard key={k} k={k} a={a} b={b} games={allGames} />)}</div>
           : <div className="card empty">Divisions aren't set for this season, so rivals can't be worked out.</div>}
       </section>
@@ -38,7 +38,7 @@ export default function RivalryWeek() {
           <div className="sechead"><h2>{cur.season} Rivalry Week</h2><span className="eyebrow">Week 1 and the rematch</span></div>
           <div className="card pad">{wk1.map((g) => {
             const re = reg.find((x) => x.id !== g.id && x.weeks[0] > 1 && [x.a.key, x.b.key].sort().join() === [g.a.key, g.b.key].sort().join());
-            const score = (x: Game) => { const A = x.a.key === g.a.key ? x.a : x.b, B = A === x.a ? x.b : x.a; return x.final ? `${A.points.toFixed(dp())}–${B.points.toFixed(dp())}` : 'upcoming'; };
+            const score = (x: Game) => { const A = x.a.key === g.a.key ? x.a : x.b, B = A === x.a ? x.b : x.a; return x.final ? `${scorePair(A.points, B.points)}` : 'upcoming'; };
             return (
               <div key={g.id} className="ev">
                 <div><div className="what">{teamPeopleLabel(g.a.people)} vs {teamPeopleLabel(g.b.people)}</div>

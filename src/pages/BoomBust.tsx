@@ -1,5 +1,6 @@
 // Boom or Bust: a player's chance this week to beat, meet or miss his projection, from how his real results
 // have spread around past projections. Used on the player page and in the start/sit tool.
+import { liveParams } from '../lib/query';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAll, usePlayers } from './exploreData';
@@ -93,7 +94,7 @@ export function BoomCard({ pid }: { pid: string }) {
         <div className="td-vals"><label><span>Boom at (× projection)</span><input type="number" step={0.05} value={t.boom} onChange={(e) => save({ ...t, boom: Number(e.target.value) || DEFAULT_T.boom })} /></label><label><span>Bust under (× projection)</span><input type="number" step={0.05} value={t.bust} onChange={(e) => save({ ...t, bust: Number(e.target.value) || DEFAULT_T.bust })} /></label></div>
         <p className="small muted">A boom also needs to be {MIN_GAP[pos] ?? 4}+ points over the projection for a {pos}, and a bust {MIN_GAP[pos] ?? 4}+ points under, so tiny projections don’t swing wildly. Exactly {t.boom}× counts as a boom; exactly {t.bust}× counts as expected. Saved in this browser.</p>
       </details>
-      <p className="small muted">Estimate. Matchup, weather, workload and injuries come through the projection (RotoWire via Sleeper); this adds how his real scores have spread around projections, recent weeks counting more, blended with a typical {pos} spread when his history is short. <Link to={`/players/boom?p=${pid}`}>Start/sit tool ›</Link></p>
+      <p className="small muted">Estimate. Matchup, weather, workload and injuries come through the projection (RotoWire via Sleeper); this adds how his real scores have spread around projections, recent weeks counting more, blended with a typical {pos} spread when his history is short. <Link to={`/kickoff?tab=boom&p=${pid}`}>Start or sit ›</Link></p>
     </section>
   );
 }
@@ -116,7 +117,7 @@ export default function StartSit() {
   const mine = cur?.rosters.find((r) => cur.teams.find((t) => t.rosterId === r.roster_id)?.people.includes(me ?? ''));
   const ids = (sp.get('p') ?? '').split(',').filter(Boolean);
   const a = ids[0] ?? mine?.starters?.[0] ?? rostered[0] ?? null, b = ids[1] ?? null;
-  const setP = (i: number, v: string) => { const n = [a, b]; n[i] = v; setSp({ p: n.filter(Boolean).join(',') }, { replace: true }); };
+  const setP = (i: number, v: string) => { const n = [a, b]; n[i] = v; setSp((prev) => { const q = liveParams(prev); q.set('p', n.filter(Boolean).join(',')); return q; }, { replace: true }); };
   const opts = [...new Set(rostered)].filter((p) => players.data?.[p]).sort((x, y) => playerName(players.data, x).localeCompare(playerName(players.data, y)));
   return (
     <>

@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 import { plural } from '../lib/format';
 // Pick trail: where each draft pick went (original owner → trades → the player taken), the picks each
 // manager holds or traded away, and a redraft of each round by today's values.
@@ -8,8 +9,8 @@ import { useLeague } from '../lib/context';
 import { useMyPerson } from '../lib/gameday';
 import { playerName, playerPositions } from '../lib/allData';
 import { teamPeopleLabel, type SeasonData } from '../lib/model';
-import { parsePick, type MoveEvent } from '../lib/moves';
-import { usePageTab } from '../components/nav';
+import { parsePick, pickName, type MoveEvent } from '../lib/moves';
+import { usePageTab, useResetParams, useTabParam } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
 
@@ -31,7 +32,8 @@ export default function PickTrail() {
   const [sp, setSp] = useSearchParams();
   const [me] = useMyPerson();
   const [tab, bar] = usePageTab([{ key: 'trail', label: 'Pick history' }, { key: 'owner', label: 'By owner' }, { key: 'results', label: 'Draft results' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const reset = useResetParams();
   const chains = useMemo(() => (V.moves.data ? pickChains(V.moves.data.events) : null), [V.moves.data]);
   const cur = current.data;
   const all = V.all.data;
@@ -54,7 +56,7 @@ export default function PickTrail() {
       {bar}
       {tab !== 'owner' && !drafts.length && <div className="card empty">No draft picks recorded from Sleeper yet.</div>}
       {tab !== 'owner' && drafts.length > 0 && <div className="pp-sel">
-        <select aria-label="Draft" value={season} onChange={(e) => setSp({ draft: e.target.value, tab }, { replace: true })}>{drafts.map((d) => <option key={d} value={d}>Draft {d}</option>)}</select>
+        <select aria-label="Draft" value={season} onChange={(e) => reset({ draft: e.target.value, tab, round: null, pick: null })}>{drafts.map((d) => <option key={d} value={d}>Draft {d}</option>)}</select>
         <select aria-label="Round" value={round} onChange={(e) => { set('round', e.target.value); set('pick', null); }}>{rounds.map((r) => <option key={r} value={r}>Round {r}</option>)}</select>
         {tab === 'trail' && <select aria-label="Pick" value={pick ? pl(pick) : ''} onChange={(e) => set('pick', e.target.value)}>{inRound.map((r) => <option key={r.pickNo} value={pl(r)}>Pick {pl(r)}</option>)}</select>}
       </div>}
@@ -70,6 +72,7 @@ function Head() { return <div className="pagehead"><div><div className="eyebrow"
 type Pl = Record<string, import('../lib/sleeper').SPlayer> | undefined;
 
 function Trail({ r, chain, nameAt, players, round, set }: { r: PickRow; chain: { e: MoveEvent; from: number | null; to: number | null }[]; nameAt: (s: string, rid: number | null) => string; players: Pl; round: PickRow[]; set: (k: string, v: string | null) => void }) {
+  const tabKey = useTabParam(); // this page's own tab (its own key when a merged page hosts it)
   const orig = parsePick(r.e.draft!.pick).orig;
   const ranked = [...round].sort((a, b) => b.value - a.value);
   const rank = ranked.indexOf(r) + 1;
@@ -90,7 +93,7 @@ function Trail({ r, chain, nameAt, players, round, set }: { r: PickRow; chain: {
       </div>
       <div className="pt-note">ⓘ {playerName(players, r.pid).split(' ').slice(-1)[0]} ranks {rank === 1 ? 'first' : `#${rank}`} in this round by value today{diff > 0 ? `, ${diff <= 10 ? words[diff] : diff} spot${diff === 1 ? '' : 's'} above his draft position` : diff < 0 ? `, ${-diff <= 10 ? words[-diff] : -diff} spot${diff === -1 ? '' : 's'} below his draft position` : ', right where he was taken'}.</div>
       <p className="muted small">Values: the site’s RosterAudit-based ratings. — means no rating.</p>
-      <div className="ex-links row"><Link to="/players/values">How values work ›</Link><button className="linkbtn" onClick={() => set('tab', 'results')}>All {plural(round.length, 'pick')} ›</button></div>
+      <div className="ex-links row"><Link to="/players/values">How values work ›</Link><button className="linkbtn" onClick={() => set(tabKey, 'results')}>All {plural(round.length, 'pick')} ›</button></div>
     </>
   );
 }
@@ -105,7 +108,7 @@ function Results({ rows, players, sel, nameAt, round, season }: { rows: PickRow[
         <div className="mr-row head pt4"><span>#</span><span>Player</span><span>Pick</span><span>Value</span></div>
         {list.map((x, i) => <div key={x.pickNo} className={`mr-row pt4 ${x === sel ? 'me' : ''}`}><span>{i + 1}</span><span><Link to={`/explore/player/${x.pid}`}>{playerName(players, x.pid)}</Link><small className="muted"> {nameAt(x.season, x.to).split(' ')[0]}</small></span><span>{pl(x)}</span><span>{sort === 'pts' ? Math.round(x.counted) : fv(x.value)}</span></div>)}
       </div>
-      <p className="muted small">Value: today’s estimated trade value (the site’s RosterAudit-based ratings; — means no rating). Points started: what he scored in the drafting team’s lineup while it held him. Full classes on <Link to="/explore/drafts">Draft classes</Link>.</p>
+      <p className="muted small">Value: today’s estimated trade value (the site’s RosterAudit-based ratings; — means no rating). Points started: what he scored in the drafting team’s lineup while it held him. Full classes under <Link to="/draft?tab=history&part=classes">Draft classes</Link>.</p>
     </>
   );
 }
@@ -120,7 +123,7 @@ function Owner({ chains, cur, rows, me, nameAt, players, sp, set }: { chains: Re
   const holder = (a: string) => { const c = chains.get(a); return c?.length ? c[c.length - 1].to : parsePick(a).orig; };
   const mineNow = fut.filter((a) => holder(a) === rid);
   const awayNow = fut.filter((a) => parsePick(a).orig === rid && holder(a) !== rid);
-  const lbl = (a: string) => { const p = parsePick(a); return `${p.season} round ${p.round}`; };
+  const lbl = (a: string) => pickName(a);
   const used = rows.filter((r) => r.to === rid).sort((a, b) => b.season.localeCompare(a.season) || a.pickNo - b.pickNo);
   return (
     <>

@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // The Expendables: players who add little to their own team but would help another one. Player cards with
 // value, usage and the best destinations (who they'd replace and by how much), filters, and a link into the
 // Trade lab with the deal set up.
@@ -13,6 +14,7 @@ import { usePageTab } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
 import { margin, whole } from '../lib/format';
+import { useOnBlock } from '../components/TradeBlockBits';
 
 type Filter = 'all' | 'bench' | 'young' | 'vet' | 'bubble' | 'contender' | 'rebuild' | 'injury' | 'consolidate';
 const FILTERS: [Filter, string][] = [['all', 'All expendables'], ['bench', 'High-value bench'], ['young', 'Blocked young talent'], ['vet', 'Veteran depth'], ['bubble', 'Keeper bubble'], ['contender', 'Contender targets'], ['rebuild', 'Rebuilding targets'], ['injury', 'Injury replacements'], ['consolidate', 'Consolidation candidates']];
@@ -20,10 +22,12 @@ type Pl = Record<string, import('../lib/sleeper').SPlayer> | undefined;
 
 export default function Expendables() {
   const V = useValues();
+  const onBlock = useOnBlock(V.cur?.teams); // players their own owner put on the trade block
   const [me] = useMyPerson();
   const [sp, setSp] = useSearchParams();
-  const [tab, bar] = usePageTab([{ key: 'list', label: 'Players' }, { key: 'team', label: 'By team' }, { key: 'how', label: 'How it works' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  // on the Trade block page the three parts stack (Players, By team, then How it works folded); alone they're tabs
+  const [tab, bar, panel] = usePageTab([{ key: 'list', label: 'Players' }, { key: 'team', label: 'By team', title: 'Spare players by team' }, { key: 'how', label: 'How it works' }]);
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   const cur = V.cur, players = V.players.data, wr = V.moves.data?.wr;
   const posOf = (p: string) => (/^[A-Z]{2,3}$/.test(p) ? ['DEF'] : playerPositions(players, p));
   const usage = useMemo(() => {
@@ -68,32 +72,40 @@ export default function Expendables() {
   const rows = (filter === 'bubble' || filter === 'young' ? list.filter((e) => e.loss <= 1) : exp).filter(pass).sort((a, b) => (b.best?.gain ?? 0) - (a.best?.gain ?? 0));
   const nm = (rid: number) => shortTeam(cur.teams.find((t) => t.rosterId === rid)?.people ?? []);
   const myTeam = cur.teams.find((t) => me && t.people.includes(me));
+  const posSel = (label: string) => <select aria-label={label} value={pos} onChange={(e) => set('pos', e.target.value || null)}><option value="">All positions</option>{['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map((p) => <option key={p}>{p}</option>)}</select>;
   return (
     <>
       <Head />
       <DataStatus states={[V.all, V.players, V.moves]} />
       {bar}
-      {tab !== 'how' && <div className="pp-sel">
-        {tab === 'list' && <select aria-label="Filter" value={filter} onChange={(e) => set('f', e.target.value === 'all' ? null : e.target.value)}>{FILTERS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}
-        <select aria-label="Position" value={pos} onChange={(e) => set('pos', e.target.value || null)}><option value="">All positions</option>{['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map((p) => <option key={p}>{p}</option>)}</select>
-        {tab === 'team' && <select aria-label="Team" value={sp.get('team') ?? String(myTeam?.rosterId ?? cur.teams[0].rosterId)} onChange={(e) => set('team', e.target.value)}>{cur.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>}
-      </div>}
-      {tab === 'list' && (!rows.length ? <div className="card empty">Nobody fits this filter right now.</div> : <div className="sob-mgr">{rows.slice(0, 40).map((e, i) => <Card key={e.pid} e={e} open={(sp.get('p') ?? (i === 0 ? e.pid : '')) === e.pid} toggle={() => set('p', sp.get('p') === e.pid ? '' : e.pid)} val={val} age={age} usage={usage.get(e.pid)} players={players} nm={nm} contender={contender} injured={injured} list={list} posOf={posOf} />)}</div>)}
-      {tab === 'team' && <TeamTab rid={Number(sp.get('team') ?? myTeam?.rosterId ?? cur.teams[0].rosterId)} list={list} exp={exp} val={val} players={players} nm={nm} pos={pos} posOf={posOf} />}
-      {tab === 'how' && <How />}
-      <p className="small muted">Uses this season’s GLDL points per game (weeks on any roster) and today’s rosters (IR and taxi left out). Values: the site’s RosterAudit-based ratings. Suggestions only, never offers. <Link to="/trade-center">Trade Center ›</Link></p>
+      {panel('list', <>
+        <div className="pp-sel">
+          <select aria-label="Filter" value={filter} onChange={(e) => set('f', e.target.value === 'all' ? null : e.target.value)}>{FILTERS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+          {posSel('Position')}
+        </div>
+        {!rows.length ? <div className="card empty">Nobody fits this filter right now.</div> : <div className="sob-mgr">{rows.slice(0, 40).map((e, i) => <Card key={e.pid} e={e} blocked={onBlock(e.owner, e.pid)} open={(sp.get('p') ?? (i === 0 ? e.pid : '')) === e.pid} toggle={() => set('p', sp.get('p') === e.pid ? '' : e.pid)} val={val} age={age} usage={usage.get(e.pid)} players={players} nm={nm} contender={contender} injured={injured} list={list} posOf={posOf} />)}</div>}
+      </>)}
+      {panel('team', <>
+        <div className="pp-sel">
+          <select aria-label="Team" value={sp.get('team') ?? String(myTeam?.rosterId ?? cur.teams[0].rosterId)} onChange={(e) => set('team', e.target.value)}>{cur.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>
+          {posSel(tab === 'team' ? 'Position' : 'Position for the team view')}
+        </div>
+        <TeamTab rid={Number(sp.get('team') ?? myTeam?.rosterId ?? cur.teams[0].rosterId)} list={list} exp={exp} val={val} players={players} nm={nm} pos={pos} posOf={posOf} />
+      </>)}
+      {panel('how', <How />, true)}
+      <p className="small muted">Uses this season’s GLDL points per game (weeks on any roster) and today’s rosters (IR and taxi left out). Values: the site’s RosterAudit-based ratings. Suggestions only, never offers. <Link to="/trade-center?tab=finder">Trade finder ›</Link></p>
     </>
   );
 }
 
-function Head() { return <div className="pagehead"><div><div className="eyebrow"><Link to="/trade-center">Trade Center</Link></div><h1>The Expendables</h1></div></div>; }
+function Head() { return <div className="pagehead"><div><div className="eyebrow"><Link to="/trade-center?tab=block">Trade block</Link></div><h1>The Expendables</h1></div></div>; }
 
-function Card({ e, open, toggle, val, age, usage, players, nm, contender, injured, list, posOf }: { e: Expendable; open: boolean; toggle: () => void; val: (p: string) => number; age: (p: string) => number | null; usage?: { pts: number; weeks: number; starts: number; bench: number }; players: Pl; nm: (r: number) => string; contender: (r: number) => boolean; injured: (r: number, pos: string) => boolean; list: Expendable[]; posOf: (p: string) => string[] }) {
+function Card({ e, blocked, open, toggle, val, age, usage, players, nm, contender, injured, list, posOf }: { e: Expendable; blocked?: boolean; open: boolean; toggle: () => void; val: (p: string) => number; age: (p: string) => number | null; usage?: { pts: number; weeks: number; starts: number; bench: number }; players: Pl; nm: (r: number) => string; contender: (r: number) => boolean; injured: (r: number, pos: string) => boolean; list: Expendable[]; posOf: (p: string) => string[] }) {
   const p = players?.[e.pid]; const pos = posOf(e.pid)[0];
   const dests = e.fits.filter((f) => f.gain >= 1).slice(0, 3);
   return (
     <div className={`card ${open ? 'open' : ''}`}>
-      <button className="sob-mh" onClick={toggle} aria-expanded={open}><span><b>{playerName(players, e.pid)} · {pos}</b><small>{nm(e.owner)} · {e.startPct == null ? 'no weeks yet' : `started ${Math.round(e.startPct * 100)}%`} · value {val(e.pid) ? Math.round(val(e.pid)).toLocaleString() : '—'}</small></span><span className="small">+{whole(e.best?.gain ?? 0)}/wk to {e.best ? nm(e.best.rid) : '—'}</span><em>{open ? '▲' : '▼'}</em></button>
+      <button className="sob-mh" onClick={toggle} aria-expanded={open}><span><b>{playerName(players, e.pid)} · {pos}{blocked && <span className="tag gold ex-block">Owner listed him</span>}</b><small>{nm(e.owner)} · {e.startPct == null ? 'no weeks yet' : `started ${Math.round(e.startPct * 100)}%`} · value {val(e.pid) ? Math.round(val(e.pid)).toLocaleString() : '—'}</small></span><span className="small">+{whole(e.best?.gain ?? 0)}/wk to {e.best ? nm(e.best.rid) : '—'}</span><em>{open ? '▲' : '▼'}</em></button>
       {open && <div className="sob-mb">
         <div className="nm-kv">
           <span>Owner</span><b>{nm(e.owner)}</b>
@@ -108,7 +120,7 @@ function Card({ e, open, toggle, val, age, usage, players, nm, contender, injure
         <h4>Best fits</h4>
         {!dests.length ? <p className="small">No team’s best lineup improves by a point or more.</p> : <div className="card nm-lgl">{dests.map((f) => {
           const back = list.filter((x) => x.owner === f.rid && x.loss <= 1 && val(x.pid) > 0 && Math.abs(val(x.pid) - val(e.pid)) <= Math.max(150, val(e.pid) * 0.3) && e.fits.length).slice(0, 2);
-          return <div key={f.rid} className="nm-lg ex-fit"><span><b>{nm(f.rid)}</b><small>{f.replaces ? `Replaces ${playerName(players, f.replaces)}` : 'Bench depth'}{f.starts ? ' · would start' : ''}{contender(f.rid) ? ' · contender' : ' · rebuilding'}{injured(f.rid, pos) ? ` · injured ${pos} starter` : ''}</small>{back.length > 0 && <small>Could send back: {back.map((x) => `${playerName(players, x.pid)} (${Math.round(val(x.pid)).toLocaleString()})`).join(', ')}</small>}</span><span className="small">cost ~{val(e.pid) ? Math.round(val(e.pid)).toLocaleString() : '—'}</span><Link to={`/trade-lab?a=${e.owner}&b=${f.rid}&give=${e.pid}`}>+{margin(f.gain)} ›</Link></div>;
+          return <div key={f.rid} className="nm-lg ex-fit"><span><b>{nm(f.rid)}</b><small>{f.replaces ? `Replaces ${playerName(players, f.replaces)}` : 'Bench depth'}{f.starts ? ' · would start' : ''}{contender(f.rid) ? ' · contender' : ' · rebuilding'}{injured(f.rid, pos) ? ` · injured ${pos} starter` : ''}</small>{back.length > 0 && <small>Could send back: {back.map((x) => `${playerName(players, x.pid)} (${Math.round(val(x.pid)).toLocaleString()})`).join(', ')}</small>}</span><span className="small">cost ~{val(e.pid) ? Math.round(val(e.pid)).toLocaleString() : '—'}</span><Link to={`/trade-center?tab=calc&lab-a=${e.owner}&lab-b=${f.rid}&lab-give=${e.pid}`}>+{margin(f.gain)} ›</Link></div>;
         })}</div>}
       </div>}
     </div>
@@ -123,7 +135,7 @@ function TeamTab({ rid, list, exp, val, players, nm, pos, posOf }: { rid: number
       <h2 className="ww-h">{nm(rid)} could move</h2>
       {!mine.length ? <div className="card empty">Nobody on this roster is expendable right now.</div> : <div className="card nm-lgl">{mine.map((e) => <div key={e.pid} className="nm-lg"><span><b>{playerName(players, e.pid)}</b><small>value {val(e.pid) ? Math.round(val(e.pid)).toLocaleString() : '—'} · best fit {e.best ? nm(e.best.rid) : '—'}</small></span><span /><em>+{whole(e.best?.gain ?? 0)}</em></div>)}</div>}
       <h2 className="ww-h">Other teams’ expendables that would help {nm(rid)}</h2>
-      {!wanted.length ? <div className="card empty">None would add 2+ points a week.</div> : <div className="card nm-lgl">{wanted.slice(0, 15).map((e) => { const f = e.fits.find((x) => x.rid === rid)!; return <div key={e.pid} className="nm-lg"><span><b>{playerName(players, e.pid)}</b><small>{nm(e.owner)} · {f.replaces ? `replaces ${playerName(players, f.replaces)}` : 'depth'}</small></span><span className="small">value {val(e.pid) ? Math.round(val(e.pid)).toLocaleString() : '—'}</span><Link to={`/trade-lab?a=${e.owner}&b=${rid}&give=${e.pid}`}>+{margin(f.gain)} ›</Link></div>; })}</div>}
+      {!wanted.length ? <div className="card empty">None would add 2+ points a week.</div> : <div className="card nm-lgl">{wanted.slice(0, 15).map((e) => { const f = e.fits.find((x) => x.rid === rid)!; return <div key={e.pid} className="nm-lg"><span><b>{playerName(players, e.pid)}</b><small>{nm(e.owner)} · {f.replaces ? `replaces ${playerName(players, f.replaces)}` : 'depth'}</small></span><span className="small">value {val(e.pid) ? Math.round(val(e.pid)).toLocaleString() : '—'}</span><Link to={`/trade-center?tab=calc&lab-a=${e.owner}&lab-b=${rid}&lab-give=${e.pid}`}>+{margin(f.gain)} ›</Link></div>; })}</div>}
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // Playoff picture: the race for each division's playoff spots as of any week, who each manager should root
 // for, plain-English clinch and elimination lines, "what if they lose", and a side-by-side tiebreaker check.
 import { useMemo, useState } from 'react';
@@ -10,7 +11,7 @@ import { analyze, describe, type Lit, type Picture } from '../lib/playoffPicture
 import { rulesForSeason, ruleHref } from '../data/seasonRules';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
-import { usePageTab } from '../components/nav';
+import { usePageTab, useResetParams } from '../components/nav';
 import { whole, plural } from '../lib/format';
 
 const pc = (x: number) => (x > 0 && x < 0.005 ? '<1%' : x < 1 && x > 0.995 ? '>99%' : `${Math.round(x * 100)}%`);
@@ -20,7 +21,8 @@ export default function PlayoffPicture() {
   const [sp, setSp] = useSearchParams();
   const [me] = useMyPerson();
   const [tab, bar] = usePageTab([{ key: 'scen', label: 'Scenarios' }, { key: 'stand', label: 'Standings' }]);
-  const set = (k: string, v: string | null) => setSp((prev) => { const n = new URLSearchParams(prev); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const reset = useResetParams();
+  const set = (k: string, v: string | null) => setSp((prev) => { const n = liveParams(prev); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   const seasons = (all.data?.seasons ?? []).filter((s) => all.data!.games.some((g) => g.season === s.season && g.type === 'regular'));
   const season = sp.get('season') ?? seasons[0]?.season ?? '';
   const sd = seasons.find((s) => s.season === season);
@@ -31,7 +33,8 @@ export default function PlayoffPicture() {
     const regW = regularWeeks(sd.league);
     const lastDone = Math.max(0, ...done.map((g) => g.weeks[0]));
     const future: Remaining[] = [];
-    for (let w = lastDone + 1; w <= regW; w++) for (const p of pairWeek(sd, w, all.data.raw[season]?.raw[w] ?? [])) future.push({ a: p.a.key, b: p.b.key, week: w });
+    const sched = all.data.sched?.[season] ?? all.data.raw[season]?.raw ?? {};
+    for (let w = lastDone + 1; w <= regW; w++) for (const p of pairWeek(sd, w, sched[w] ?? [])) future.push({ a: p.a.key, b: p.b.key, week: w });
     return { done, regW, lastDone, future };
   }, [all.data, sd, season]);
   if (!all.data || !sd || !inp) return <><Head />{all.data ? <div className="card empty">No regular-season games yet.</div> : <Skeleton rows={4} h={60} />}</>;
@@ -55,13 +58,13 @@ export default function PlayoffPicture() {
       <Head>{<DataStatus states={[all]} />}</Head>
       {bar}
       <div className="pp-sel">
-        <select aria-label="Season" value={season} onChange={(e) => setSp({ season: e.target.value, tab }, { replace: true })}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
+        <select aria-label="Season" value={season} onChange={(e) => reset({ season: e.target.value, tab })}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
         <select aria-label="Week" value={wk} onChange={(e) => set('week', e.target.value)}>{Array.from({ length: Math.min(inp.lastDone + 1, inp.regW) }, (_, i) => i + 1).map((w) => <option key={w} value={w}>Before Week {w}</option>)}</select>
       </div>
-      {!inp.future.length && wk === inp.regW && <p className="muted small">The {season} regular season is over; this shows the race before the final week. Pick any week to rewind. <Link to="/brackets">See the bracket ›</Link></p>}
+      {!inp.future.length && wk === inp.regW && <p className="muted small">The {season} regular season is over; this shows the race before the final week. Pick any week to rewind. <Link to={`/league?tab=bracket&season=${season}`}>See the bracket ›</Link></p>}
       {tab === 'stand' ? <StandingsAsOf teams={teams} played={played} divs={divs} nm={nm} cut={cut} byeCut={byeCut} h2h={h2h} wk={wk} />
         : <Scenarios key={`${season}-${wk}`} teams={teams} played={played} remaining={remaining} cut={cut} byeCut={byeCut} h2h={h2h} divs={divs} div={div} focus={focus} nm={nm} tm={tm} set={set} season={season} divisional={divisional} />}
-      <p className="small"><Link to="/explore/byes">Does a bye help? See the bye week effect ›</Link></p>
+      <p className="small"><Link to="/hall?tab=titles&part=byes">Does a bye help? See the bye week effect ›</Link></p>
     </>
   );
 }

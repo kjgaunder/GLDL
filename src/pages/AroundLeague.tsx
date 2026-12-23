@@ -1,10 +1,11 @@
-import { margin, plural } from '../lib/format';
+import { liveParams } from '../lib/query';
+import { margin, plural, scoreLine } from '../lib/format';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAll, useMoves, usePlayers } from './exploreData';
 import { useAssets } from './TradeLab';
 import { playerName, playerPositions, type AllData, type MovesData } from '../lib/allData';
-import { regularWeeks, teamPeopleLabel, type Game, type SeasonData } from '../lib/model';
+import { regularWeeks, teamPeopleLabel, shortTeam, type Game, type SeasonData } from '../lib/model';
 import type { SPlayer } from '../lib/sleeper';
 import { closeGames, closeRecord, core, coreAge, deadWeight, draftClass, gradeClasses, leagueMvps, startsFor, weeklyMvps, windowLabel, type StoryCtx } from '../lib/seasonStories';
 import { teamStrength } from './Rosters';
@@ -12,6 +13,7 @@ import { isFixtureMode } from '../lib/fixtures';
 import { AwardsPanel } from './Insights';
 import { DataStatus, matchupLink, h2hLink } from '../components/ui';
 import { Skeleton, TeamBadge, Fold } from '../components/kit';
+import { forSeason } from '../lib/stories';
 
 const f1 = (x: number) => margin(x), f2 = (x: number) => margin(x);
 const pctS = (x: number | null) => (x == null ? '—' : `${Math.round(x * 100)}%`);
@@ -40,20 +42,24 @@ export default function AroundLeague() {
   const team = (rid: number) => S.sd?.teams.find((t) => t.rosterId === rid);
   const rid = Number(sp.get('team') ?? S.sd?.teams[0]?.rosterId ?? 0);
   const tab = sp.get('tab') ?? 'league';
-  const set = (k: string, v: string) => setSp((prev) => { const n = new URLSearchParams(prev); n.set(k, v); return n; }, { replace: true });
+  const nav = useNavigate();
+  const set = (k: string, v: string) => setSp((prev) => { const n = liveParams(prev); n.set(k, v); return n; }, { replace: true });
+  // one team's season report lives on its team page now (audit, Dec 2026): old report links land there
+  if (tab === 'report' && season && rid) return <Navigate to={`/team/${season}/${rid}?tab=report`} replace />;
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow">Around the League</div><h1>Around the League</h1></div><DataStatus states={S.states} /></div>
+      <div className="pagehead"><div><div className="eyebrow">{season ? `${season} season · Stories` : "Stories"}</div><h1>Around the League</h1></div><DataStatus states={S.states} /></div>
+      <p className="purpose">The whole league’s season: award races, storylines and league-wide reports. One team’s own season report and its Wrapped are on that team’s page.</p>
       <div className="chips" style={{ alignItems: 'center' }}>
-        <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value)}>{all.data?.seasons.map((s) => <option key={s.season}>{s.season}</option>)}</select>
+        <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value)} data-page-season>{all.data?.seasons.map((s) => <option key={s.season}>{s.season}</option>)}</select>
         <select aria-label="Team" value={rid} onChange={(e) => set('team', e.target.value)}>{S.sd?.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>
-        {S.sd && <Link className="btn ghost" to={`/wrapped/${season}/${rid}`}>{S.partial ? 'Season so far' : 'Season Wrapped'} ›</Link>}
+        {S.sd && team(rid) && <Link className="btn ghost" to={`/team/${season}/${rid}?tab=report`}>{shortTeam(team(rid)!.people)}’s season report ›</Link>}
+        {S.sd && team(rid) && <Link className="btn ghost" to={`/wrapped/${season}/${rid}`}>{shortTeam(team(rid)!.people)}’s {S.partial ? 'season so far' : 'Wrapped'} ›</Link>}
       </div>
-      <div className="chips" role="tablist" style={{ marginTop: 6 }}>{[['league', 'League-wide'], ['report', team(rid) ? `${teamPeopleLabel(team(rid)!.people)}’s season report` : 'Season report']].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => set('tab', k)}>{l}</button>)}</div>
       {S.partial && S.lastWeek > 0 && <p className="muted small">Season in progress: through Week {S.lastWeek}. Stories cover completed regular-season games only.</p>}
-      {tab === 'league' && <section><AwardsPanel /></section>}
+      <section><AwardsPanel season={season} /></section>
       {!S.ctx ? <Skeleton rows={8} /> : !S.hasLineups ? <NoLineups season={season} />
-        : tab === 'league' ? <LeagueWide S={S} pick={(r) => { set('team', String(r)); set('tab', 'report'); }} /> : <SeasonReport S={S} rid={rid} />}
+        : <LeagueWide S={S} pick={(r) => nav(`/team/${season}/${r}?tab=report`)} />}
     </>
   );
 }
@@ -148,7 +154,7 @@ export function useCards(S: S, rid: number): Card[] | null {
     cards.push({ key: 'mvp', title: 'Weekly MVPs', big: mv.most ? String(mv.most.weeks) : '—', headline: mv.most ? `${nm(mv.most.pid)} led the team ${plural(mv.most.weeks, 'time')}` : 'No weeks played',
       body: <MvpBody mv={mv} league={leagueMvps(c)} nm={nm} tn={(r) => teamPeopleLabel(S.sd!.teams.find((t) => t.rosterId === r)?.people ?? [])} rid={rid} /> });
     cards.push({ key: 'wire', title: 'Down to the wire', big: `${cr.w}–${cr.l}${cr.t ? `–${cr.t}` : ''}`, headline: cr.games.length ? `${cr.w}–${cr.l} in games decided by under 10` : 'No games decided by under 10',
-      body: <><ul className="small">{cr.games.map((x) => <li key={x.g.id}><Link to={matchupLink(c.season, x.g.weeks[0], x.g.id.split('-').pop()!)}><b className={x.r === 'W' ? 'up' : x.r === 'L' ? 'down' : ''}>{x.r}</b> Wk {x.g.weeks[0]} vs {teamPeopleLabel((x.g.a.rosterId === rid ? x.g.b : x.g.a).people)}: {f2((x.g.a.rosterId === rid ? x.g.a : x.g.b).points)}–{f2((x.g.a.rosterId === rid ? x.g.b : x.g.a).points)} · margin {f2(x.margin)}</Link> · <Link to={h2hLink(x.g.a.people, x.g.b.people)}>H2H</Link></li>)}</ul><p className="muted small">Final scores, margin strictly under 10.00.</p></> });
+      body: <><ul className="small">{cr.games.map((x) => <li key={x.g.id}><Link to={matchupLink(c.season, x.g.weeks[0], x.g.id.split('-').pop()!)}><b className={x.r === 'W' ? 'up' : x.r === 'L' ? 'down' : ''}>{x.r}</b> Wk {x.g.weeks[0]} vs {teamPeopleLabel((x.g.a.rosterId === rid ? x.g.b : x.g.a).people)}: {(() => { const L = scoreLine((x.g.a.rosterId === rid ? x.g.a : x.g.b).points, (x.g.a.rosterId === rid ? x.g.b : x.g.a).points); return `${L.pair} · margin ${L.margin}`; })()}</Link> · <Link to={h2hLink(x.g.a.people, x.g.b.people)}>H2H</Link></li>)}</ul><p className="muted small">Final scores, margin strictly under 10.00.</p></> });
     { const mine = dc.rows.filter((r) => r.to === rid); const plr = dc.rows.filter((r) => !['K', 'DEF'].includes(c.pos(r.pid))); const sc = plr.filter((r) => r.surplus != null);
       const steal = [...sc].sort((a, b) => b.surplus! - a.surplus!)[0], bust = [...sc].sort((a, b) => a.surplus! - b.surplus!)[0], top = [...plr].sort((a, b) => b.pts - a.pts)[0];
       const won = [steal?.to === rid && ['Steal of the draft', steal], top?.to === rid && ['Top-scoring pick', top], bust?.to === rid && ['Bust of the draft', bust]].filter(Boolean) as [string, typeof steal][];
@@ -305,8 +311,8 @@ export function aroundItems(all: AllData, moves: MovesData | undefined, players?
   if (cold && cold.n >= 3) out.push({ tag: 'Streak', text: `${nmT(cold.t)} has lost ${cold.n} in a row`, to: `/team/${sd.season}/${cold.t.rosterId}` });
   const recs = sd.teams.map((t) => ({ t, r: closeRecord(closeGames(c), t.rosterId) })).filter((x) => x.r.games.length >= 2);
   const clutch = [...recs].sort((a, b) => b.r.w - b.r.l - (a.r.w - a.r.l))[0]; const unlucky = [...recs].sort((a, b) => a.r.w - a.r.l - (b.r.w - b.r.l))[0];
-  if (clutch && clutch.r.w > clutch.r.l) out.push({ tag: 'Clutch', text: `${nmT(clutch.t)} is ${clutch.r.w}–${clutch.r.l} in games decided by under 10`, to: `/league/around?team=${clutch.t.rosterId}&tab=report` });
-  if (unlucky && unlucky !== clutch && unlucky.r.l > unlucky.r.w) out.push({ tag: 'Heartbreak', text: `${nmT(unlucky.t)} has lost ${plural(unlucky.r.l, 'game')} by under 10`, to: `/league/around?team=${unlucky.t.rosterId}&tab=report` });
+  if (clutch && clutch.r.w > clutch.r.l) out.push({ tag: 'Clutch', text: `${nmT(clutch.t)} is ${clutch.r.w}–${clutch.r.l} in games decided by under 10`, to: `/team/${sd.season}/${clutch.t.rosterId}?tab=report` });
+  if (unlucky && unlucky !== clutch && unlucky.r.l > unlucky.r.w) out.push({ tag: 'Heartbreak', text: `${nmT(unlucky.t)} has lost ${plural(unlucky.r.l, 'game')} by under 10`, to: `/team/${sd.season}/${unlucky.t.rosterId}?tab=report` });
   const pa = [...sd.teams].sort((a, b) => b.pa - a.pa)[0];
   if (pa) out.push({ tag: 'Season', text: `Nobody has faced tougher opponents than ${teamPeopleLabel(pa.people)}: ${f2(pa.pa)} points against`, to: `/team/${sd.season}/${pa.rosterId}` });
   return out;
@@ -315,7 +321,7 @@ export function aroundItems(all: AllData, moves: MovesData | undefined, players?
 export function AroundHighlights({ all, moves, players }: { all?: AllData; moves?: MovesData; players?: Record<string, SPlayer> }) {
   const [k, setK] = useState(0);
   const [paused, setPaused] = useState(false);
-  const items = useMemo(() => (all ? aroundItems(all, moves, players) : []), [all, moves, players]);
+  const items = useMemo(() => (all ? [...aroundItems(all, moves, players), ...forSeason({ all, moves, players }, all.seasons[0].season).slice(0, 4).map((s) => ({ tag: 'Storyline', text: s.text, to: s.to ?? '/league/around' }))] : []), [all, moves, players]);
   useEffect(() => { if (items.length < 2 || paused) return; const t = setInterval(() => setK((x) => (x + 1) % items.length), 6000); return () => clearInterval(t); }, [items.length, paused]);
   if (!items.length) return null;
   const it = items[k % items.length];

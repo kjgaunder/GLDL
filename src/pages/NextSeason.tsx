@@ -24,7 +24,7 @@ export default function NextSeason() {
     <>
       <div className="pagehead"><div><div className="eyebrow">{season} season</div><h1>Next season</h1></div></div>
       <section>
-        <div className="sechead"><h2>{season} schedule</h2>{s ? <span className="tag conf">official</span> : null}</div>
+        <div className="sechead"><h2>{season} schedule</h2>{s ? <span className="tag conf"> official</span> : null}</div>
         {sched.loading && !s ? <Skeleton rows={3} /> : !s ? (
           <div className="card pad small">Not published yet. Officials build it after the annual meeting (<Link to="/rules/C2">C2</Link>), then it appears here week by week. Until then, the expected opponents below show who everyone plays.</div>
         ) : revealed === 0 ? (
@@ -50,7 +50,7 @@ export default function NextSeason() {
         )}
       </section>
       <ExpectedFromLeague />
-      <p className="small"><Link to="/rivals">Rivalry Week: every rival pair and their history ›</Link></p>
+      <p className="small"><Link to="/explore/h2h#rivals">Rivalry Week: every rival pair and their history ›</Link></p>
     </>
   );
 }

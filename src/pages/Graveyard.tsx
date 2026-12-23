@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // Championship Graveyard: the best GLDL teams that didn't win the title. Ranked by a season-adjusted rating,
 // with a card for each team (record, seed, best players, best week, how it ended, the missed chance) and
 // "what if" checks against the other playoff teams that week.
@@ -14,7 +15,7 @@ import { gameHref } from '../lib/gameLink';
 import { usePageTab } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
-import { margin, vsScore, whole, pct } from '../lib/format';
+import { margin, whole, pct, scoreLine } from '../lib/format';
 
 type Key = 'rating' | 'pct' | 'avg' | 'allPlay' | 'diff' | 'maxPf' | 'rel' | 'seed' | 'sd';
 const SORTS: [Key, string][] = [['rating', 'Graveyard rating'], ['pct', 'Win %'], ['avg', 'Points per game'], ['rel', 'vs league average'], ['allPlay', 'All-play win %'], ['diff', 'Point differential'], ['maxPf', 'Best possible points'], ['seed', 'Playoff seed'], ['sd', 'Consistency']];
@@ -26,7 +27,7 @@ export default function Graveyard() {
   const players = usePlayers();
   const [sp, setSp] = useSearchParams();
   const [tab, bar] = usePageTab([{ key: 'rank', label: 'Rankings' }, { key: 'cats', label: 'Categories' }, { key: 'how', label: 'How it’s rated' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   const posOf = (pid: string) => (/^[A-Z]{2,3}$/.test(pid) ? ['DEF'] : playerPositions(players.data, pid));
   const ts = useMemo(() => (all.data && players.data ? memoOn([all.data, players.data], 'teamSeasons', () => teamSeasons(all.data!.seasons, all.data!.games, all.data!.raw, posOf)) : null), [all.data, players.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const S = useMemo(() => (ts ? strength(ts) : null), [ts]);
@@ -58,7 +59,7 @@ export default function Graveyard() {
 function Head() { return <div className="pagehead"><div><div className="eyebrow"><Link to="/hall">League history</Link></div><h1>Championship Graveyard</h1></div></div>; }
 type Str = ReturnType<typeof strength>;
 const val = (t: TeamSeason, k: Key, S: Str): number => k === 'rating' ? S.get(t)!.score : k === 'pct' ? t.pct : k === 'avg' ? t.avg : k === 'rel' ? t.relAvg : k === 'allPlay' ? t.allPlay : k === 'diff' ? t.diff / Math.max(1, t.games) : k === 'maxPf' ? (t.maxPf ?? -1) / Math.max(1, t.games) : k === 'seed' ? -(t.seed ?? 99) : -t.sd;
-const show = (t: TeamSeason, k: Key, S: Str) => k === 'rating' ? String(S.get(t)!.score) : k === 'pct' ? pct(t.pct) : k === 'avg' ? whole(t.avg) : k === 'rel' ? `${t.relAvg >= 1 ? '+' : '−'}${Math.abs(Math.round((t.relAvg - 1) * 100))}%` : k === 'allPlay' ? pct(t.allPlay) : k === 'diff' ? `${t.diff >= 0 ? '+' : '−'}${whole(Math.abs(t.diff))}` : k === 'maxPf' ? (t.maxPf == null ? '—' : whole(t.maxPf)) : k === 'seed' ? (t.seed == null ? '—' : `No. ${t.seed}`) : whole(t.sd);
+const show = (t: TeamSeason, k: Key, S: Str) => k === 'rating' ? String(S.get(t)!.score) : k === 'pct' ? pct(t.pct) : k === 'avg' ? whole(t.avg) : k === 'rel' ? `${t.relAvg >= 1 ? '+' : '−'}${Math.abs(Math.round((t.relAvg - 1) * 100))}%` : k === 'allPlay' ? pct(t.allPlay) : k === 'diff' ? `${t.diff >= 0 ? '+' : '−'}${margin(Math.abs(t.diff))}` : k === 'maxPf' ? (t.maxPf == null ? '—' : whole(t.maxPf)) : k === 'seed' ? (t.seed == null ? '—' : `No. ${t.seed}`) : whole(t.sd);
 
 function Rankings({ rows, S, all, raw, players, posOf, sort, setSort }: { rows: TeamSeason[]; S: Str; all: TeamSeason[]; raw: AllData['raw']; players: Pl; posOf: (p: string) => string[]; sort: Key; setSort: (k: Key) => void }) {
   const [asc, setAsc] = useState(false);
@@ -117,8 +118,8 @@ function SeasonCard({ t, S, all, raw, players, posOf }: { t: TeamSeason; S: Str;
       {bestWeek && <p><b>Best week:</b> Week {bestWeek.week}, {whole(bestWeek.pts)} points.</p>}
       {e && me && opp ? <div className="bye-wi">
         <h4>How it ended</h4>
-        <p>{e.label} · Week {e.weeks.join('–')}: <Link to={gameHref(e, (A?.raw ?? {})[t.season]?.raw)}>{vsScore(me.points, opp.points)}–{vsScore(opp.points, me.points)}</Link> to {teamPeopleLabel(opp.people)}, by {margin(opp.points - me.points)}.</p>
-        {missed && <p className="sob-say need">{missed.gain > opp.points - me.points ? `The best legal lineup that week scored ${whole(missed.opt)}, enough to win by ${margin(missed.opt - opp.points)}. Biggest missed opportunity.` : missed.gain > 0.005 ? `The best legal lineup scored ${whole(missed.opt)}, still ${margin(opp.points - missed.opt)} short.` : 'They started the best lineup they had.'}</p>}
+        <p>{e.label} · Week {e.weeks.join('–')}: <Link to={gameHref(e, (A?.raw ?? {})[t.season]?.raw)}>{scoreLine(me.points, opp.points).pair}</Link> to {teamPeopleLabel(opp.people)}, by {scoreLine(me.points, opp.points).margin}.</p>
+        {missed && <p className="sob-say need">{(() => { const sl = scoreLine(missed.opt, opp.points); return missed.gain > opp.points - me.points ? `The best legal lineup that week scored ${sl.a} to their ${sl.b}, enough to win by ${sl.margin}. Biggest missed opportunity.` : missed.gain > 0.005 ? `The best legal lineup scored ${sl.a} to their ${sl.b}, still ${sl.margin} short.` : 'They started the best lineup they had.'; })()}</p>}
         {rivals.length > 0 && <p className="small"><b>What if (hypothetical):</b> that week’s {whole(me.points)} would have beaten {beat} of the {rivals.length} other playoff teams.</p>}
         {later.length > 0 && <p className="small"><b>Later rounds (hypothetical):</b> {later.map((g) => { const o = g.a.key === opp.key ? g.b : g.a; const m = (A?.raw ?? {})[t.season]?.raw[g.weeks[0]]?.find((x) => x.roster_id === t.rosterId); const mine = m ? m.custom_points ?? m.points ?? null : null; return mine == null || !m?.starters?.length ? `${g.label}: no lineup recorded` : `${g.label}: their lineup scored ${whole(mine)} vs ${shortTeam(o.people)}’s ${whole(o.points)} (${mine > o.points ? 'would have won' : 'would have lost'})`; }).join('; ')}.</p>}
       </div> : !t.playoff ? <p className="sob-say">Missed the playoffs{all.some((x) => x.season === t.season && x.playoff && x.pf < t.pf) ? `, while outscoring ${all.filter((x) => x.season === t.season && x.playoff && x.pf < t.pf).length} playoff team(s)` : ''}.</p> : null}

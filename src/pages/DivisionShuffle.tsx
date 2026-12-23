@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // Division shuffle: swap two teams' divisions with every score and record kept, and see who makes the
 // playoffs. Hypothetical only; real standings never change.
 import { useMemo, useState } from 'react';
@@ -13,7 +14,7 @@ export default function DivisionShuffle() {
   const all = useAll();
   const [sp, setSp] = useSearchParams();
   const [tab, bar] = usePageTab([{ key: 'swap', label: 'Try a swap' }, { key: 'splits', label: 'All splits' }, { key: 'rules', label: 'Rules' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   const seasons = (all.data?.seasons ?? []).filter((s) => Number(s.season) >= DIVISIONAL_FROM && all.data!.games.some((g) => g.season === s.season && g.type === 'regular' && g.final));
   const season = sp.get('season') ?? seasons[0]?.season ?? '';
   const sd = seasons.find((s) => s.season === season);
@@ -59,7 +60,7 @@ function Swap({ ctx, reg, base, d1, d2, nm, a, b, set }: { ctx: Ctx; reg: Ctx['r
         {!ins.length && !outs.length ? <p className="sob-say">Same six playoff teams.{[...alt.byeKeys].some((k) => !base.byeKeys.has(k)) ? ` The bye moves to ${[...alt.byeKeys].filter((k) => !base.byeKeys.has(k)).map((k) => nm(k)).join(' and ')}.` : ''}</p> :
           <div className="ds-io">{ins.map((k) => <div key={k} className="in"><b>IN</b><span>{nm(k)}</span><small>{rec(k, alt)}</small></div>)}{outs.map((k) => <div key={k} className="out"><b>OUT</b><span>{nm(k)}</span><small>{rec(k, alt)}</small></div>)}</div>}
         {[1, 2].map((d) => <DivTable key={d} d={d} alt={alt} base={base} nm={nm} cut={ctx.cut} />)}
-        <div className="sob-h"><Link to="/brackets">Compare with the real bracket ›</Link><button className="linkish" onClick={() => { setRun(false); set('a', null); set('b', null); }}>Reset swap</button></div>
+        <div className="sob-h"><Link to="/league?tab=bracket">Compare with the real bracket ›</Link><button className="linkish" onClick={() => { setRun(false); set('a', null); set('b', null); }}>Reset swap</button></div>
       </>}
     </>
   );

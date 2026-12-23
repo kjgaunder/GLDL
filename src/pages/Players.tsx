@@ -1,4 +1,4 @@
-import { dp, plural } from '../lib/format';
+import { plural, num } from '../lib/format';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useValues } from './valueData';
@@ -45,11 +45,11 @@ export default function PlayersHub() {
         {loading && !vals ? <Skeleton rows={8} /> : !vals ? <div className="card empty">Values need Sleeper’s season stats, which didn’t load.</div> : (
           <DataTable rows={top} rowKey={(v) => v.pid} initial={{ key: 'value', dir: 'desc' }} cols={[
             { key: 'rk', label: '#', render: (_v, i) => <span className="rk">{i + 1}</span> },
-            { key: 'name', label: 'Player', value: (v) => playerName(players.data, v.pid), render: (v) => <span><span className={`pos ${v.pos}`}>{v.pos}</span> <Link to={`/explore/player/${v.pid}`}>{playerName(players.data, v.pid)}</Link>{v.rookie && <span className="tag rookie">ROOKIE</span>}</span> },
+            { key: 'name', label: 'Player', value: (v) => playerName(players.data, v.pid), render: (v) => <span><span className={`pos ${v.pos}`}>{v.pos}</span> <Link to={`/explore/player/${v.pid}`}>{playerName(players.data, v.pid)}</Link>{v.rookie && <span className="tag rookie"> ROOKIE</span>}</span> },
             { key: 'owner', label: 'Team', value: (v) => owner.get(v.pid)?.label, render: (v) => { const o = owner.get(v.pid)!; return <Link to={`/team/${cur!.season}/${o.rid}`} className="who" style={{ color: 'inherit', textDecoration: 'none' }}><TeamBadge people={o.people} size="sm" /><span className="hide-m">{teamPeopleLabel(o.people)}</span></Link>; } },
             { key: 'age', label: 'Age', num: true, value: (v) => v.age ?? null, render: (v) => v.age ?? '—' },
-            { key: 'ppg', label: 'PPG', num: true, value: (v) => v.ppg, render: (v) => (v.games ? v.ppg.toFixed(dp()) : '—'), info: 'Points per game in GLDL scoring, this season blended with last.' },
-            { key: 'par', label: '+Repl', num: true, value: (v) => v.par, render: (v) => (v.basis === 'production' ? `${v.par >= 0 ? '+' : ''}${v.par.toFixed(dp())}` : '—'), hideMobile: true, info: 'Points per game above a replacement-level starter at his position in a GLDL-sized league.' },
+            { key: 'ppg', label: 'PPG', num: true, value: (v) => v.ppg, render: (v) => (v.games ? num(v.ppg) : '—'), info: 'Points per game in GLDL scoring, this season blended with last.' },
+            { key: 'par', label: '+Repl', num: true, value: (v) => v.par, render: (v) => (v.basis === 'production' ? `${v.par >= 0 ? '+' : ''}${num(v.par)}` : '—'), hideMobile: true, info: 'Points per game above a replacement-level starter at his position in a GLDL-sized league.' },
             { key: 'value', label: 'Value', num: true, value: (v) => v.value, render: (v) => <span className="pbar"><i style={{ width: `${Math.min(100, v.value / (top[0]?.value || 1) * 100)}%` }} /><b>{Math.round(v.value)}</b></span>, info: 'Season points above replacement, adjusted for age. An estimate for comparing players, not a promise.' },
             { key: 'basis', label: 'Based on', value: (v) => v.basis, render: (v) => <span className="muted" style={{ fontSize: 12 }}>{v.basis === 'production' ? `${plural(v.games, 'game')} played` : 'Sleeper’s rank (too few games)'}</span>, hideMobile: true, info: 'What this player’s value comes from: his GLDL points in the games he has played, or, for rookies and players with too few games, Sleeper’s player ranking instead.' },
           ]} />

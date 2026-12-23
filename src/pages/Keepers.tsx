@@ -1,7 +1,7 @@
-import { PlayerRow, usePageTab, PLink } from '../components/nav';
+import { PlayerRow, usePageTab, Embedded, PLink } from '../components/nav';
 import { useMyPerson } from '../lib/gameday';
 import { whole } from '../lib/format';
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, backendReady, teamIdFor, type KeeperRow } from '../lib/backend';
 import { useAsync } from '../lib/hooks';
@@ -16,11 +16,8 @@ import { useUpcomingSeason } from './Owners';
 import type { SPlayer } from '../lib/sleeper';
 import { useValues } from './valueData';
 
-import { MAX_KEEPERS } from '../lib/keeperRules';
-import { D1 } from '../lib/rosterAudit';
-export { MAX_KEEPERS };
-// the D1 position limits, from the one place they're defined
-const POS_LIMIT: Record<string, number> = { QB: D1.QB, K: D1.K, DEF: D1.DEF };
+import { MAX_KEEPERS, POS_LIMIT, suggestKeepers } from '../lib/keeperRules';
+export { MAX_KEEPERS, suggestKeepers };
 
 /** Warnings for a keeper list, checked against the team's current Sleeper roster. */
 export function keeperWarnings(ids: string[], roster: string[], players: Record<string, SPlayer> | undefined, name: (id: string) => string = (x) => x): string[] {
@@ -51,30 +48,18 @@ function useKeeperData() {
   return { cur: current.data, season, players, deadline, rows, states: [current, players, rows] };
 }
 
-/** Suggested keepers for one roster: the best MAX_KEEPERS by long-term value within the QB limit. Kickers and
- *  defenses are rated on their own scale, so they are never auto-kept; teams re-add them in the draft or free agency. */
-export function suggestKeepers(ids: string[], dyn: (id: string) => number, pos: (id: string) => string, keepSpecialists = false) {
-  const ranked = [...ids].sort((a, b) => dyn(b) - dyn(a));
-  const keep: string[] = []; const n: Record<string, number> = {};
-  for (const id of ranked) {
-    const p = pos(id);
-    if (!keepSpecialists && (p === 'K' || p === 'DEF')) continue;
-    if (keep.length >= MAX_KEEPERS) break;
-    if (POS_LIMIT[p] && (n[p] ?? 0) >= POS_LIMIT[p]) continue;
-    keep.push(id); n[p] = (n[p] ?? 0) + 1;
-  }
-  return { ranked, keep, cut: ranked.filter((id) => !keep.includes(id)) };
-}
 
 /** Keeper tracker. Cuts happen in Sleeper (D2), so nothing is submitted here: the page shows where every roster stands
  *  against the 20-player limit, suggested keepers by long-term value, and who is likely to be cut league-wide. */
+const KeeperCuts = lazy(() => import('./KeeperCuts'));
+
 export default function Keepers() {
   const { current } = useLeague();
   const players = usePlayers();
   const V = useValues();
   const season = useUpcomingSeason();
   const cur = current.data;
-  const [tab, bar] = usePageTab([{ key: 'plan', label: 'Plan my keepers' }, { key: 'teams', label: 'Every team' }, { key: 'pool', label: 'Likely cuts' }]);
+  const [tab, bar] = usePageTab([{ key: 'plan', label: 'Plan my keepers' }, { key: 'teams', label: 'Every team' }, { key: 'pool', label: 'Likely cuts' }, { key: 'past', label: 'Past cuts' }]);
   const dl = new Date(`${season}-06-30T23:59:00-04:00`);
   const pos = (id: string) => V.vals?.get(id)?.pos ?? playerPositions(players.data, id)[0] ?? (/^[A-Z]{2,3}$/.test(id) ? 'DEF' : '?');
   const dyn = (id: string) => V.vals?.get(id)?.dyn ?? 0;
@@ -89,7 +74,9 @@ export default function Keepers() {
         <p style={{ margin: '8px 0 0', opacity: .85, fontSize: 14 }}>Bring IR players back, then cut down to {MAX_KEEPERS} in Sleeper (at most 5 QBs, 3 kickers, 3 defenses). This page helps you plan; it doesn't change Sleeper.</p>
       </section>
       {bar}
-      {!cur || !players.data ? <Skeleton rows={8} /> : !V.vals ? <div className="card empty">{V.loading ? 'Player values are loading…' : 'Player values are not available right now.'}</div> : <>
+      {/* past cut-downs (Dec 2026): where cut players landed, from the old Keeper cut review page */}
+      {tab === 'past' && <Embedded name="cuts" tabs><Suspense fallback={<Skeleton rows={6} />}><KeeperCuts /></Suspense></Embedded>}
+      {tab === 'past' ? null : !cur || !players.data ? <Skeleton rows={8} /> : !V.vals ? <div className="card empty">{V.loading ? 'Player values are loading…' : 'Player values are not available right now.'}</div> : <>
         {tab === 'plan' && <KeeperPlanner cur={cur} plans={plans} players={players.data} pos={pos} dyn={dyn} />}
         {tab === 'teams' && <KeeperTeams plans={plans} players={players.data} dyn={dyn} pos={pos} />}
         {tab === 'pool' && <CutPool plans={plans} players={players.data} dyn={dyn} pos={pos} />}
@@ -268,7 +255,7 @@ export function KeepersAdmin() {
     <>
       <section className="card pad" style={{ marginBottom: 12 }}>
         <h3>{K.season} keepers</h3>
-        <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>Deadline {dl ? `${fmtDate(dl)} at ${fmtTime(dl)} ET` : 'June 30 at 11:59 PM ET'} (change it on the Dates tab with the keeper cut date). Owners pick on the <Link to="/keepers">Keepers page</Link>. Officials can edit any list and finalize it; finalized lists are locked for the owner. Warnings compare each list with the current Sleeper roster.</p>
+        <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>Deadline {dl ? `${fmtDate(dl)} at ${fmtTime(dl)} ET` : 'June 30 at 11:59 PM ET'} (change it on the Dates tab with the keeper cut date). Owners pick on the <Link to="/draft?tab=keepers">Keepers page</Link>. Officials can edit any list and finalize it; finalized lists are locked for the owner. Warnings compare each list with the current Sleeper roster.</p>
         <div className="tbl-wrap"><table className="tbl">
           <thead><tr><th>Team</th><th>Status</th><th className="num">Kept</th><th>Warnings</th><th /></tr></thead>
           <tbody>{cur.teams.map((t) => {
@@ -277,7 +264,7 @@ export function KeepersAdmin() {
             return (
               <tr key={t.key}>
                 <td className="mgr"><Link to={`/team/${cur.season}/${t.rosterId}`} style={{ color: 'inherit' }}>{teamPeopleLabel(t.people)}</Link></td>
-                <td>{k ? <span className={`tag ${k.status === 'final' ? 'conf' : k.status === 'submitted' ? '' : 'tent'}`}>{k.status}</span> : <span className="tag tent">not started</span>}</td>
+                <td>{k ? <span className={`tag ${k.status === 'final' ? 'conf' : k.status === 'submitted' ? '' : 'tent'}`}> {k.status}</span> : <span className="tag tent"> not started</span>}</td>
                 <td className="num">{k?.player_ids.length ?? 0}/{MAX_KEEPERS}</td>
                 <td style={{ fontSize: 12.5 }}>{w.length ? w.join(' ') : <span className="muted">none</span>}</td>
                 <td><button className="chip" onClick={() => setOpen(open === t.key ? null : t.key)}>{open === t.key ? 'Close' : 'Edit'}</button></td>

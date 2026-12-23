@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // Positional monopoly: which franchises own the best players at each position. Market share of the top N,
 // a heat map across positions, the top-player grid, how ownership changed by season, and trade insights.
 import { useMemo, useState } from 'react';
@@ -9,7 +10,7 @@ import { fantasyPoints } from '../lib/scoring';
 import { playerName, playerPositions } from '../lib/allData';
 import { shortTeam, teamPeopleLabel, type SeasonData } from '../lib/model';
 import { concentration, rankAt, shares, slotsFor, POS_LABEL, type PosKey, type Share } from '../lib/monopoly';
-import { usePageTab } from '../components/nav';
+import { useParamKey, usePageTab } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
 import { whole, pct, plural } from '../lib/format';
@@ -23,16 +24,18 @@ export default function PositionalMonopoly() {
   const V = useValues();
   const [sp, setSp] = useSearchParams();
   const [tab, bar] = usePageTab([{ key: 'share', label: 'Market share' }, { key: 'grid', label: 'Top players' }, { key: 'history', label: 'By season' }, { key: 'insights', label: 'Insights' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  // on the Player values page its filters get their own names (the values list has a position filter too)
+  const K = useParamKey();
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(K(k)); else n.set(K(k), v); return n; }, { replace: true });
   const all = V.all.data, cur = V.cur;
   const seasons = (all?.seasons ?? []).map((s) => s.season);
   const season = sp.get('season') ?? cur?.season ?? '';
   const isCur = season === cur?.season;
   const sd = all?.seasons.find((s) => s.season === season) ?? (isCur ? cur : undefined);
-  const measure: Measure = (sp.get('by') as Measure) ?? (isCur ? 'value' : 'points');
+  const measure: Measure = (sp.get(K('by')) as Measure) ?? (isCur ? 'value' : 'points');
   const m: Measure = !isCur && (measure === 'value' || measure === 'proj') ? 'points' : measure;
-  const pos = (sp.get('pos') as PosKey) || 'RB';
-  const nSel = sp.get('n') ?? '12'; const N = Math.max(1, Math.min(100, Number(nSel) || 12));
+  const pos = (sp.get(K('pos')) as PosKey) || 'RB';
+  const nSel = sp.get(K('n')) ?? '12'; const N = Math.max(1, Math.min(100, Number(nSel) || 12));
   const stats = useAsync(() => (season ? Promise.all([sleeper.seasonStats(season).then((r) => r.data).catch(() => null), m === 'proj' ? sleeper.seasonProjections(season).then((r) => r.data).catch(() => null) : Promise.resolve(null)]) : Promise.resolve(null)), [season, m === 'proj']);
   const posOf = (p: string) => (/^[A-Z]{2,3}$/.test(p) ? 'DEF' : playerPositions(V.players.data, p)[0] ?? '');
   // ownership: current rosters for this season, otherwise the last recorded week of that season
@@ -82,7 +85,7 @@ export default function PositionalMonopoly() {
   );
 }
 
-function Head() { return <div className="pagehead"><div><div className="eyebrow"><Link to="/explore/power">League analytics</Link></div><h1>Positional monopoly</h1></div></div>; }
+function Head() { return <div className="pagehead"><div><div className="eyebrow"><Link to="/teams?tab=power">League analytics</Link></div><h1>Positional monopoly</h1></div></div>; }
 
 function ShareTab({ s, N, pos, nm, heat, sd, players }: { s: Share[]; N: number; pos: PosKey; nm: (r: number | null) => string; heat: { k: PosKey; s: Share[] }[]; sd: SeasonData; players: Pl }) {
   const [open, setOpen] = useState<number | null>(null);
@@ -160,7 +163,7 @@ function Insights({ sd, N, ranked, nm, players }: { sd: SeasonData; N: number; r
       <Insight title="Possible trade partners" items={partners} />
       <h3 className="ci-bh">Scarcest positions</h3>
       <div className="card nm-lgl">{scarce.map((x) => <div key={x.k} className="nm-lg"><span><b>{x.k}</b><small>{x.fa} of the top {N} are free agents</small></span><span /><em>{Math.round(x.hhi * 100)}</em></div>)}</div>
-      <p className="small muted">The number on scarcity is a concentration index (0–100): higher means the top players sit with fewer teams. <Link to="/trade-finder">Trade finder ›</Link></p>
+      <p className="small muted">The number on scarcity is a concentration index (0–100): higher means the top players sit with fewer teams. <Link to="/trade-center?tab=finder">Trade finder ›</Link></p>
     </>
   );
 }

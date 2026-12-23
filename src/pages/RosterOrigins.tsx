@@ -1,13 +1,14 @@
+import { liveParams } from '../lib/query';
 // Roster origins: how a team's starter points were built (draft, trade, free agency), how long the current
 // players have been there, and what former players did after leaving.
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useContext } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAll, useMoves, usePlayers } from './exploreData';
 import { useMyPerson } from '../lib/gameday';
 import { playerName, playerPositions } from '../lib/allData';
 import { teamPeopleLabel } from '../lib/model';
 import { acquisitions, formerPlayers, originAt, pointSources, ORIGIN_LABEL, type Origin } from '../lib/origins';
-import { usePageTab } from '../components/nav';
+import { EmbedCtx, usePageTab, useResetParams } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
 import { whole } from '../lib/format';
@@ -22,10 +23,13 @@ export default function RosterOrigins() {
   const [sp, setSp] = useSearchParams();
   const [me] = useMyPerson();
   const [tab, bar] = usePageTab([{ key: 'sources', label: 'Point sources' }, { key: 'tenure', label: 'Tenure' }, { key: 'former', label: 'Former players' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const reset = useResetParams();
+  const embedded = !!useContext(EmbedCtx);
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   const idx = useMemo(() => (moves.data ? acquisitions(moves.data.events) : null), [moves.data]);
   const seasons = all.data?.seasons.filter((s) => Object.keys(all.data!.raw[s.season]?.raw ?? {}).length) ?? [];
-  const season = sp.get('season') ?? seasons[0]?.season ?? '';
+  // on Roster building another part can pick All seasons; this part shows one season, so it falls back to the latest
+  const want = sp.get('season'); const season = want && seasons.some((s) => s.season === want) ? want : seasons[0]?.season ?? '';
   const sd = seasons.find((s) => s.season === season);
   if (!all.data || !sd) return <><Head /><Skeleton rows={4} h={60} /></>;
   const weeksAll = Object.keys(all.data.raw[season]?.raw ?? {}).map(Number).sort((a, b) => a - b);
@@ -33,9 +37,11 @@ export default function RosterOrigins() {
   const upTo = Number(sp.get('upto') ?? Math.min(reg, weeksAll[weeksAll.length - 1] ?? reg));
   const pos = sp.get('pos') ?? '';
   const team = sd.teams.find((t) => t.rosterId === Number(sp.get('team'))) ?? sd.teams.find((t) => me && t.people.includes(me)) ?? sd.teams[0];
+  // hosted on Roster building, the page head is hidden, so the season picker sits above the tabs
+  const seasonSel = <select aria-label="Season" value={season} onChange={(e) => reset({ season: e.target.value, tab, upto: null, pos: null })}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>;
   return (
     <>
-      <Head><select aria-label="Season" value={season} onChange={(e) => setSp({ season: e.target.value, tab }, { replace: true })}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select></Head>
+      {embedded ? <div className="pp-sel">{seasonSel}</div> : <Head>{seasonSel}</Head>}
       <DataStatus states={[all, moves, players]} />
       {bar}
       <div className="pp-sel">

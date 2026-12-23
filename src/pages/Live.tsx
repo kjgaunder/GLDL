@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // GLDL LIVE: Fantasy RedZone (Phase 1). Live feed, scoreboard and My Matchup from Sleeper scoring snapshots,
 // plus Demo Mode. Sleeper's team totals are the official scores; events only describe verified differences.
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -27,13 +28,13 @@ import { LEAGUE_TZ } from '../data/league';
 import { NeedToWin } from '../components/NeedToWin';
 /** Typical scoring used to translate points in Demo Mode (the real page uses the league's settings). */
 const DEMO_SCORING = { rec_td: 6, rush_td: 6, pass_td: 4, rec_yd: 0.1, rush_yd: 0.1, pass_yd: 0.04, rec: 1, fgm_40_49: 4, sack: 1, int: 2 };
-import { sb } from '../lib/backend';
-import { margin, vsScore, whole, ordinal } from '../lib/format';
+import { backendReady, db } from '../lib/backend';
+import { margin, vsScore, whole, ordinal, scoreLine } from '../lib/format';
 
 /** When an official opens LIVE and the collector still points at last season's league, move it (officials only; others are refused by the database). */
 async function syncCollector(leagueId?: string) {
-  if (!sb || !leagueId) return;
-  try { const { data } = await sb.from('live_config').select('league_id').eq('id', 1).maybeSingle(); if (data && data.league_id !== leagueId) await sb.rpc('set_live_league', { p_league_id: leagueId }); } catch { /* not an official, or not set up yet */ }
+  if (!backendReady || !leagueId) return;
+  try { const sb = await db(); const { data } = await sb.from('live_config').select('league_id').eq('id', 1).maybeSingle(); if (data && data.league_id !== leagueId) await sb.rpc('set_live_league', { p_league_id: leagueId }); } catch { /* not an official, or not set up yet */ }
 }
 
 export const f2 = (x: number) => whole(x);
@@ -99,7 +100,7 @@ export default function Live() {
   const [sp, setSp] = useSearchParams();
   const demo = sp.get('demo') === '1';
   const tab = (TABS.find(([k]) => k === sp.get('tab'))?.[0] ?? 'feed') as Tab;
-  const setTab = (t: Tab) => { const n = new URLSearchParams(sp); n.set('tab', t); setSp(n, { replace: true }); };
+  const setTab = (t: Tab) => { const n = liveParams(sp); n.set('tab', t); setSp(n, { replace: true }); };
   const lastWeek = Math.max(1, Math.min(curWeek || 1, 18));
   const week = Math.max(1, Math.min(Number(sp.get('week')) || lastWeek, lastWeek));
   const past = week < lastWeek || curWeek === 99; // finished weeks can be replayed when the collector has nothing
@@ -175,7 +176,7 @@ export default function Live() {
       playoffLines.push(two ? `${tName(ctx, w.r)} leads ${tName(ctx, l.r)} after week one of the two-week ${label}.` : `${tName(ctx, w.r)} wins the ${label} over ${tName(ctx, l.r)}.`);
     }
   }
-  const setQ = (k: string, v: string | null) => { const n = new URLSearchParams(sp); if (v == null) n.delete(k); else n.set(k, v); setSp(n, { replace: true }); };
+  const setQ = (k: string, v: string | null) => { const n = liveParams(sp); if (v == null) n.delete(k); else n.set(k, v); setSp(n, { replace: true }); };
   if (tv && last) return <TvScreen mode={tvMode} setMode={(m) => setQ('tvm', m)} onExit={() => setQ('tv', null)} snap={last} events={events} ctx={ctx} myR={myR} proj={proj} week={week} />;
   return (
     <div className="lv">
@@ -183,7 +184,7 @@ export default function Live() {
         <div><div className="lv-brand"><span className="lv-dot" />GLDL LIVE</div><h1>Fantasy RedZone</h1></div>
         <div className="lv-meta"><label className="lv-week"><span className="sr-only">Week</span><select aria-label="Week" value={week} disabled={demo} onChange={(e) => setQ('week', Number(e.target.value) === lastWeek ? null : e.target.value)}>{Array.from({ length: lastWeek }, (_, k) => lastWeek - k).map((w) => <option key={w} value={w}>Week {w}{w === lastWeek && curWeek !== 99 ? ' (this week)' : ''}</option>)}</select></label><span>{cur.season}</span>{demo ? <span className="lv-demo-tag">DEMO</span> : replay ? <span className="lv-off">Replay</span> : live ? <span className="lv-on">● Live window</span> : <span className="lv-off">No games right now</span>}</div>
       </header>
-      {demo ? <DemoBar D={D} onExit={() => { const n = new URLSearchParams(sp); n.delete('demo'); setSp(n); }} /> : <SourceBar source={real.source} updated={real.updated} error={real.error} live={live || past} onDemo={() => { const n = new URLSearchParams(sp); n.set('demo', '1'); setSp(n); }} />}
+      {demo ? <DemoBar D={D} onExit={() => { const n = liveParams(sp); n.delete('demo'); setSp(n); }} /> : <SourceBar source={real.source} updated={real.updated} error={real.error} live={live || past} onDemo={() => { const n = liveParams(sp); n.set('demo', '1'); setSp(n); }} />}
       <div className="lv-opts">{!demo && espn.ok != null && <span className={espn.ok ? '' : 'err'}>{espn.ok ? 'Plays and red zone: ESPN (unofficial)' : 'ESPN plays unavailable; Sleeper scores still update.'}</span>}{!replay && <DelayControl delay={delay} setDelay={(n) => { saveDelay(n); setDelayS(n); setNow(Date.now()); }} demo={demo} />}{!demo && !replay && delay > 0 && <span className="lv-delay-on">Showing scores from {delay} s ago</span>}</div>
       <div className="lv-tabs" role="tablist">{TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
         <button className="lv-btn tvb" onClick={() => setQ('tv', '1')}>📺 TV Mode</button>
@@ -350,7 +351,8 @@ function MyMatchup({ snap, events, ctx, myR, slots, proj, stake, projOf, scoring
   const sameGame = myLeftWR.length >= 2 && new Set(myLeftWR.map((p) => pInfo(ctx, p).team)).size === 1;
   const recent = (t: LTeam) => events.filter((e) => e.kind === 'score' && e.r === t.r && e.starter && e.ts >= Date.now() - 15 * 60_000).reduce((s, e) => s + (e.d ?? 0), 0);
   const insights = [
-    d < 0 ? `You need more than ${margin(-d)} more points than ${tName(ctx, op.r)} scores from here.` : d > 0 ? `You lead by ${margin(d)}.` : 'Dead even.',
+    // the gap uses the same decimals as the two scores on the board, so they always agree
+    d < 0 ? `You need more than ${scoreLine(me.p, op.p).margin} more points than ${tName(ctx, op.r)} scores from here.` : d > 0 ? `You lead by ${scoreLine(me.p, op.p).margin}.` : 'Dead even.',
     `${tName(ctx, op.r)} has ${left(op).length} starter${left(op).length === 1 ? '' : 's'} still playing or yet to play; you have ${left(me).length}.`,
     sameGame ? `Your ${myLeftWR.length} remaining receivers all play in the same NFL game (${pInfo(ctx, myLeftWR[0]).team}).` : null,
     benchGain > 0 ? `Your bench holds ${margin(benchGain)} more points from legal lineup changes.` : 'Your lineup is the best possible one so far.',

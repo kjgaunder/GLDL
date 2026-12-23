@@ -1,4 +1,5 @@
-import { dp, plural } from '../lib/format';
+import { liveParams } from '../lib/query';
+import { plural, num, scorePair, scoreLine } from '../lib/format';
 // Head-to-head for everyone at once: the record grid between every pair of managers, plus each head-to-head
 // stat (averages, biggest wins, closest games, highest combined, streaks, recent form) ranked across all pairs.
 import { Link, useSearchParams } from 'react-router-dom';
@@ -23,17 +24,17 @@ export default function H2HLeague() {
   const rowsOf = (a: PersonId, _b: PersonId, gs: Game[]) => gs.filter((g) => g.final).map((g) => { const A = g.a.people.includes(a as never) ? g.a : g.b, B = A === g.a ? g.b : g.a; return { g, pa: A.points, pb: B.points, d: A.points - B.points }; });
   const nm = (p: PersonId) => personName(p as never);
   const link = (g: Game) => (g.type === 'regular' ? matchupLink(g.season, g.weeks[0], g.id.split('-').pop()!) : `/explore/h2h?a=${g.a.people[0]}&b=${g.b.people[0]}`);
-  const set = (k: string, v: string | null) => setSp((prev) => { const n = new URLSearchParams(prev); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const set = (k: string, v: string | null) => setSp((prev) => { const n = liveParams(prev); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   type Item = { key: string; who: string; text: string; sub?: string; to?: string; score: number };
   const items: Item[] = [];
   for (const { a, b, h } of pairs) {
     const r = rowsOf(a, b, h.games);
     if (!r.length) continue;
     const pairLink = `/explore/h2h?a=${a}&b=${b}`;
-    if (stat === 'avg') { const ma = r.reduce((s, x) => s + x.pa, 0) / r.length, mb = r.reduce((s, x) => s + x.pb, 0) / r.length; items.push({ key: a + b, who: `${nm(a)} vs ${nm(b)}`, text: `${ma.toFixed(dp())} – ${mb.toFixed(dp())}`, sub: `${plural(r.length, 'game')}`, to: pairLink, score: ma + mb }); }
-    if (stat === 'big') for (const x of r) items.push({ key: x.g.id, who: x.d > 0 ? `${nm(a)} over ${nm(b)}` : `${nm(b)} over ${nm(a)}`, text: `+${Math.abs(x.d).toFixed(dp())}`, sub: `${x.g.season} Wk ${x.g.weeks.join('–')} · ${Math.max(x.pa, x.pb).toFixed(dp())}–${Math.min(x.pa, x.pb).toFixed(dp())}`, to: link(x.g), score: Math.abs(x.d) });
-    if (stat === 'close') for (const x of r) items.push({ key: x.g.id, who: x.d >= 0 ? `${nm(a)} over ${nm(b)}` : `${nm(b)} over ${nm(a)}`, text: Math.abs(x.d).toFixed(dp()), sub: `${x.g.season} Wk ${x.g.weeks.join('–')} · ${Math.max(x.pa, x.pb).toFixed(dp())}–${Math.min(x.pa, x.pb).toFixed(dp())}`, to: link(x.g), score: -Math.abs(x.d) });
-    if (stat === 'high') for (const x of r) items.push({ key: x.g.id, who: `${nm(a)} & ${nm(b)}`, text: (x.pa + x.pb).toFixed(dp()), sub: `${x.g.season} Wk ${x.g.weeks.join('–')} · ${x.pa.toFixed(dp())}–${x.pb.toFixed(dp())}`, to: link(x.g), score: x.pa + x.pb });
+    if (stat === 'avg') { const ma = r.reduce((s, x) => s + x.pa, 0) / r.length, mb = r.reduce((s, x) => s + x.pb, 0) / r.length; items.push({ key: a + b, who: `${nm(a)} vs ${nm(b)}`, text: `${num(ma)} – ${num(mb)}`, sub: `${plural(r.length, 'game')}`, to: pairLink, score: ma + mb }); }
+    if (stat === 'big') for (const x of r) items.push({ key: x.g.id, who: x.d > 0 ? `${nm(a)} over ${nm(b)}` : `${nm(b)} over ${nm(a)}`, text: `+${scoreLine(Math.max(x.pa, x.pb), Math.min(x.pa, x.pb)).margin}`, sub: `${x.g.season} Wk ${x.g.weeks.join('–')} · ${scoreLine(Math.max(x.pa, x.pb), Math.min(x.pa, x.pb)).pair}`, to: link(x.g), score: Math.abs(x.d) });
+    if (stat === 'close') for (const x of r) items.push({ key: x.g.id, who: x.d >= 0 ? `${nm(a)} over ${nm(b)}` : `${nm(b)} over ${nm(a)}`, text: scoreLine(Math.max(x.pa, x.pb), Math.min(x.pa, x.pb)).margin, sub: `${x.g.season} Wk ${x.g.weeks.join('–')} · ${scoreLine(Math.max(x.pa, x.pb), Math.min(x.pa, x.pb)).pair}`, to: link(x.g), score: -Math.abs(x.d) });
+    if (stat === 'high') for (const x of r) items.push({ key: x.g.id, who: `${nm(a)} & ${nm(b)}`, text: num((x.pa + x.pb)), sub: `${x.g.season} Wk ${x.g.weeks.join('–')} · ${scorePair(x.pa, x.pb)}`, to: link(x.g), score: x.pa + x.pb });
     if (stat === 'streak') { let best = { who: '', n: 0 }, run = { who: '', n: 0 }; for (const x of r) { const w = x.d > 0 ? a : x.d < 0 ? b : ''; run = w && w === run.who ? { who: w, n: run.n + 1 } : { who: w, n: w ? 1 : 0 }; if (run.n > best.n) best = run; } if (best.n > 1) items.push({ key: a + b, who: `${nm(best.who)} over ${nm(best.who === a ? b : a)}`, text: `${best.n} straight`, to: pairLink, score: best.n }); }
     if (stat === 'form') { const last = r.slice(-5); const w = last.filter((x) => x.d > 0).length, l = last.filter((x) => x.d < 0).length; items.push({ key: a + b, who: `${nm(a)} vs ${nm(b)}`, text: last.map((x) => (x.d > 0 ? 'W' : x.d < 0 ? 'L' : 'T')).join(' '), sub: `${w}–${l} in the last ${last.length}, from ${nm(a)}’s side`, to: pairLink, score: Math.abs(w - l) }); }
   }

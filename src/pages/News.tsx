@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useValues } from './valueData';
@@ -84,7 +85,7 @@ export function NewsTicker() {
   const strip = all.map((n) => <ItemLink key={n.id} n={n} className={`tk ${n.kind}`}><span className="tk-k">{KIND[n.kind]}</span>{n.text}{n.team && n.kind === 'headline' ? <span className="tk-t"> · {n.team}</span> : null}</ItemLink>);
   return (
     <div className="newsbar" aria-label="League news">
-      <Link to="/news" className="newsbar-h">News</Link>
+      <Link to="/players?tab=news" className="newsbar-h">News</Link>
       <div className="newsbar-v"><div className="newsbar-r" style={{ animationDuration: `${Math.max(40, all.length * 7)}s` }}>{strip}<span aria-hidden>{strip}</span></div></div>
     </div>
   );
@@ -120,7 +121,7 @@ export default function NewsPage() {
       <p className="muted" style={{ marginTop: 0, fontSize: 14 }}>Real headlines and injury reports, with what each one means for GLDL. The report is the fact; the <b>fantasy impact</b> underneath is our estimate.</p>
       <div className="chips" role="tablist" aria-label="Filter news">
         {([['all', 'All'], ['mine', me ? 'My team' : 'My team (set on Home)'], ['injury', 'Injuries'], ['headline', 'Headlines'], ['trending', 'Pickups']] as const).map(([k, l]) => (
-          <button key={k} role="tab" aria-selected={filter === k} disabled={k === 'mine' && !myRid} className={`chip ${filter === k ? 'on' : ''}`} onClick={() => setSp(k === 'all' ? {} : { f: k }, { replace: true })}>{l}</button>
+          <button key={k} role="tab" aria-selected={filter === k} disabled={k === 'mine' && !myRid} className={`chip ${filter === k ? 'on' : ''}`} onClick={() => setSp((p) => { const n = liveParams(p); if (k === 'all') n.delete('f'); else n.set('f', k); return n; }, { replace: true })}>{l}</button>
         ))}
       </div>
       {hurtStarters.length > 0 && <div className="notice" style={{ margin: '8px 0' }}><b>Injured likely starters right now:</b> {hurtStarters.map((x) => `${teamPeopleLabel(x.t.people)} (${x.n})`).join(' · ')}</div>}
@@ -131,7 +132,7 @@ export default function NewsPage() {
             return (
               <article key={n.id} className={`card pad news-card sev-${imp?.sev ?? 'none'}`}>
                 <div className="news-top">
-                  <span className={`tag ${n.kind === 'injury' ? 'live' : n.kind === 'trending' ? 'conf' : ''}`}>{KIND[n.kind]}</span>
+                  <span className={`tag ${n.kind === 'injury' ? 'live' : n.kind === 'trending' ? 'conf' : ''}`}> {KIND[n.kind]}</span>
                   {n.pid && P?.[n.pid] && <span className="news-chip">{playerPositions(P, n.pid)[0] ?? ''}{P[n.pid].team ? ` · ${P[n.pid].team}` : ''}</span>}
                   <span className="mono muted" style={{ fontSize: 11.5, marginLeft: 'auto' }}>{n.kind === 'trending' ? 'today' : relTime(new Date(), new Date(n.at))}</span>
                 </div>

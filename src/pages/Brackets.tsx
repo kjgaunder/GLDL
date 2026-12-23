@@ -1,4 +1,5 @@
 import { Link, useSearchParams } from 'react-router-dom';
+import { useResetParams } from '../components/nav';
 import { useLeague } from '../lib/context';
 import { useAll } from './exploreData';
 import { DIVISIONAL_FROM, type SeasonData, type SeasonGames } from '../lib/model';
@@ -11,14 +12,15 @@ import { divisionalBracket, standings, teamPeopleLabel } from '../lib/model';
 import type { BGame } from '../lib/bracket';
 import { TeamBadge } from '../components/kit';
 import { matchupLink } from '../components/ui';
-import { dp } from '../lib/format';
+import { scorePair } from '../lib/format';
 import { PlayoffShow } from './PlayoffShow';
 
 /** Every season's postseason, in the format that season actually used. */
 export default function Brackets() {
   const { current, games, week } = useLeague();
   const all = useAll();
-  const [sp, setSp] = useSearchParams();
+  const [sp] = useSearchParams();
+  const reset = useResetParams(); // a new season; on Standings & playoffs the other parts keep their place
   const seasons = all.data?.seasons.map((s) => s.season) ?? (current.data ? [current.data.season] : []);
   const season = sp.get('season') ?? current.data?.season ?? seasons[0];
   const isCur = season === current.data?.season;
@@ -30,7 +32,7 @@ export default function Brackets() {
   return (
     <>
       <div className="pagehead"><div><div className="eyebrow">Postseason</div><h1>Brackets</h1></div><DataStatus states={[current, all]} /></div>
-      <div className="chips" role="tablist" aria-label="Season">{seasons.map((s) => <button key={s} role="tab" aria-selected={s === season} className={`chip ${s === season ? 'on' : ''}`} onClick={() => setSp({ season: s }, { replace: true })}>{s}</button>)}</div>
+      <div className="chips" role="tablist" aria-label="Season">{seasons.map((s) => <button key={s} role="tab" aria-selected={s === season} className={`chip ${s === season ? 'on' : ''}`} onClick={() => reset({ season: s })}>{s}</button>)}</div>
       {season && <Fold>
         {Number(season) >= DIVISIONAL_FROM
           ? <>Six-team divisional playoff (<Link to="/rules/F1">F1–F2</Link>): each division winner gets a bye, seeds 2 and 3 play a Wild Card, and the division winners meet in the Championship. Seeds 4 and 5 go to the Toilet Bowl, whose loser finishes last.</>
@@ -89,7 +91,7 @@ function PlayoffField({ cur, sg, week }: { cur: SeasonData; sg: SeasonGames; wee
         <div className="small muted">{teamPeopleLabel(t.people)} · Division {sd?.div} seed {sd?.seed} · {t.wins}–{t.losses} · overall {ov}</div>
         <div className="pf-games">{mine.map((g) => {
           const me = g.a?.key === k ? 'a' : 'b'; const op = me === 'a' ? g.b : g.a; const res = g.status === 'final' ? (g.winner?.key === k ? 'W' : 'L') : g.status === 'live' ? 'LIVE' : '';
-          const body = <><span className="mono muted">Wk {g.week}</span> <span>{g.label}</span> {op ? <>vs {teamPeopleLabel(T(op.key).people)}</> : <span className="muted">opponent TBD</span>} {res === 'LIVE' ? <span className="tag live">LIVE</span> : res ? <span className={`res ${res}`}>{res}</span> : null} {g.score && g.status !== 'awaiting' ? <span className="mono">{(me === 'a' ? g.score.a : g.score.b).toFixed(dp())}–{(me === 'a' ? g.score.b : g.score.a).toFixed(dp())}</span> : null}</>;
+          const body = <><span className="mono muted">Wk {g.week}</span> <span>{g.label}</span> {op ? <>vs {teamPeopleLabel(T(op.key).people)}</> : <span className="muted">opponent TBD</span>} {res === 'LIVE' ? <span className="tag live"> LIVE</span> : res ? <span className={`res ${res}`}>{res}</span> : null} {g.score && (g.status === 'live' || g.status === 'final') ? <span className="mono">{scorePair(me === 'a' ? g.score.a : g.score.b, me === 'a' ? g.score.b : g.score.a)}</span> : g.status === 'awaiting' ? <span className="tag tent"> Anticipated</span> : null}</>;
           const h = href(g); return h ? <Link key={g.id} to={h} className="pf-g">{body}</Link> : <div key={g.id} className="pf-g">{body}</div>;
         })}</div>
       </div>

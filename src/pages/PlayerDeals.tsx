@@ -1,24 +1,21 @@
 // Player profile: trade deals from the site's Trade finder, and the GLDL history summary.
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { useFinder, startersOf } from './TradeFinder';
+import { useFinder } from './TradeFinder';
+import { startersOf } from '../lib/tradeFinder';
 import { packageValue } from './TradeLab';
-import { findPackages, needsOf, NEED_SLOTS, type FAsset } from '../lib/tradeFinder';
+import { findPackages, needsOf, lineupPpg, type FAsset } from '../lib/tradeFinder';
 import { useMyPerson } from '../lib/gameday';
 import type { AllData } from '../lib/allData';
 import type { MoveEvent, WeekRoster } from '../lib/moves';
 import { teamPeopleLabel, type Team } from '../lib/model';
 import { whole } from '../lib/format';
 import { Skeleton } from '../components/kit';
+import { calcLink, finderHref } from '../lib/tradeLinks';
 
-const calcLink = (me: number, them: number, get: string[], give: string[]) => `/trade-lab?teams=${me},${them}&m=${[...get.map((id) => `${id}~${me}`), ...give.map((id) => `${id}~${them}`)].join(',')}`;
 
 /** Points per game of a simple best lineup (QB 2, RB 3, WR 4, TE 2: the spots a GLDL lineup really uses). */
-export function lineupPpg(ids: string[], info: (id: string) => { pos?: string; ppg: number } | undefined) {
-  let t = 0;
-  for (const [pos, n] of Object.entries(NEED_SLOTS)) t += ids.map(info).filter((x) => x?.pos === pos).map((x) => x!.ppg).sort((a, b) => b - a).slice(0, n).reduce((a, b) => a + b, 0);
-  return t;
-}
+export { lineupPpg } from '../lib/tradeFinder';
 
 /** Contend now / Balanced / Rebuild, from how much of a package is picks and how much helps this season. */
 export function dealStyle(assets: FAsset[]): ['contend' | 'balanced' | 'rebuild', string] {
@@ -31,7 +28,7 @@ export function dealStyle(assets: FAsset[]): ['contend' | 'balanced' | 'rebuild'
 }
 
 export function PlayerDeals({ pid, owner, all }: { pid: string; owner?: Team; all?: AllData }) {
-  const { A, teams, strengths } = useFinder();
+  const { A, teams, strengths, slots } = useFinder();
   const [me] = useMyPerson();
   const cur = all?.seasons[0];
   const myRid = cur?.teams.find((t) => me && t.people.includes(me))?.rosterId;
@@ -44,7 +41,7 @@ export function PlayerDeals({ pid, owner, all }: { pid: string; owner?: Team; al
     const out: { from: number; assets: FAsset[]; value: number; diff: number }[] = [];
     for (const [rid, list] of teams) {
       if (rid === owner.rosterId) continue;
-      const pk = findPackages(target.value, list, (v) => packageValue(v), { needs, exclude: startersOf(list), max: 1 })[0];
+      const pk = findPackages(target.value, list, (v) => packageValue(v), { needs, exclude: startersOf(list, slots), max: 1 })[0];
       if (pk) out.push({ from: rid, ...pk });
     }
     // one of each style where possible, the viewer's own offer first
@@ -53,7 +50,7 @@ export function PlayerDeals({ pid, owner, all }: { pid: string; owner?: Team; al
     for (const s of ['contend', 'balanced', 'rebuild']) { const d = styled.find((x) => x.style[0] === s && !pick.includes(x)); if (d) pick.push(d); }
     const mine = styled.find((x) => x.from === myRid); if (mine && !pick.includes(mine)) pick.unshift(mine);
     return pick.slice(0, 4);
-  }, [owner, teams, strengths, id, myRid]);
+  }, [owner, teams, strengths, slots, id, myRid]);
   if (!owner) return <div className="card empty">He isn’t on a GLDL roster, so there’s no one to trade with. <Link to="/free-agents">Free agents ›</Link></div>;
   if (A.loading && !teams.size) return <Skeleton rows={2} h={90} />;
   const target = teams.get(owner.rosterId)?.find((a) => a.id === id);
@@ -64,8 +61,8 @@ export function PlayerDeals({ pid, owner, all }: { pid: string; owner?: Team; al
   const yours = owner.rosterId === myRid;
   const info = (aid: string) => { const v = A.vals?.get(aid.slice(7)); return v ? { pos: v.pos, ppg: v.ppg } : undefined; };
   const ownIds = own.filter((a) => a.kind === 'player').map((a) => a.id);
-  const before = lineupPpg(ownIds, info);
-  const change = (assets: FAsset[]) => lineupPpg([...ownIds.filter((x) => x !== id), ...assets.filter((a) => a.kind === 'player').map((a) => a.id)], info) - before;
+  const before = lineupPpg(ownIds, info, slots);
+  const change = (assets: FAsset[]) => lineupPpg([...ownIds.filter((x) => x !== id), ...assets.filter((a) => a.kind === 'player').map((a) => a.id)], info, slots) - before;
   return (
     <>
       <div className="send-bar"><span>{yours ? 'You send' : `${name(owner.rosterId)} sends`}</span><b>{target.label}</b><em>value {whole(target.value)}</em></div>
@@ -86,7 +83,7 @@ export function PlayerDeals({ pid, owner, all }: { pid: string; owner?: Team; al
         <p>{next ? <>If {name(owner.rosterId)} trades him, their next {target.pos} is <Link to={`/explore/player/${next.id.slice(7)}`}>{next.label}</Link>.</> : `${name(owner.rosterId)} has no other ${target.pos} on the roster.`}</p>
         <p>Check whose picks are in the deal and where those teams sit in the standings: an early first is worth far more than a late one.</p>
       </section>
-      <div className="p-actions"><Link className="btn ghost" to={`/trade-finder?want=${id}`}>Trade finder</Link><Link className="btn" to={calcLink(myRid ?? owner.rosterId, owner.rosterId, [id], [])}>Open trade calculator ›</Link></div>
+      <div className="p-actions"><Link className="btn ghost" to={finderHref({ want: id })}>Trade finder</Link><Link className="btn" to={calcLink(myRid ?? owner.rosterId, owner.rosterId, [id], [])}>Open trade calculator ›</Link></div>
     </>
   );
 }

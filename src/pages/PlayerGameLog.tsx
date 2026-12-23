@@ -1,5 +1,6 @@
 // Player game log: points against projection week by week, the latest real stat line, and NFL teams by season.
 import { useState } from 'react';
+import { useUrlSeason } from '../components/nav';
 import { useLeague } from '../lib/context';
 import { useAsync } from '../lib/hooks';
 import { sleeper, type SStatLine } from '../lib/sleeper';
@@ -36,7 +37,7 @@ export function GameLog({ pid }: { pid: string }) {
   const cur = current.data;
   const last = cur ? Number(cur.season) : 2026;
   const seasons = Array.from({ length: last - 2021 }, (_, i) => String(last - i));
-  const [season, setSeason] = useState(String(last));
+  const [season, setSeason] = useUrlSeason(String(last), seasons);
   const [range, setRange] = useState<'last5' | 'season'>('last5');
   const sc = cur?.league.scoring_settings ?? {};
   const st = useAsync(() => (isTeamId(pid) ? Promise.resolve(null) : sleeper.playerWeekly(pid, season).then((r) => r.data)), [pid, season]);
@@ -54,7 +55,7 @@ export function GameLog({ pid }: { pid: string }) {
       <section className="card pad">
         <div className="ms-head"><h3>Game log</h3>
           <span className="chips">
-            <select aria-label="Season" value={season} onChange={(e) => setSeason(e.target.value)}>{seasons.map((x) => <option key={x}>{x}</option>)}</select>
+            <select aria-label="Season" data-page-season="" value={season} onChange={(e) => setSeason(e.target.value)}>{seasons.map((x) => <option key={x}>{x}</option>)}</select>
             <select aria-label="Games shown" value={range} onChange={(e) => setRange(e.target.value as 'last5' | 'season')}><option value="last5">Last 5</option><option value="season">Whole season</option></select>
           </span>
         </div>

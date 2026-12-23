@@ -1,5 +1,9 @@
 import { Suspense, lazy } from 'react';
 const RebuildValues = lazy(() => import('./RebuildValues'));
+const DataChecks = lazy(() => import('./DataChecks'));
+const OfficialAwards = lazy(() => import('./OfficialAwards'));
+const OfficialPicks = lazy(() => import('./OfficialPicks'));
+const OfficialAlerts = lazy(() => import('./OfficialAlerts'));
 import { Fold } from '../components/kit';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -11,6 +15,9 @@ import { useAsync } from '../lib/hooks';
 import { useLeague } from '../lib/context';
 import { EVENTS } from '../data/calendar';
 import { OFFICIALS, personById } from '../data/league';
+import { HISTORY } from '../data/history';
+import { punishmentWatch } from '../lib/punishment';
+import { refreshPunishment, usePunishmentStatuses } from '../lib/usePunishment';
 import { NotConnected, useUpcomingSeason } from './Owners';
 import { useDraftData } from './Draft';
 import { generateDivisional, mulberry32, teamBreakdown, validateDivisional, type Schedule } from '../lib/schedule';
@@ -21,7 +28,7 @@ import { realError } from '../components/ui';
 import { KeepersAdmin } from './Keepers';
 import { RetireAdmin } from './Account';
 
-const TABS = ['Dates', 'Proposals & votes', 'Schedule', 'Lottery', 'Keepers', 'Members', 'Requests', 'Settings', 'Test area'] as const;
+const TABS = ['Dates', 'Proposals & votes', 'Schedule', 'Lottery', 'Keepers', 'Members', 'Requests', 'Awards', 'Weekly picks', 'Phone alerts', 'Data checks', 'Settings', 'Test area'] as const;
 
 function useAct() {
   const [msg, setMsg] = useState<{ ok?: string; err?: string }>({});
@@ -63,6 +70,10 @@ export default function Official() {
       {tab === 'Keepers' && <KeepersAdmin />}
       {tab === 'Members' && <Members />}
       {tab === 'Requests' && <RetireAdmin />}
+      {tab === 'Awards' && <Suspense fallback={null}><OfficialAwards /></Suspense>}
+      {tab === 'Weekly picks' && <Suspense fallback={null}><OfficialPicks /></Suspense>}
+      {tab === 'Phone alerts' && <Suspense fallback={null}><OfficialAlerts /></Suspense>}
+      {tab === 'Data checks' && <Suspense fallback={null}><DataChecks /></Suspense>}
       {tab === 'Settings' && <><SettingsTab /><Suspense fallback={null}><RebuildValues /></Suspense></>}
       <p className="muted" style={{ fontSize: 12 }}>Every action here is checked on the server and logged. Nothing is ever written to Sleeper.</p>
     </>
@@ -139,7 +150,7 @@ function Dates() {
                   <div className="eyebrow">{gl}</div>
                   {list.map((e) => { const o = ov.data?.find((x) => x.event_id === e.id); const d = o?.date ?? e.date; const t = o?.time ?? e.time; return (
                     <div key={e.id} className="ev">
-                      <div><div className="what" style={{ fontSize: 14 }}>{o?.title ?? e.title}{o && <span className="tag conf">edited</span>}{o?.hidden && <span className="tag">hidden</span>}</div>
+                      <div><div className="what" style={{ fontSize: 14 }}>{o?.title ?? e.title}{o && <span className="tag conf"> edited</span>}{o?.hidden && <span className="tag"> hidden</span>}</div>
                         <div className="when">{d ? fmtLongET(d, t) : e.nfl ? `NFL Week ${e.nfl.week} (approximate)` : e.label} · {o?.certainty ?? e.certainty}</div></div>
                       <button className="chip" onClick={() => { setReview(false); setEdit(o ?? { event_id: e.id, season: e.season, title: e.title, date: e.date ?? null, time: e.time ?? null, certainty: e.certainty, note: e.note ?? null, hidden: false }); }}>Edit</button>
                     </div>); })}
@@ -195,7 +206,7 @@ function ProposalsVotes() {
     <>
       {view}
       <Card title={`Moderation queue (${pending.length})`}>
-        {pending.length ? pending.map((p) => <div key={p.id} className="ev"><div><div className="what">{p.title} <span className="tag">{p.kind}</span></div>{p.body && <div style={{ fontSize: 13 }}>{p.body}</div>}<div className="when">{p.author}</div></div><div className="chips"><button className="chip on" onClick={() => run(() => api.moderate(p.id, true), 'Published as unverified', () => props.refresh())}>Publish</button><button className="chip" onClick={() => run(() => api.moderate(p.id, false), 'Rejected', () => props.refresh())}>Reject</button></div></div>) : <div className="empty">Nothing waiting.</div>}
+        {pending.length ? pending.map((p) => <div key={p.id} className="ev"><div><div className="what">{p.title} <span className="tag"> {p.kind}</span></div>{p.body && <div style={{ fontSize: 13 }}>{p.body}</div>}<div className="when">{p.author}</div></div><div className="chips"><button className="chip on" onClick={() => run(() => api.moderate(p.id, true), 'Published as unverified', () => props.refresh())}>Publish</button><button className="chip" onClick={() => run(() => api.moderate(p.id, false), 'Rejected', () => props.refresh())}>Reject</button></div></div>) : <div className="empty">Nothing waiting.</div>}
       </Card>
       <Card title={`Manager rule proposals (${mgrRules.length})`}>
         {mgrRules.map((p) => <div key={p.id} className="ev"><div><div className="what">{p.title}</div><div className="when">{p.author}</div></div><button className="chip" onClick={() => run(() => api.createBallot(season, p.title, p.body, 'pass_fail', 'Pass', 'Fail', p.id, false), 'Added to the ballot as a draft', () => ballots.refresh())}>Add to ballot</button></div>)}
@@ -216,7 +227,7 @@ function ProposalsVotes() {
       <Card title="Ballots">
         {(ballots.data ?? []).map((b) => (
           <div key={b.id} className="ev">
-            <div><div className="what">{b.title} <span className="tag">{b.status}</span></div><div className="when">{b.teams_voted} of 10 teams voted{b.result ? ` · ${b.option_a} ${b.result.a} – ${b.option_b} ${b.result.b} · ${b.result.outcome}${b.result.coin_flip ? ' (coin flip)' : ''}` : ''}</div></div>
+            <div><div className="what">{b.title} <span className="tag"> {b.status}</span></div><div className="when">{b.teams_voted} of 10 teams voted{b.result ? ` · ${b.option_a} ${b.result.a} – ${b.option_b} ${b.result.b} · ${b.result.outcome}${b.result.coin_flip ? ' (coin flip)' : ''}` : ''}</div></div>
             {b.status !== 'closed' && <div className="chips">
               {b.status === 'draft' && <button className="chip" onClick={() => run(() => api.ballotStatus(b.id, 'advance'), 'Advance voting open for absent teams', () => ballots.refresh())}>Advance</button>}
               {b.status !== 'open' && <button className="chip" onClick={() => run(() => api.ballotStatus(b.id, 'open'), 'Voting open', () => ballots.refresh())}>Open</button>}
@@ -313,7 +324,7 @@ function LotteryTab() {
       {view}
       <Card title={`Official ${season} lottery (G1) · status: ${d?.status ?? 'not prepared'}`}>
         <table className="tbl"><thead><tr><th>Rank</th><th>Pick</th><th>Owner</th><th className="num">Base</th><th className="num">Bonus</th><th className="num">Entries</th></tr></thead>
-          <tbody>{(d ? d.inputs.picks : inputs.picks).map((p) => <tr key={p.pick_id}><td className="rk">{p.rank}</td><td>{label(p.original_team)}</td><td>{label(p.current_team)}{p.traded && <span className="tag tent">traded</span>}</td><td className="num">{p.base}</td><td className="num">{p.bonus}</td><td className="num"><b>{p.entries}</b></td></tr>)}</tbody></table>
+          <tbody>{(d ? d.inputs.picks : inputs.picks).map((p) => <tr key={p.pick_id}><td className="rk">{p.rank}</td><td>{label(p.original_team)}</td><td>{label(p.current_team)}{p.traded && <span className="tag tent"> traded</span>}</td><td className="num">{p.base}</td><td className="num">{p.bonus}</td><td className="num"><b>{p.entries}</b></td></tr>)}</tbody></table>
         {(d?.flags ?? dc.flags).length > 0 && <div className="notice" style={{ marginTop: 8 }}><b>Review before locking:</b><ul style={{ margin: '4px 0', paddingLeft: 18 }}>{(d?.flags ?? dc.flags).map((f, i) => <li key={i}>{f}</li>)}</ul>{d?.flags_cleared_note && <div>Ruling: {d.flags_cleared_note}</div>}</div>}
         <div className="chips" style={{ marginTop: 10 }}>
           {(!d || d.status === 'prepared') && <button className="chip on" disabled={dc.picks.length !== 4} onClick={() => run(() => api.lotteryPrepare(season, inputs, dc.flags), 'Inputs saved for review', () => row.refresh())}>{d ? 'Recompute from Sleeper' : 'Prepare from Sleeper'}</button>}
@@ -360,7 +371,7 @@ function Members() {
         <Fold>Send owners the site link and the league code. Each one creates an account and picks their name. If the wrong person claims a name, or an owner forgets their password, free the name here. For a forgotten password, press <b>Password reset code</b>: you get a one-time code to send the owner privately. They enter it with their email under “Forgot your password?” on the sign-in page and choose a new password themselves. Codes work once and expire after 24 hours. Nobody, including officials, can see a password.</Fold>
         {resetFor && <div className="notice info" role="status" style={{ margin: '8px 0' }}>Reset code for <b>{resetFor.name}</b>: <span className="mono" style={{ fontSize: 18, letterSpacing: '.1em' }}>{resetFor.code}</span><div style={{ fontSize: 12.5 }}>Send it to them privately. It works once, for 24 hours, and won’t be shown again.</div></div>}
         {(m.data ?? []).sort((a, b) => (a.official_rank ?? 9) - (b.official_rank ?? 9) || a.display_name.localeCompare(b.display_name)).map((x) => (
-          <div key={x.id} className="ev"><div><div className="what">{x.display_name}{x.official_rank && <span className="tag conf">{OFFICE[x.official_rank]}</span>}{x.user_id ? <span className="tag">linked</span> : <span className="tag tent">no account yet</span>}</div><div className="when">{x.user_id ? x.email : 'Waiting to join'}{x.team_id === 'curtis-josiah' ? ' · shared team' : ''}</div></div>
+          <div key={x.id} className="ev"><div><div className="what">{x.display_name}{x.official_rank && <span className="tag conf"> {OFFICE[x.official_rank]}</span>}{x.user_id ? <span className="tag"> linked</span> : <span className="tag tent"> no account yet</span>}</div><div className="when">{x.user_id ? x.email : 'Waiting to join'}{x.team_id === 'curtis-josiah' ? ' · shared team' : ''}</div></div>
             {x.user_id && <div className="chips"><Confirm label="Password reset code" warn={`Create a one-time reset code for ${x.display_name}? Any earlier unused code stops working.`} onYes={() => run(async () => { const c = await api.issueReset(x.id); setResetFor({ name: x.display_name, code: c }); }, 'Code created')} />
               <Confirm label="Free this name" warn={`Unlink ${x.display_name}’s account? They (or whoever claimed it) will need the league code to join again.`} onYes={() => run(() => api.unlink(x.id), 'Name freed', () => m.refresh())} /></div>}</div>
         ))}
@@ -379,13 +390,44 @@ function SettingsTab() {
       {view}
       <Card title="Features">
         <div className="muted" style={{ fontSize: 13 }}>Keepers are active: owners pick on the Keepers page and officials review on the Keepers tab. This stays on unless the league votes to remove it.</div>
-        <p className="muted" style={{ fontSize: 12.5 }}>The dues checklist stays off. Notifications, calendar sync and Sleeper writes are intentionally not part of GLDL.</p>
+        <p className="muted" style={{ fontSize: 12.5 }}>The dues checklist stays off. Phone alerts are optional: each owner turns them on for their own devices (setup is on the Phone alerts tab). Calendar sync and Sleeper writes are intentionally not part of GLDL.</p>
       </Card>
+      <PunishmentAdmin />
       <Card title="Who rules on a dispute? (A1)">
         <p style={{ fontSize: 14, marginTop: 0 }}>Mark any League Official who is a party to the dispute.</p>
         <div className="chips">{OFFICIALS.map((o) => <button key={o.person} aria-pressed={involved.includes(o.person)} className={`chip ${involved.includes(o.person) ? 'on' : ''}`} onClick={() => setInvolved(involved.includes(o.person) ? involved.filter((x) => x !== o.person) : [...involved, o.person])}>{personById(o.person)?.name} · {o.office}</button>)}</div>
         <div className="notice info" style={{ marginTop: 10 }}>{ruler ? <><b>{personById(ruler.person)?.name}</b> ({ruler.office}) makes the ruling.</> : <>All three officials are involved, so a <b>league-wide vote</b> decides the outcome (<Link to="/rules/A1">A1</Link>). Each team gets one vote and six of ten decides it. Create a ballot item for it on the <b>Proposals &amp; votes</b> tab.</>}</div>
       </Card>
     </>
+  );
+}
+
+/** B3: mark the season's punishment done (it shows on the Hall of Fame and stops the reminders). */
+function PunishmentAdmin() {
+  const { current, games } = useLeague();
+  const statuses = usePunishmentStatuses();
+  const { run, view } = useAct();
+  const [date, setDate] = useState(''); const [note, setNote] = useState('');
+  const cur = current.data, sg = games.data;
+  const seasons = HISTORY.filter((h) => h.punishment).map((h) => h.season).sort().reverse();
+  const [season, setSeason] = useState<string>();
+  const s = season ?? cur?.season ?? seasons[0];
+  if (!s) return null;
+  const h = HISTORY.find((x) => x.season === s);
+  const w = sg ? punishmentWatch(s, sg.games, h, statuses) : null;
+  const st = statuses?.[s];
+  const save = (v: { done: boolean; date?: string; note?: string }) => run(async () => { await api.setSetting('punishment_status', { ...(statuses ?? {}), [s]: v }); refreshPunishment(); }, v.done ? 'Marked done.' : 'Marked not done.');
+  return (
+    <Card title="Punishment (B3)">
+      {view}
+      <div className="chips" style={{ marginBottom: 8 }}>{[...new Set([s, ...seasons])].map((x) => <button key={x} className={`chip ${x === s ? 'on' : ''}`} onClick={() => setSeason(x)}>{x}</button>)}</div>
+      <p style={{ fontSize: 14, marginTop: 0 }}><b>{h?.punishment ?? 'Not chosen yet'}</b>{w?.loser || h?.bottom ? <> · owed by {(w?.loser ?? h?.bottom?.people ?? []).map((p) => personById(p)?.name ?? p).join(' & ')}</> : ' · the Toilet Bowl isn’t decided yet'} · due June 30, {Number(s) + 1}</p>
+      <p className="muted" style={{ fontSize: 13 }}>{st?.done ? `Marked done${st.date ? ` on ${st.date}` : ''}${st.note ? `: ${st.note}` : ''}.` : 'Not marked done yet. Marking it done shows on the Hall of Fame and stops the reminder on the owner’s Home page.'}</p>
+      {st?.done ? <button className="chip" onClick={() => void save({ done: false })}>Mark not done</button> : <div className="aw-other">
+        <label className="small">Done on <input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+        <label className="small">Note (optional) <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={120} placeholder="Ran the Turkey Trot 5K" /></label>
+        <button className="chip on" onClick={() => void save({ done: true, ...(date ? { date } : {}), ...(note.trim() ? { note: note.trim() } : {}) })}>Mark done</button>
+      </div>}
+    </Card>
   );
 }

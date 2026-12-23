@@ -1,10 +1,13 @@
-import { Related, usePageTab, PLink } from '../components/nav';
-import { dp, margin, vsScore, whole, plural } from '../lib/format';
+import { liveParams } from '../lib/query';
+import { Related, usePageTab, PLink, Embedded } from '../components/nav';
+import { margin, vsScore, whole, plural, num, scorePair } from '../lib/format';
 import { Trophy as TrophyArt } from '../components/art';
-import { useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Storylines, useStoryCtx } from '../components/Storylines';
+import { forSeason, forTeam, franchiseReport, personStories } from '../lib/stories';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { type AllData } from '../lib/allData';
-import { allTime, headToHead, pct, recordBook, peopleSorted } from '../lib/history';
+import { allTime, formatOf, headToHead, pct, recordBook, peopleSorted, noGameScores } from '../lib/history';
 import { useAll, useMoves, usePlayers, useRows } from './exploreData';
 import { playerName } from '../lib/allData';
 import type { SPlayer } from '../lib/sleeper';
@@ -13,15 +16,20 @@ import { HISTORY, type HistSeason } from '../data/history';
 import { personById, type PersonId } from '../data/league';
 import { personName, teamPeopleLabel, type Game } from '../lib/model';
 import { DataStatus, MatchCard, People, Person, Trophy, realError, h2hLink, matchupLink } from '../components/ui';
-import { DataTable, TeamBadge } from '../components/kit';
+import { DataTable, Skeleton, TeamBadge } from '../components/kit';
 import { rivalries } from '../lib/rivalries';
 import { BestPicks } from './DraftHindsight';
 import { SeasonReview, WeeklyGrid } from './SeasonReview';
 import { StandingsTables } from './League';
 import { RivalrySummary, meetings } from './RivalryParts';
+import { pickName } from '../lib/moves';
+import { ManagerShelf } from '../components/Badges';
 
 const fmtRec = (w: number, l: number, t = 0) => `${w}–${l}${t ? `–${t}` : ''}`;
 const coverageNote = (all?: AllData, err?: Error) => err && !all ? <div className="notice" style={{ margin: '10px 0' }}>Sleeper game logs are unavailable, so head-to-head and records are limited to the documented season summaries. <Link to="/status">Connection check</Link></div> : null;
+
+const RivalryWeek = lazy(() => import('./RivalryWeek'));
+const H2HLeague = lazy(() => import('./H2HLeague'));
 
 export function ExploreHub() {
   const all = useAll();
@@ -40,7 +48,7 @@ export function ExploreHub() {
               <TrophyArt size={i === 0 ? 56 : i < 3 ? 36 : 24} />
               <span className="eyebrow">{t.season} · {t.label ?? 'Champion'}</span>
               <b><People ids={t.people} plain /></b>
-              {t.points != null && <span className="mono small">{t.points.toFixed(dp())}</span>}
+              {t.points != null && <span className="mono small">{num(t.points)}</span>}
             </Link>
           ))}
         </div>
@@ -98,6 +106,13 @@ export function CoChampions2022() {
   );
 }
 
+/** The season's best storylines across every team. */
+function SeasonStories({ season }: { season: string }) {
+  const { C, loadingMore } = useStoryCtx();
+  const items = useMemo(() => (C ? forSeason(C, season) : null), [C, season]);
+  return <Storylines items={items} max={6} title={`${season} storylines`} loading={loadingMore} />;
+}
+
 export function SeasonPage() {
   const { season = '' } = useParams();
   const all = useAll();
@@ -114,6 +129,7 @@ export function SeasonPage() {
       <div className="pagehead"><div><div className="eyebrow">Season</div><h1>League history</h1></div><span className="yr">{season}</span></div>
       {tabBar}
       {tab === 'overview' && <><SeasonSummary h={h} />
+      <SeasonStories season={season} />
       <SeasonReview season={season} /></>}
       {tab === 'standings' && <><div className="sechead"><h2>Regular season</h2><span className="eyebrow">{h.teams} teams</span></div>
       <div className="tbl-wrap card">
@@ -122,7 +138,7 @@ export function SeasonPage() {
           <tbody>{h.standings.map((r, i) => {
             const st = sd?.teams.find((t) => t.people.join() === r.people.join());
             const team = r.team ?? st?.teamName;
-            return <tr key={i}><td className="rk">{r.rank ?? '?'}{r.division ? <span className="sub">Div {r.division}</span> : null}</td><td className="mgr"><People ids={r.people} badge /></td><td>{team ? (st ? <Link to={`/team/${season}/${st.rosterId}`}>{team}</Link> : team) : <span className="muted">—</span>}</td><td className="num">{r.wins != null ? fmtRec(r.wins, r.losses ?? 0) : 'Unknown'}</td><td className="num">{r.pf != null ? r.pf.toFixed(dp()) : 'Unknown'}</td></tr>;
+            return <tr key={i}><td className="rk">{r.rank ?? '?'}{r.division ? <span className="sub">Div {r.division}</span> : null}</td><td className="mgr"><People ids={r.people} badge /></td><td>{team ? (st ? <Link to={`/team/${season}/${st.rosterId}`}>{team}</Link> : team) : <span className="muted">—</span>}</td><td className="num">{r.wins != null ? fmtRec(r.wins, r.losses ?? 0) : 'Unknown'}</td><td className="num">{r.pf != null ? num(r.pf) : 'Unknown'}</td></tr>;
           })}</tbody>
         </table>
       </div>
@@ -135,7 +151,7 @@ export function SeasonPage() {
       )}
       </>}
       {tab === 'playoffs' && (post.length ? null : <div className="card empty">No postseason games in the data for {season}.</div>)}
-      {tab === 'playoffs' && post.length > 0 && (<><div className="sechead"><h2>Postseason</h2><Link to={`/brackets?season=${season}`} className="eyebrow">Bracket view ›</Link></div><div className="mlist">{post.map((g) => <GameCard key={g.id} g={g} />)}</div></>)}
+      {tab === 'playoffs' && post.length > 0 && (<><div className="sechead"><h2>Postseason</h2><Link to={`/league?tab=bracket&season=${season}`} className="eyebrow">Bracket view ›</Link></div><div className="mlist">{post.map((g) => <GameCard key={g.id} g={g} />)}</div></>)}
       {tab === 'weeks' && (weeks.length > 0 ? (
         <>
           {sd && <WeeklyGrid sd={sd} games={games} raw={all.data?.raw[season]?.raw} />}
@@ -143,11 +159,11 @@ export function SeasonPage() {
         </>
       ) : season === '2021' ? <div className="notice" style={{ marginTop: 14 }}>2021 was played outside Sleeper. Weekly results are unknown and are left blank rather than estimated.</div> : !all.data && <div className="empty">Weekly results load from Sleeper.</div>)}
       <Related items={[
-        { to: `/brackets?season=${season}`, title: `${season} brackets`, sub: 'Playoffs and Toilet Bowl' },
+        { to: `/league?tab=bracket&season=${season}`, title: `${season} brackets`, sub: 'Playoffs and Toilet Bowl' },
         { to: `/scores?season=${season}`, title: `${season} scoreboards`, sub: 'Every week’s matchups' },
-        { to: `/explore/drafts?season=${season}`, title: `${season} draft`, sub: 'Every pick and how it turned out' },
+        { to: `/draft?tab=history&part=classes&season=${season}`, title: `${season} draft`, sub: 'Every pick and how it turned out' },
         { to: `/explore/trades?season=${season}`, title: `${season} trades`, sub: 'Every deal that season' },
-        { to: '/explore', title: 'All seasons', sub: 'Trophy room and history' },
+        { to: '/hall', title: 'All seasons', sub: 'Trophy room and history' },
       ]} />
     </>
   );
@@ -160,12 +176,12 @@ function SeasonSummary({ h }: { h: HistSeason }) {
         <div className="champ-hero" style={{ alignItems: 'start' }}>
           <Trophy />
           <div>
-            {h.champions.map((c, i) => <div key={i} style={{ marginBottom: 6 }}><div className="eyebrow">{c.label ?? 'Champion'} · Weeks {h.championshipWeeks}</div><h2><People ids={c.people} plain /></h2><div className="mono">{c.points != null ? c.points.toFixed(dp()) : 'Score unknown'}</div></div>)}
-            {h.runnerUp && <div style={{ opacity: 0.8 }}><div className="eyebrow" style={{ color: 'var(--s2)' }}>Runner-up</div><b><People ids={h.runnerUp.people} plain /></b> <span className="mono">{h.runnerUp.points != null ? h.runnerUp.points.toFixed(dp()) : 'Unknown'}</span></div>}
+            {h.champions.map((c, i) => <div key={i} style={{ marginBottom: 6 }}><div className="eyebrow">{c.label ?? 'Champion'} · Weeks {h.championshipWeeks}</div><h2><People ids={c.people} plain /></h2><div className="mono">{c.points != null ? num(c.points) : 'Score unknown'}</div></div>)}
+            {h.runnerUp && <div style={{ opacity: 0.8 }}><div className="eyebrow" style={{ color: 'var(--s2)' }}>Runner-up</div><b><People ids={h.runnerUp.people} plain /></b> <span className="mono">{h.runnerUp.points != null ? num(h.runnerUp.points) : 'Unknown'}</span></div>}
             {h.season === '2022' && <CoChampions2022 />}
           </div>
         </div>
-      ) : <div className="notice info">Champion not yet decided. See the <Link to={`/brackets?season=${h.season}`}>bracket</Link>.</div>}
+      ) : <div className="notice info">Champion not yet decided. See the <Link to={`/league?tab=bracket&season=${h.season}`}>bracket</Link>.</div>}
       <div className="card pad" style={{ borderLeft: '4px solid var(--s5)', background: 'var(--warn-bg)' }}>
         <div className="eyebrow" style={{ color: 'var(--red-ink)' }}>{h.bottom?.label ?? 'Toilet Bowl loser'}</div>
         <h3>{h.bottom ? <People ids={h.bottom.people} /> : 'To be determined'}</h3>
@@ -202,8 +218,8 @@ export function AllTime() {
         { key: 'seasons', label: 'Seasons', num: true, value: (l) => l.seasons.length, info: 'Seasons in the league, 2021 included.' },
         { key: 'rec', label: 'Reg. season', num: true, value: (l) => l.wins, render: (l) => fmtRec(l.wins, l.losses, l.ties), info: 'Regular-season record, 2022 onward (2021 records are unknown).' },
         { key: 'pct', label: 'Win %', num: true, value: (l) => pct(l), render: (l) => pct(l).toFixed(3).replace(/^0/, ''), info: 'Regular-season wins divided by games, ties counting half.' },
-        { key: 'pf', label: 'Points for', num: true, value: (l) => l.pf, render: (l) => l.pf.toFixed(dp()), hideMobile: true, info: 'Total regular-season points in seasons with known scores.' },
-        { key: 'ppg', label: 'PPG', num: true, value: (l) => { const g = l.wins + l.losses + l.ties; return g ? l.pf / g : null; }, render: (l) => { const g = l.wins + l.losses + l.ties; return g ? (l.pf / g).toFixed(dp()) : '—'; }, info: 'Points per regular-season game. Fairer than total points across different numbers of seasons.' },
+        { key: 'pf', label: 'Points for', stat: 'pf', num: true, value: (l) => l.pf, render: (l) => num(l.pf), hideMobile: true, info: 'Total regular-season points in seasons with known scores.' },
+        { key: 'ppg', label: 'PPG', num: true, value: (l) => { const g = l.wins + l.losses + l.ties; return g ? l.pf / g : null; }, render: (l) => { const g = l.wins + l.losses + l.ties; return g ? num((l.pf / g)) : '—'; }, info: 'Points per regular-season game. Fairer than total points across different numbers of seasons.' },
         { key: 'po', label: 'Playoffs', num: true, value: (l) => l.playoffW, render: (l) => (l.playoffW + l.playoffL ? fmtRec(l.playoffW, l.playoffL) : '—'), hideMobile: true, info: 'Championship-bracket record in Sleeper, 2022 onward.' },
         { key: 'titles', label: 'Titles', num: true, value: (l) => l.titles.length, render: (l) => l.titles.length || '—', info: 'Championships, including both 2022 champions.' },
         { key: 'ru', label: '2nd', num: true, value: (l) => l.runnerUps.length, render: (l) => l.runnerUps.length || '—', hideMobile: true, info: 'Runner-up finishes.' },
@@ -217,12 +233,46 @@ export function AllTime() {
 export function Managers() {
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow">Managers</div><h1>Managers</h1></div></div>
+      <div className="pagehead"><div><div className="eyebrow">League · since 2021</div><h1>Managers</h1></div></div>
       <div className="list-links">
-        {peopleSorted().map((p) => <Link key={p.id} className="card" to={`/explore/manager/${p.id}`}><span className={p.former ? 'former' : ''} style={{ color: p.former ? undefined : 'var(--ink)', fontWeight: p.former ? 400 : 700 }}>{p.name}{p.former && <span className="tag">former member</span>}</span><span>Profile ›</span></Link>)}
+        {peopleSorted().map((p) => <Link key={p.id} className="card" to={`/explore/manager/${p.id}`}><span className={p.former ? 'former' : ''} style={{ color: p.former ? undefined : 'var(--ink)', fontWeight: p.former ? 400 : 700 }}>{p.name}{p.former && <span className="tag"> former member</span>}</span><span>Profile ›</span></Link>)}
       </div>
+      {/* the all-time table (Dec 2026): every manager's record, on the same page as the managers */}
+      <section id="alltime" className="jump-target" style={{ marginTop: 18 }}>
+        <div className="sechead"><h2>All-time table</h2><span className="eyebrow">Every season since 2021</span></div>
+        <Embedded name="at" tabs><AllTime /></Embedded>
+      </section>
     </>
   );
+}
+
+/** The questions members ask about their own franchise, each answered from league data. */
+function FranchiseReport({ id }: { id: string }) {
+  const { C, loadingMore } = useStoryCtx();
+  const rows = useMemo(() => (C ? franchiseReport(C, id) : null), [C, id]);
+  if (!rows) return <Skeleton rows={6} />;
+  return (
+    <section className="fr">
+      <p className="muted small">Answered from Sleeper results, lineups and transactions{loadingMore ? ' (lineups and trades still loading)' : ''}. “What if” answers use hindsight; they aren’t official results.</p>
+      <ol className="fr-list">{rows.map((r) => <li key={r.q} className={r.pending ? 'pending' : ''}>
+        <h3>{r.q}</h3>
+        <p>{r.a}{r.basis === 'hypothetical' && <i className="sl-basis hypothetical">What if</i>}{r.basis === 'estimate' && <i className="sl-basis">Estimate</i>}</p>
+        {r.to && <Link to={r.to}>{r.toLabel ?? 'More'} ›</Link>}
+      </li>)}</ol>
+    </section>
+  );
+}
+
+/** A manager's storylines: their whole GLDL history, or one season's team. */
+function ManagerStories({ id, season }: { id: string; season: string }) {
+  const { C, loadingMore } = useStoryCtx();
+  const items = useMemo(() => {
+    if (!C) return null;
+    if (season === 'all') return personStories(C, id);
+    const t = C.all.seasons.find((x) => x.season === season)?.teams.find((x) => x.people.includes(id as PersonId));
+    return t ? forTeam(C, season, t.rosterId) : [];
+  }, [C, id, season]);
+  return <Storylines items={items} max={3} title={season === 'all' ? 'Franchise storylines' : `${season} storylines`} loading={loadingMore} />;
 }
 
 export function ManagerPage() {
@@ -231,7 +281,11 @@ export function ManagerPage() {
   const rows = useRows(all.data);
   const p = personById(id);
   const line = allTime(rows, all.data?.games ?? []).find((l) => l.person === id);
-  const [season, setSeason] = useState<string>('all');
+  // the season choice lives in the address, so back/forward and shared links keep it
+  const [msp, setMsp] = useSearchParams();
+  const season = msp.get('season') ?? 'all';
+  const [mtab, mtabBar] = usePageTab([{ key: 'overview', label: 'Overview' }, { key: 'report', label: 'Franchise report' }]);
+  const setSeason = (x: string) => setMsp((prev) => { const n = liveParams(prev); if (x === 'all') n.delete('season'); else n.set('season', x); return n; }, { replace: true });
   if (!p) return <div className="empty">Unknown manager.</div>;
   const others = peopleSorted().filter((o) => o.id !== id);
   const games = (all.data?.games ?? []).filter((g) => season === 'all' || g.season === season);
@@ -246,7 +300,11 @@ export function ManagerPage() {
   const teamNames = (all.data?.seasons ?? []).flatMap((s) => s.teams.filter((t) => t.people.includes(id)).map((t) => ({ season: s.season, name: t.teamName, user: t.usernames.join(' · '), joint: t.joint })));
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow"><Link to="/explore/managers">Managers</Link></div><h1 className={p.former ? 'former' : ''}>{p.name}</h1>{p.former && <span className="tag">former member</span>}{p.note && <div className="muted" style={{ fontSize: 13 }}>{p.note}</div>}</div><DataStatus states={[all]} /></div>
+      <div className="pagehead"><div><div className="eyebrow"><Link to="/explore/managers">Managers</Link></div><h1 className={p.former ? 'former' : ''}>{p.name}</h1>{p.former && <span className="tag"> former member</span>}{p.note && <div className="muted" style={{ fontSize: 13 }}>{p.note}</div>}</div><DataStatus states={[all]} /></div>
+      <p className="purpose">{p.name.split(' ')[0]} across every GLDL season and franchise: record, titles, trades and rivals. One season’s details are on each team page.</p>
+      <ManagerShelf person={id as PersonId} />
+      {mtabBar}
+      {mtab === 'report' ? <FranchiseReport id={id} /> : <>
       <div className="chips" role="tablist" aria-label="Season" style={{ margin: '0 0 8px' }}>
         <button role="tab" aria-selected={season === 'all'} className={`chip ${season === 'all' ? 'on' : ''}`} onClick={() => setSeason('all')}>All-time</button>
         {[...mySeasons].reverse().map((x) => <button key={x} role="tab" aria-selected={season === x} className={`chip ${season === x ? 'on' : ''}`} onClick={() => setSeason(x)}>{x}</button>)}
@@ -255,9 +313,9 @@ export function ManagerPage() {
         <div className="stat">
           <div><b>{oneRow?.wins != null ? fmtRec(oneRow.wins, oneRow.losses ?? 0) : '?'}</b><span>{season} record</span></div>
           <div><b>{oneRow?.rank ?? '?'}</b><span>Finish{oneRow?.division ? ` · Division ${oneRow.division}` : ''}</span></div>
-          <div><b>{oneRow?.pf?.toFixed(dp()) ?? '?'}</b><span>Points for</span></div>
-          <div><b>{seasonGames.length ? pa.toFixed(dp()) : '—'}</b><span>Points against</span></div>
-          <div><b>{best ? best.toFixed(dp()) : '—'}</b><span>Best week</span></div>
+          <div><b>{(oneRow?.pf != null ? num(oneRow?.pf) : undefined) ?? '?'}</b><span>Points for</span></div>
+          <div><b>{seasonGames.length ? num(pa) : '—'}</b><span>Points against</span></div>
+          <div><b>{best ? num(best) : '—'}</b><span>Best week</span></div>
           <div><b>{post.length ? `${postW}–${post.length - postW}` : '—'}</b><span>Postseason{line?.titles.includes(season) ? ' · champion' : ''}</span></div>
           {oneTeam && <Link to={`/team/${season}/${oneTeam.rosterId}`} style={{ color: 'inherit' }}><b>›</b><span>Full {season} team page</span></Link>}
         </div>
@@ -272,6 +330,7 @@ export function ManagerPage() {
           <div><b>{line.bottoms.length}</b><span>Last / Toilet Bowl</span></div>
         </div>
       )}
+      <ManagerStories id={id} season={season} />
       {season === 'all' && <SeasonWinsChart id={id} rows={rows} titles={line?.titles ?? []} />}
       <ManagerDepth id={id as PersonId} season={season} all={all.data} />
       <div className="grid g2e">
@@ -282,25 +341,26 @@ export function ManagerPage() {
             <tbody>{rows.filter((h) => season === 'all' || h.season === season).flatMap((h) => h.standings.filter((r) => r.people.includes(id)).map((r) => {
               const tn = r.team ?? teamNames.find((t) => t.season === h.season)?.name;
               const tm = all.data?.seasons.find((x) => x.season === h.season)?.teams.find((t) => t.people.includes(id as PersonId));
-              return <tr key={h.season}><td className="mono"><Link to={`/explore/season/${h.season}`}>{h.season}</Link></td><td>{tn ? (tm ? <Link to={`/team/${h.season}/${tm.rosterId}`}>{tn}</Link> : tn) : '—'}{r.people.length > 1 && <span className="tag joint">joint</span>}{teamNames.find((t) => t.season === h.season)?.user && <span className="sub">@{teamNames.find((t) => t.season === h.season)!.user}</span>}</td><td className="num">{r.wins != null ? fmtRec(r.wins, r.losses ?? 0) : '?'}</td><td className="num">{r.pf?.toFixed(dp()) ?? '?'}</td><td className="num">{r.rank ?? '?'}{r.division ? ` · D${r.division}` : ''}</td></tr>;
+              return <tr key={h.season}><td className="mono"><Link to={`/explore/season/${h.season}`}>{h.season}</Link></td><td>{tn ? (tm ? <Link to={`/team/${h.season}/${tm.rosterId}`}>{tn}</Link> : tn) : '—'}{r.people.length > 1 && <span className="tag joint"> joint</span>}{teamNames.find((t) => t.season === h.season)?.user && <span className="sub">@{teamNames.find((t) => t.season === h.season)!.user}</span>}</td><td className="num">{r.wins != null ? fmtRec(r.wins, r.losses ?? 0) : '?'}</td><td className="num">{(r.pf != null ? num(r.pf) : undefined) ?? '?'}</td><td className="num">{r.rank ?? '?'}{r.division ? ` · D${r.division}` : ''}</td></tr>;
             }))}</tbody>
           </table></div>
         </section>
         <section>
           <div className="sechead"><h2>Versus everyone</h2><span className="eyebrow">{season === 'all' ? 'Sleeper era' : season}</span></div>
           <div className="tbl-wrap card"><table className="tbl">
-            <thead><tr><th>Opponent</th><th className="num">Regular</th><th className="num">Postseason</th></tr></thead>
-            <tbody>{others.map((o) => { const h = headToHead(id, o.id, games); if (!h.games.length) return null; return <tr key={o.id}><td className={`mgr ${o.former ? 'former' : ''}`}><Link to={`/explore/h2h?a=${id}&b=${o.id}`} style={{ color: 'inherit' }}>{o.name}</Link></td><td className="num">{fmtRec(...h.reg)}</td><td className="num">{h.post[0] + h.post[1] + h.post[2] ? fmtRec(...h.post) : '—'}</td></tr>; })}</tbody>
+            <thead><tr><th>Opponent</th><th className="num">All</th><th className="num">Regular</th><th className="num">Playoffs</th><th className="num">Consol.</th></tr></thead>
+            <tbody>{others.map((o) => { const h = headToHead(id, o.id, games); if (!h.games.length) return null; return <tr key={o.id}><td className={`mgr ${o.former ? 'former' : ''}`}><Link to={`/explore/h2h?a=${id}&b=${o.id}`} style={{ color: 'inherit' }}>{o.name}</Link></td><td className="num"><b>{fmtRec(...h.all)}</b></td><td className="num">{fmtRec(...h.reg)}</td><td className="num">{h.playoff[0] + h.playoff[1] + h.playoff[2] ? fmtRec(...h.playoff) : '—'}</td><td className="num">{h.cons[0] + h.cons[1] + h.cons[2] ? fmtRec(...h.cons) : '—'}</td></tr>; })}</tbody>
           </table></div>
           {!all.data && <div className="empty">Loads from Sleeper game logs.</div>}
         </section>
       </div>
+      </>}
       <Related items={[
         oneTeam ? { to: `/team/${season}/${oneTeam.rosterId}`, title: `${season} team page`, sub: oneTeam.teamName } : (() => { const ls = all.data?.seasons[0]; const t = ls?.teams.find((x) => x.people.includes(id)); return t && ls ? { to: `/team/${ls.season}/${t.rosterId}`, title: 'Current team', sub: t.teamName } : null; })(),
         { to: `/explore/h2h?a=${id}`, title: 'Head-to-head', sub: 'Pick any opponent' },
         { to: `/explore/trades?owner=${id}`, title: 'Trades', sub: 'Every trade they made' },
         { to: '/explore/managers', title: 'All managers', sub: 'Compare careers' },
-        { to: '/explore', title: 'Trophy room', sub: 'Every champion' },
+        { to: '/hall', title: 'Trophy room', sub: 'Every champion' },
       ]} />
     </>
   );
@@ -326,7 +386,7 @@ function MeetingsChart({ a, b, games }: { a: PersonId; b: PersonId; games: Game[
           </Link>
         ))}
       </div>
-      <div className="small muted">Above the line: {personName(a)} won. Below: {personName(b)} won. ★ = postseason. Average score in these games: {personName(a)} {avgA.toFixed(dp())}, {personName(b)} {avgB.toFixed(dp())}.</div>
+      <div className="small muted">Above the line: {personName(a)} won. Below: {personName(b)} won. ★ = postseason. Average score in these games: {personName(a)} {num(avgA)}, {personName(b)} {num(avgB)}.</div>
     </section>
   );
 }
@@ -357,11 +417,11 @@ function ManagerDepth({ id, season, all }: { id: PersonId; season: string; all?:
   const n = (x: number) => (moves.data ? x : '—');
   const cards: [string, React.ReactNode, string?][] = [
     ['Trades', <><b>{n(trades.length)}</b>{topPartner ? <span className="small muted"> · most with {personName(topPartner[0] as PersonId)}</span> : null}</>, `/explore/trades?owner=${id}`],
-    ['Waiver & free-agent adds', <b>{n(adds)}</b>, `/explore/moves`],
-    ['Draft picks made', <><b>{n(picks.length)}</b>{picks[0] && <span className="small muted"> · latest: <PLink pid={picks[picks.length - 1].legs[0].asset.slice(7)} players={players.data} /></span>}</>, '/explore/drafts'],
-    ...(best ? [['Best week', <><b>{me(best).points.toFixed(dp())}</b><span className="small muted"> · {best.season} Wk {best.weeks.join('–')}</span></>, gl(best)] as [string, React.ReactNode, string]] : []),
-    ...(bigWin ? [['Biggest win', <><b>+{(me(bigWin).points - op(bigWin).points).toFixed(dp())}</b><span className="small muted"> vs {teamPeopleLabel(op(bigWin).people)}, {bigWin.season}</span></>, gl(bigWin)] as [string, React.ReactNode, string]] : []),
-    ...(worstLoss ? [['Worst loss', <><b>−{(op(worstLoss).points - me(worstLoss).points).toFixed(dp())}</b><span className="small muted"> vs {teamPeopleLabel(op(worstLoss).people)}, {worstLoss.season}</span></>, gl(worstLoss)] as [string, React.ReactNode, string]] : []),
+    ['Waiver & free-agent adds', <b>{n(adds)}</b>, `/explore/trades?tab=moves`],
+    ['Draft picks made', <><b>{n(picks.length)}</b>{picks[0] && <span className="small muted"> · latest: <PLink pid={picks[picks.length - 1].legs[0].asset.slice(7)} players={players.data} /></span>}</>, '/draft?tab=history&part=classes'],
+    ...(best ? [['Best week', <><b>{num(me(best).points)}</b><span className="small muted"> · {best.season} Wk {best.weeks.join('–')}</span></>, gl(best)] as [string, React.ReactNode, string]] : []),
+    ...(bigWin ? [['Biggest win', <><b>+{num((me(bigWin).points - op(bigWin).points))}</b><span className="small muted"> vs {teamPeopleLabel(op(bigWin).people)}, {bigWin.season}</span></>, gl(bigWin)] as [string, React.ReactNode, string]] : []),
+    ...(worstLoss ? [['Worst loss', <><b>−{num((op(worstLoss).points - me(worstLoss).points))}</b><span className="small muted"> vs {teamPeopleLabel(op(worstLoss).people)}, {worstLoss.season}</span></>, gl(worstLoss)] as [string, React.ReactNode, string]] : []),
     ...(nemesis && nemesis.h.reg[1] > nemesis.h.reg[0] ? [['Nemesis', <><b>{nemesis.o.name}</b><span className="small muted"> · {nemesis.h.reg[0]}–{nemesis.h.reg[1]}</span></>, h2hLink([id], [nemesis.o.id])] as [string, React.ReactNode, string]] : []),
     ...(victim && victim.h.reg[0] > victim.h.reg[1] ? [['Favorite opponent', <><b>{victim.o.name}</b><span className="small muted"> · {victim.h.reg[0]}–{victim.h.reg[1]}</span></>, h2hLink([id], [victim.o.id])] as [string, React.ReactNode, string]] : []),
   ];
@@ -394,23 +454,33 @@ function SeasonWinsChart({ id, rows, titles }: { id: string; rows: ReturnType<ty
   );
 }
 
+/** A link to the every-matchup grid further down the Rivalry center: keeps the pair, sets the grid's stat. */
+function useGridHref() {
+  const [sp] = useSearchParams();
+  return (stat?: string) => { const n = new URLSearchParams(sp); if (stat && stat !== 'record') n.set('stat', stat); else n.delete('stat'); return { pathname: '/explore/h2h', search: `?${n.toString()}`, hash: '#grid' }; };
+}
+
 export function H2HPage() {
   const [sp, setSp] = useSearchParams();
+  const gridHref = useGridHref();
   const nav = useNavigate(); void nav;
   const [showAll, setShowAll] = useState(false);
   const a = (sp.get('a') ?? 'kyle-gaunder') as PersonId, b = (sp.get('b') ?? 'ryan-gaunder') as PersonId;
   const all = useAll();
   const rows = useRows(all.data);
   const [tab, tabBar] = usePageTab([{ key: 'h2h', label: 'Head-to-head' }, { key: 'games', label: 'Games' }, { key: 'records', label: 'Records' }]);
+  // a pair picked from the grid further down opens at the top, where the head-to-head is
+  const pair = `${a}|${b}`; const lastPair = useRef(pair);
+  useEffect(() => { if (lastPair.current !== pair) { lastPair.current = pair; if (window.scrollY > 300) window.scrollTo({ top: 0 }); } }, [pair]);
   const fSeason = sp.get('season') ?? '', fType = sp.get('type') ?? '';
-  const pool = (all.data?.games ?? []).filter((g) => (!fSeason || g.season === fSeason) && (!fType || (fType === 'regular' ? g.type === 'regular' : g.type === 'playoff')));
+  const pool = (all.data?.games ?? []).filter((g) => (!fSeason || g.season === fSeason) && (!fType || g.type === fType));
   const h = headToHead(a, b, pool);
   const hAll = headToHead(a, b, all.data?.games ?? []);
   const seasonsMet = [...new Set(hAll.games.map((g) => g.season))].sort().reverse();
-  const setF = (k: string, v: string) => setSp((prev) => { const n = new URLSearchParams(prev); if (v) n.set(k, v); else n.delete(k); return n; }, { replace: true });
+  const setF = (k: string, v: string) => setSp((prev) => { const n = liveParams(prev); if (v) n.set(k, v); else n.delete(k); return n; }, { replace: true });
   const lines = allTime(rows, all.data?.games ?? []);
   const la = lines.find((l) => l.person === a), lb = lines.find((l) => l.person === b);
-  const pick = (k: 'a' | 'b', v: string) => setSp((prev) => { const n = new URLSearchParams(prev); n.set(k, v); return n; }, { replace: true });
+  const pick = (k: 'a' | 'b', v: string) => setSp((prev) => { const n = liveParams(prev); n.set(k, v); return n; }, { replace: true });
   const sel = (k: 'a' | 'b', v: string) => (
     <select aria-label={k === 'a' ? 'First manager' : 'Second manager'} value={v} onChange={(e) => pick(k, e.target.value)}>
       {peopleSorted().map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}
@@ -426,22 +496,24 @@ export function H2HPage() {
   ] : [];
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow">League history</div><h1>Rivalry center</h1></div><div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><Link className="btn ghost" to="/explore/h2h/all">Every matchup ›</Link><DataStatus states={[all]} /></div></div>
-      <div className="chips" style={{ alignItems: 'center' }}>{sel('a', a)} <span className="mono">vs</span> {sel('b', b)}<button className="chip" onClick={() => { const n = new URLSearchParams(sp); n.set('a', b); n.set('b', a); setSp(n, { replace: true }); }}>Swap</button></div>
+      <div className="pagehead"><div><div className="eyebrow">League history</div><h1>Rivalry center</h1></div><div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><Link className="btn ghost" to={gridHref()}>Every matchup ›</Link><DataStatus states={[all]} /></div></div>
+      <div className="chips" style={{ alignItems: 'center' }}>{sel('a', a)} <span className="mono">vs</span> {sel('b', b)}<button className="chip" onClick={() => { const n = liveParams(sp); n.set('a', b); n.set('b', a); setSp(n, { replace: true }); }}>Swap</button></div>
       <div className="pp-sel">
         <select aria-label="Seasons" value={fSeason} onChange={(e) => setF('season', e.target.value)}><option value="">All seasons</option>{seasonsMet.map((x) => <option key={x} value={x}>{x}</option>)}</select>
-        <select aria-label="Games" value={fType} onChange={(e) => setF('type', e.target.value)}><option value="">All games</option><option value="regular">Regular season</option><option value="playoff">Playoffs</option></select>
+        <select aria-label="Games" value={fType} onChange={(e) => setF('type', e.target.value)}><option value="">All games</option><option value="regular">Regular season</option><option value="playoff">Playoffs</option><option value="consolation">Consolation &amp; Toilet Bowl</option></select>
       </div>
       {tabBar}
       {coverageNote(all.data, realError(all))}
-      {a === b ? <div className="notice">Pick two different managers.</div> : tab === 'h2h' ? (all.data ? <RivalrySummary a={a} b={b} ms={meetings(a, h.games)} onSeason={(x) => { const n = new URLSearchParams(sp); n.set('season', x); n.set('tab', 'games'); setSp(n, { replace: true }); }} /> : null) : null}
+      {a === b ? <div className="notice">Pick two different managers.</div> : tab === 'h2h' ? (all.data ? <RivalrySummary a={a} b={b} ms={meetings(a, h.games)} onSeason={(x) => { const n = liveParams(sp); n.set('season', x); n.set('tab', 'games'); setSp(n, { replace: true }); }} /> : null) : null}
       {tab === 'h2h' && <PairTrades a={a} b={b} />}
       {tab === 'records' && a !== b && <H2HHeadline a={a} b={b} reg={h.reg} post={h.post} loaded={!!all.data} />}
       {tab === 'records' && <>
       <div className="stat" style={{ marginTop: 12 }}>
-        <Link to="/explore/h2h/all" style={{ color: 'inherit', textDecoration: 'none' }}><b>{fmtRec(...h.reg)}</b><span>{personName(a)} regular season · all teams ›</span></Link>
-        <div><b>{h.post[0] + h.post[1] + h.post[2] ? fmtRec(...h.post) : '—'}</b><span>Postseason</span></div>
-        <div><b>{h.pfA.toFixed(dp())}–{h.pfB.toFixed(dp())}</b><span>Combined points</span></div>
+        <div><b>{fmtRec(...h.all)}</b><span>{personName(a)}, every game</span></div>
+        <Link to={gridHref()} style={{ color: 'inherit', textDecoration: 'none' }}><b>{fmtRec(...h.reg)}</b><span>Regular season · all teams ›</span></Link>
+        <div><b>{h.playoff[0] + h.playoff[1] + h.playoff[2] ? fmtRec(...h.playoff) : '—'}</b><span>Playoffs</span></div>
+        <div><b>{h.cons[0] + h.cons[1] + h.cons[2] ? fmtRec(...h.cons) : '—'}</b><span>Consolation &amp; Toilet Bowl</span></div>
+        <div><b>{scorePair(h.pfA, h.pfB)}</b><span>Combined points</span></div>
         <div><b>{h.games.length}</b><span>Meetings (2022–)</span></div>
       </div>
       <H2HDepth a={a} b={b} games={h.games} />
@@ -464,6 +536,16 @@ export function H2HPage() {
           </table></div>
         </aside>}
       </div>
+      {/* every pair at once (Dec 22, 2026): the head-to-head grid is part of the Rivalry center */}
+      <section id="grid" className="jump-target" style={{ marginTop: 18 }}>
+        <div className="sechead"><h2>Every matchup</h2><span className="eyebrow">All managers, every pair</span></div>
+        <Embedded name="grid" tabs><Suspense fallback={<Skeleton rows={4} />}><H2HLeague /></Suspense></Embedded>
+      </section>
+      {/* this season's rivals (Dec 2026): Rivalry Week lives in the Rivalry center now */}
+      <section id="rivals" className="jump-target" style={{ marginTop: 18 }}>
+        <div className="sechead"><h2>This season’s rivals</h2><span className="eyebrow">Rivalry Week</span></div>
+        <Embedded name="rw" tabs><Suspense fallback={<Skeleton rows={3} />}><RivalryWeek /></Suspense></Embedded>
+      </section>
     </>
   );
 }
@@ -472,7 +554,13 @@ const slugOf = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replac
 export function Records() {
   const all = useAll();
   const rows = useRows(all.data);
-  const book = recordBook(all.data?.games ?? [], rows.filter((r) => r.coverage !== 'partial'), (p) => teamPeopleLabel(p));
+  const [rsp, setRsp] = useSearchParams();
+  const fmt = rsp.get('fmt') ?? '';
+  const fmts = [...new Set(rows.map((r) => formatOf(r.season)).filter(Boolean))].sort();
+  const keep = (season: string) => !fmt || formatOf(season) === fmt;
+  // bye-week scores count for the weekly high and low (every team counts, byes too)
+  const noGame = useMemo(() => (all.data ? noGameScores(all.data.games, all.data.raw, (s) => all.data!.seasons.find((x) => x.season === s)?.teams ?? []) : []), [all.data]);
+  const book = recordBook((all.data?.games ?? []).filter((g) => keep(g.season)), rows.filter((r) => r.coverage !== 'partial' && keep(r.season)), (p) => teamPeopleLabel(p), 10, noGame.filter((x) => keep(x.season)));
   const [open, setOpen] = useState<Set<string>>(new Set());
   return (
     <>
@@ -486,7 +574,8 @@ export function Records() {
         </ul>
       </div>
       {coverageNote(all.data, realError(all))}
-      <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>Single-week records use one-week games from Sleeper (2022 onward). Two-week playoff totals from 2022–2025 are excluded from single-week marks. Tap a record to open that game. For filters by week, season or range, and upsets and bench mistakes, see <Link to="/explore/score-records">Score records</Link>.</p>
+      <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>Single-week records use one-week games from Sleeper (2022 onward). Two-week playoff totals from 2022–2025 are excluded from single-week marks. Tap a record to open that game. For filters by week, season or range, and upsets and bench mistakes, see <Link to="/explore/records?tab=scores">Score records</Link>.</p>
+      <div className="chips" role="tablist" aria-label="League format">{['', ...fmts].map((f) => <button key={f || 'all'} role="tab" aria-selected={fmt === f} className={`chip ${fmt === f ? 'on' : ''}`} onClick={() => setRsp((p) => { const n = liveParams(p); if (f) n.set('fmt', f); else n.delete('fmt'); return n; }, { replace: true })}>{f ? `${f} seasons` : 'All formats'}</button>)}</div>
       {/* long page on a phone: a row of shortcuts to each record */}
       <div className="sec-jump sec-jump-static" aria-label="Jump to a record">{Object.keys(book).map((t) => <a key={t} href={`#rec-${slugOf(t)}`} onClick={(e) => { e.preventDefault(); document.getElementById(`rec-${slugOf(t)}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>{t}</a>)}</div>
       <div className="grid g2e">
@@ -495,7 +584,7 @@ export function Records() {
             <h3>{title}</h3>
             {list.length ? list.slice(0, open.has(title) ? 10 : 5).map((r, i) => (
               <div className="ev" key={i}>
-                <div><div className="what">{r.game ? <Link to={r.game.type === 'regular' ? matchupLink(r.game.season, r.game.weeks[0], r.game.id.split('-').pop()!) : h2hLink(r.game.a.people, r.game.b.people)} style={{ color: 'inherit' }}>{r.who}</Link> : r.who}</div><div className="when">{r.label}{r.detail ? ` · ${r.detail}` : ''}</div></div>
+                <div><div className="what">{r.game ? <Link to={r.game.type === 'regular' ? matchupLink(r.game.season, r.game.weeks[0], r.game.id.split('-').pop()!) : h2hLink(r.game.a.people, r.game.b.people)} style={{ color: 'inherit' }}>{r.who}</Link> : r.who}</div><div className="when">{r.label}{r.detail ? ` · ${r.detail}` : ''}{!fmt && r.fmt ? <span className="tag fmt"> {r.fmt}</span> : null}</div></div>
                 <div className="mono" style={{ fontSize: 17 }}>{r.season ? <Link to={`/explore/season/${r.season}`}>{r.value}</Link> : r.value}</div>
               </div>
             )) : <div className="empty">{all.data ? 'No data.' : 'Loads from Sleeper.'}</div>}
@@ -547,6 +636,7 @@ function H2HHeadline({ a, b, reg, post, loaded }: { a: PersonId; b: PersonId; re
 }
 
 function H2HDepth({ a, b, games }: { a: PersonId; b: PersonId; games: Game[] }) {
+  const gridHref = useGridHref();
   const fin = games.filter((g) => g.final);
   if (!fin.length) return null;
   const rows = fin.map((g) => { const A = g.a.people.includes(a) ? g.a : g.b, B = A === g.a ? g.b : g.a; return { g, pa: A.points, pb: B.points, d: A.points - B.points }; });
@@ -560,7 +650,7 @@ function H2HDepth({ a, b, games }: { a: PersonId; b: PersonId; games: Game[] }) 
   const link = (r: typeof rows[number]) => (r.g.type === 'regular' ? matchupLink(r.g.season, r.g.weeks[0], r.g.id.split('-').pop()!) : undefined);
   const cell = ({ label, r, text, stat }: { label: string; r?: typeof rows[number]; text: string; stat: string }) => {
     const l = r && link(r);
-    return <div className="h2h-cell"><span className="eyebrow">{label}</span><b className="mono">{l ? <Link to={l} style={{ color: 'inherit' }}>{text}</Link> : text}</b>{r && <span className="muted" style={{ fontSize: 12 }}>{wk(r)}</span>}<Link to={`/explore/h2h/all?stat=${stat}`} className="h2h-all">All teams ›</Link></div>;
+    return <div className="h2h-cell"><span className="eyebrow">{label}</span><b className="mono">{l ? <Link to={l} style={{ color: 'inherit' }}>{text}</Link> : text}</b>{r && <span className="muted" style={{ fontSize: 12 }}>{wk(r)}</span>}<Link to={gridHref(stat)} className="h2h-all">All teams ›</Link></div>;
   };
   return (
     <section style={{ marginTop: 12 }}>
@@ -572,7 +662,7 @@ function H2HDepth({ a, b, games }: { a: PersonId; b: PersonId; games: Game[] }) 
         {cell({ stat: 'close', label: 'Closest game', r: closest, text: `${vsScore(closest.pa, closest.pb)}–${vsScore(closest.pb, closest.pa)}` })}
         {cell({ stat: 'high', label: 'Highest combined', r: high, text: whole(high.pa + high.pb) })}
         {best.n > 1 && cell({ stat: 'streak', label: 'Longest streak', text: `${personName(best.who)} ${best.n}` })}
-        <div className="h2h-cell"><span className="eyebrow">Last 5</span><span className="form">{rows.slice(-5).map((r, i) => <i key={i} className={r.d > 0 ? 'W' : r.d < 0 ? 'L' : 'T'}>{r.d > 0 ? 'W' : r.d < 0 ? 'L' : 'T'}</i>)}</span><span className="muted" style={{ fontSize: 12 }}>from {personName(a)}’s side</span><Link to="/explore/h2h/all?stat=form" className="h2h-all">All teams ›</Link></div>
+        <div className="h2h-cell"><span className="eyebrow">Last 5</span><span className="form">{rows.slice(-5).map((r, i) => <i key={i} className={r.d > 0 ? 'W' : r.d < 0 ? 'L' : 'T'}>{r.d > 0 ? 'W' : r.d < 0 ? 'L' : 'T'}</i>)}</span><span className="muted" style={{ fontSize: 12 }}>from {personName(a)}’s side</span><Link to={gridHref('form')} className="h2h-all">All teams ›</Link></div>
       </div>
     </section>
   );
@@ -607,6 +697,5 @@ function PairTrades({ a, b }: { a: PersonId; b: PersonId }) {
 
 function assetName(asset: string, players?: Record<string, SPlayer>) {
   if (asset.startsWith('player:')) return playerName(players, asset.slice(7));
-  const [, season, round] = asset.split(':');
-  return `${season} round ${round} pick`;
+  return pickName(asset);
 }

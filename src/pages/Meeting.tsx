@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { liveParams } from '../lib/query';
+import { useContext, useState } from 'react';
+import { EmbedCtx } from '../components/nav';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, backendReady, type PunishmentState } from '../lib/backend';
 import { ExpectedFromLeague } from './ExpectedOpponents';
@@ -32,6 +34,7 @@ export default function Meeting() {
   const { member, official } = useAuth();
   const [sp, setSp] = useSearchParams();
   const display = sp.get('display') === '1';
+  const embedded = !!useContext(EmbedCtx);
   const live = { visibleMs: 3000, hiddenMs: 30000 };
   const m = useAsync(() => (backendReady && member ? api.meeting(season).then((r) => r[0] ?? null) : Promise.resolve(null)), [season, member?.id], live);
   const stage = m.data?.stage ?? 'agenda';
@@ -39,11 +42,11 @@ export default function Meeting() {
   const act = (p: Promise<unknown>) => p.then(() => m.refresh(true)).catch((e) => setErr((e as Error).message));
   if (!backendReady) return <><Head season={season} /><NotConnected what="Meeting mode" /></>;
   if (!member) return <><Head season={season} /><div className="notice info">Meeting mode is for league owners. <Link to="/signin">Sign in</Link>.</div></>;
+  const toggle = <button className="chip" onClick={() => { const n = liveParams(sp); if (display) n.delete('display'); else n.set('display', '1'); setSp(n); }}>{display ? 'Phone view' : 'Shared display'}</button>;
   return (
     <div className={display ? 'display-mode' : ''}>
-      <Head season={season}>
-        <button className="chip" onClick={() => { const n = new URLSearchParams(sp); if (display) n.delete('display'); else n.set('display', '1'); setSp(n); }}>{display ? 'Phone view' : 'Shared display'}</button>
-      </Head>
+      {/* on the Annual meeting page the head is hidden, so the shared-display switch sits above the stages */}
+      {embedded ? <div className="chips" style={{ justifyContent: 'flex-end', marginBottom: 8 }}>{toggle}</div> : <Head season={season}>{toggle}</Head>}
       <MeetingStepper stage={stage} official={!!official} go={(k) => act(api.setMeeting(season, true, k, null))} />
       {!official && <div className="status" style={{ marginBottom: 8 }}>Following the officials’ screen. Updates every few seconds.</div>}
       {err && <div className="notice" role="alert">{err}</div>}

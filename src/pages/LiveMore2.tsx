@@ -1,10 +1,11 @@
 // GLDL LIVE Phases 3–4 screens: NFL Games (ESPN), the red-zone bar, the live Recap tab and opt-in alerts.
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { margin, vsScore, whole } from '../lib/format';
+import { margin, vsScore, whole, scorePair } from '../lib/format';
 import { LABEL, pairs, type LiveEvent, type LTeam, type Snap } from '../lib/live';
 import type { NflGame } from '../lib/liveEspn';
 import { leadChanges, marginSeries, playerLeaders } from '../lib/liveMore';
+import { notify } from '../lib/pwa';
 import { clock, Face, pInfo, sgn, tName, type Ctx } from './Live';
 
 const kick = (iso?: string) => (iso ? new Date(iso).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/Detroit' }) : '');
@@ -87,7 +88,7 @@ export function Recap({ snaps, events, ctx, myR, slotsBest, season, week }: { sn
   const mine = stories.find((s) => s.a.r === myR || s.b.r === myR);
   return (
     <section className="lv-recap">
-      <p className="lv-note">{clock(snaps[0].ts) === 'Before kickoff' ? 'Built from the replay of this week.' : `Built from what LIVE saw since ${clock(snaps[0].ts)}.`} Scores are Sleeper’s; games still in progress can change. The full weekly recap is on <Link to={`/explore/recap?season=${season}&week=${week}`}>the Recap page</Link>.</p>
+      <p className="lv-note">{clock(snaps[0].ts) === 'Before kickoff' ? 'Built from the replay of this week.' : `Built from what LIVE saw since ${clock(snaps[0].ts)}.`} Scores are Sleeper’s; games still in progress can change. The full weekly recap is on <Link to={`/league/around?tab=recap&season=${season}&week=${week}`}>the weekly recap</Link>.</p>
       <div className="lv-lcard"><h3>Day in review</h3><dl className="rc-list">{lines.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></div>
       {mine && (() => { const [me, op] = mine.a.r === myR ? [mine.a, mine.b] : [mine.b, mine.a]; const myWorst = Math.min(0, ...marginSeries(snaps, me.r, op.r, 10_000).map((x) => x.m)); const myBest = Math.max(0, ...marginSeries(snaps, me.r, op.r, 10_000).map((x) => x.m)); return (
         <div className="lv-lcard"><h3>Your game</h3><p className="rc-big">{tName(ctx, me.r)} {vsScore(me.p, op.p)} – {vsScore(op.p, me.p)} {tName(ctx, op.r)}</p>
@@ -118,10 +119,10 @@ export function useAlerts(events: LiveEvent[], myR: number, snap: Snap | undefin
     const inMine = (e: LiveEvent) => e.r === myR || (opp && (e.r === opp[0].r || e.r === opp[1].r));
     for (const e of fresh.slice(-3)) {
       let body: string | null = null;
-      if (p.lead && e.kind === 'lead' && inMine(e)) body = `${tName(ctx, e.r)} takes the lead${e.score ? `, ${whole(e.score[0])}–${whole(e.score[1])}` : ''}.`;
+      if (p.lead && e.kind === 'lead' && inMine(e)) body = `${tName(ctx, e.r)} takes the lead${e.score ? `, ${scorePair(e.score[0], e.score[1])}` : ''}.`;
       else if (p.big && ['td', 'swing', 'forty', 'play'].includes(e.kind) && e.r === myR && e.pid) body = `${pInfo(ctx, e.pid).name}${e.d != null ? ` ${sgn(e.d)}` : ''}${e.text ? ` · ${e.text}` : ''}`;
       else if (p.redzone && e.kind === 'redzone' && e.r === myR) body = `${e.text ?? 'Red zone'}: ${(e.pids ?? []).map((x) => pInfo(ctx, x).name).join(', ')}`;
-      if (body) try { new Notification(`GLDL LIVE · ${e.title ?? LABEL[e.kind]}`, { body, tag: e.id, icon: './shield.svg' }); } catch { /* some browsers only allow notifications from an installed app */ }
+      if (body) void notify(`GLDL LIVE · ${e.title ?? LABEL[e.kind]}`, { body, tag: e.id, icon: './icons/icon-192.png', badge: './icons/badge-72.png', data: { url: '/live' } });
     }
   }, [events, myR, snap, ctx]);
 }
@@ -140,7 +141,7 @@ export function AlertSettings() {
         <label><input type="checkbox" checked={p.lead} onChange={(e) => save({ ...p, lead: e.target.checked })} /> Lead changes in your game</label>
         <label><input type="checkbox" checked={p.big} onChange={(e) => save({ ...p, big: e.target.checked })} /> Touchdowns and big plays by your starters</label>
         <label><input type="checkbox" checked={p.redzone} onChange={(e) => save({ ...p, redzone: e.target.checked })} /> Your starters in the red zone</label>
-        <p className="lv-note">Alerts only come while GLDL LIVE is open in this browser (a tab in the background is fine). Nothing is sent from a server.</p>
+        <p className="lv-note">These come while GLDL LIVE is open in this browser (a tab in the background is fine). For lead-change alerts when the site is closed, turn on <Link to="/app">phone alerts</Link>.</p>
       </>}
     </details>
   );

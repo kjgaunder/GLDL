@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // Keeper cut review: players released between the end of a season and the June 30 keeper deadline (D2),
 // where they landed, what they scored for their new teams, games against the team that cut them, and
 // players who came back.
@@ -9,7 +10,7 @@ import { playerName, playerPositions } from '../lib/allData';
 import { teamPeopleLabel, type SeasonData } from '../lib/model';
 import type { MoveEvent, WeekRoster } from '../lib/moves';
 import type { SMatchup } from '../lib/sleeper';
-import { usePageTab } from '../components/nav';
+import { usePageTab, useResetParams } from '../components/nav';
 import { DataStatus, matchupLink } from '../components/ui';
 import { Skeleton } from '../components/kit';
 import { margin, whole } from '../lib/format';
@@ -52,7 +53,8 @@ export default function KeeperCuts() {
   const [sp, setSp] = useSearchParams();
   const [me] = useMyPerson();
   const [tab, bar] = usePageTab([{ key: 'after', label: 'After the cut' }, { key: 'team', label: 'By team' }, { key: 'reunion', label: 'Reunions' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const reset = useResetParams();
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   const years = useMemo(() => { if (!moves.data) return []; const ys = new Set<number>(); for (const e of moves.data.events) { const y = new Date(e.ts).getUTCFullYear(); for (const c of [y, y + 1]) { const [a, b] = cutWindow(c); if (e.ts >= a && e.ts <= b && e.legs.some((l) => l.to == null && l.from != null)) ys.add(c); } } return [...ys].sort((x, y) => y - x); }, [moves.data]);
   const year = Number(sp.get('year') ?? years[0] ?? 0);
   const sd: SeasonData | undefined = all.data?.seasons.find((s) => s.season === String(year)) ?? all.data?.seasons.find((s) => s.season === String(year - 1));
@@ -73,7 +75,7 @@ export default function KeeperCuts() {
       <DataStatus states={[all, moves, players]} />
       {bar}
       <div className="pp-sel">
-        <select aria-label="Cut year" value={year} onChange={(e) => setSp({ year: e.target.value, tab }, { replace: true })}>{years.map((y) => <option key={y} value={y}>Cuts · {y}</option>)}</select>
+        <select aria-label="Cut year" value={year} onChange={(e) => reset({ year: e.target.value, tab })}>{years.map((y) => <option key={y} value={y}>Cuts · {y}</option>)}</select>
         {lastW > 0 && <select aria-label="Weeks" value={upTo} onChange={(e) => set('upto', e.target.value)}>{Array.from({ length: lastW }, (_, i) => lastW - i).map((w) => <option key={w} value={w}>Weeks 1–{w}</option>)}</select>}
       </div>
       {tab === 'after' && <div className="pp-sel">
@@ -88,7 +90,7 @@ export default function KeeperCuts() {
   );
 }
 
-function Head() { return <div className="pagehead"><div><div className="eyebrow"><Link to="/keepers">League history</Link></div><h1>Keeper cut review</h1></div></div>; }
+function Head() { return <div className="pagehead"><div><div className="eyebrow"><Link to="/draft?tab=keepers">League history</Link></div><h1>Keeper cut review</h1></div></div>; }
 
 function After({ cuts, nm, players, year, upTo, hasSeason }: { cuts: Cut[]; nm: (r: number | null) => string; players?: Record<string, import('../lib/sleeper').SPlayer>; year: number; upTo: number; hasSeason: boolean }) {
   const [sort, setSort] = useState<'starts' | 'pts' | 'date'>('starts');

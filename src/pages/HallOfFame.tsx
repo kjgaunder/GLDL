@@ -1,19 +1,30 @@
+import { liveParams } from '../lib/query';
 // Hall of Fame: Trophy room, Seasons vault, Rivalries and the Record book.
 // Champions, Toilet Bowl losers and punishments come from the league history file (src/data/history.ts);
 // game results come from Sleeper. Graphics are drawn here: no photos or outside artwork.
 import { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { HISTORY } from '../data/history';
 import { PEOPLE, FOUNDED, type PersonId } from '../data/league';
 import { personName, type Game } from '../lib/model';
-import { useAll } from './exploreData';
+import { useAll, useRows } from './exploreData';
+import { allTime } from '../lib/history';
 import { h2hLink } from '../components/ui';
 import { whole, plural } from '../lib/format';
 import { Skeleton } from '../components/kit';
-import { CoChampions2022 } from './Explore';
+import { CoChampions2022, MostTitles } from './Explore';
+import { ManagerShelf } from '../components/Badges';
+import { useUrlSeason } from '../components/nav';
+import { useAwardRows } from '../lib/useAwardRows';
+import { useLeague } from '../lib/context';
+import { winnersBySeason } from '../lib/awardWinners';
+import { daysLeft, punishmentWatch } from '../lib/punishment';
+import { usePunishmentStatuses } from '../lib/usePunishment';
+import { TitlesParts } from './Combined';
 
 const names = (ids: PersonId[]) => ids.map(personName).join(' & ');
-const TABS = [['trophy', 'Trophy room'], ['seasons', 'Seasons'], ['rivalries', 'Rivalries'], ['records', 'Records']] as const;
+// How titles are won (fourth round of combining): Championship DNA, the Graveyard and the bye week effect
+const TABS = [['trophy', 'Trophy room'], ['seasons', 'Seasons'], ['rivalries', 'Rivalries'], ['titles', 'How titles are won'], ['records', 'Records']] as const;
 type HTab = (typeof TABS)[number][0];
 
 // ---- drawn graphics ----
@@ -72,18 +83,21 @@ export default function HallOfFame() {
   const [sp, setSp] = useSearchParams();
   const tab = (TABS.find(([k]) => k === sp.get('tab'))?.[0] ?? 'trophy') as HTab;
   const all = useAll();
-  return (
+  return (<>
     <div className="hof">
       <header className="hof-head"><h1>Hall of Fame</h1><span className="hof-est">Est. {FOUNDED}</span>
-        <div className="hof-tabs" role="tablist">{TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => { const n = new URLSearchParams(sp); if (k === 'trophy') n.delete('tab'); else n.set('tab', k); n.delete('y'); setSp(n, { replace: true }); }}>{l}</button>)}</div>
+        <div className="hof-tabrow"><div className="hof-tabs" role="tablist">{TABS.filter(([k]) => k !== 'records').map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => { const n = liveParams(sp); if (k === 'trophy') n.delete('tab'); else n.set('tab', k); n.delete('y'); n.delete('part'); setSp(n, { replace: true }); }}>{l}</button>)}</div><Link className="hof-tablink" to="/explore/records">Record book ›</Link></div>
       </header>
       {tab === 'trophy' && <TrophyRoom />}
       {tab === 'seasons' && <SeasonVault games={all.data?.games} seasons={all.data?.seasons} />}
       {tab === 'rivalries' && (all.data ? <Rivalries games={all.data.games} /> : <Skeleton rows={4} />)}
-      {tab === 'records' && (all.data ? <RecordBook games={all.data.games} /> : <Skeleton rows={4} />)}
-      <p className="small hof-foot">Champions, Toilet Bowl losers and punishments: the league history file and meeting votes. Game results: Sleeper. <Link to="/explore">Champions & seasons (classic view) ›</Link></p>
+      {/* one record book (Dec 2026): the Records tab opens it, the same page every record link goes to */}
+      {tab === 'records' && <Navigate to="/explore/records" replace />}
+      {tab !== 'titles' && <p className="small hof-foot">Champions, Toilet Bowl losers and punishments: the league history file and meeting votes. Game results: Sleeper.</p>}
     </div>
-  );
+    {/* the hosted pages keep the site's usual light look, under the Hall's header and tabs */}
+    {tab === 'titles' && <div className="hof-titles"><TitlesParts /></div>}
+  </>);
 }
 
 function TrophyRoom() {
@@ -120,7 +134,68 @@ function TrophyRoom() {
         </div>
         {titled.some((h) => h.season === '2022' && h.champions.length > 1) && <div className="hof-co"><CoChampions2022 /></div>}
       </section>
+      <MostTitlesBox />
+      <PunishmentWatch />
+      <AwardWinnersSection />
+      {/* every current manager's trophy shelf, most decorated first (Dec 2026 refinement) */}
+      <section>
+        <h2 className="hof-h2">Trophy shelves</h2>
+        <p className="small" style={{ marginTop: -4 }}>Titles, records held, points crowns, top-score weeks and milestones, all from real results. Tap a name for the manager page.</p>
+        <div className="hof-shelves">{PEOPLE.filter((p) => !p.former).map((p) => (
+          <div key={p.id} className="hof-shelf"><Link to={`/explore/manager/${p.id}`} className="hof-shelf-nm">{p.name}</Link><ManagerShelf person={p.id} empty="Nothing on the shelf yet." /></div>
+        ))}</div>
+      </section>
     </>
+  );
+}
+
+/** The current season's Toilet Bowl punishment: who could still lose it, or who owes it and how long they have. */
+function PunishmentWatch() {
+  const { current, games } = useLeague();
+  const statuses = usePunishmentStatuses();
+  const cur = current.data, sg = games.data;
+  if (!cur || !sg) return null;
+  const w = punishmentWatch(cur.season, sg.games, HISTORY.find((h) => h.season === cur.season), statuses);
+  if (!w) return null;
+  const task = w.task ?? 'Chosen at the league meeting';
+  const d = daysLeft(w);
+  return (
+    <section className="hof-pun" aria-label="Punishment watch">
+      <h2 className="hof-h2">Punishment watch</h2>
+      <div className="hof-pun-card">
+        <div className="hof-pun-task"><span>{w.season} punishment (B3)</span><b>{task}</b></div>
+        {w.loser ? (
+          <div className="hof-pun-who">
+            <span>Owed by</span><b>{names(w.loser)}</b>
+            {w.status?.done ? <em className="done">Done{w.status.date ? ` · ${w.status.date}` : ''}{w.status.note ? ` · ${w.status.note}` : ''}</em>
+              : <em>Due {w.dueLabel}{d >= 0 ? ` · ${d} day${d === 1 ? '' : 's'} left` : ' · overdue'}</em>}
+          </div>
+        ) : w.atRisk.length ? (
+          <div className="hof-pun-who">
+            <span>{w.atRisk[0].stage === 'final' ? 'One of these two will owe it' : 'Still in danger'}</span>
+            <b>{w.atRisk.map((x) => names(x.people)).join(w.atRisk[0].stage === 'final' ? ' or ' : ', ')}</b>
+            <em>Due {w.dueLabel} · <Link to="/league?tab=bracket">Toilet Bowl ›</Link></em>
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+/** Official B2 award winners, as the League Officials recorded them (shown once any are recorded). */
+function AwardWinnersSection() {
+  const rows = useAwardRows();
+  if (!rows.length) return null;
+  return (
+    <section>
+      <h2 className="hof-h2">Award winners</h2>
+      <p className="small" style={{ marginTop: -4 }}>The B2 awards, as recorded by the League Officials.</p>
+      <div className="hof-awards">{winnersBySeason(rows).map(([season, list]) => (
+        <div key={season} className="hof-aw-season"><b className="hof-aw-y">{season}</b>
+          <ul>{list.map((r) => <li key={r.award}><span className="hof-aw-n">{r.award}</span> <span>{r.winners.map((w, i) => <span key={i}>{i ? ' and ' : ''}{w.player ? <>{w.player_id ? <Link to={`/explore/player/${w.player_id}`}>{w.player}</Link> : w.player} <span className="hof-aw-t">({names(w.people as PersonId[])})</span></> : names(w.people as PersonId[])}</span>)}</span></li>)}</ul>
+        </div>
+      ))}</div>
+    </section>
   );
 }
 
@@ -129,7 +204,7 @@ function SeasonVault({ seasons }: { games?: Game[]; seasons?: { season: string; 
   const years = HISTORY.map((h) => h.season).sort();
   const y = sp.get('y') && years.includes(sp.get('y')!) ? sp.get('y')! : (HISTORY.find((h) => h.champions.length)?.season ?? years[years.length - 1]);
   const h = HISTORY.find((x) => x.season === y)!;
-  const setY = (v: string) => { const n = new URLSearchParams(sp); n.set('y', v); setSp(n, { replace: true }); };
+  const setY = (v: string) => { const n = liveParams(sp); n.set('y', v); setSp(n, { replace: true }); };
   const champ = h.champions[0];
   const rid = champ && seasons?.find((s) => s.season === y)?.teams.find((t) => t.people.some((p) => champ.people.includes(p)))?.rosterId;
   const i = years.indexOf(y);
@@ -232,9 +307,24 @@ export function bookRows(games: Game[], season: string | 'all', scope: Scope) {
   });
 }
 
+/** Everyone with a title, most first (from the old Champions & seasons page, Dec 2026). */
+function MostTitlesBox() {
+  const all = useAll(); const rows = useRows(all.data);
+  const lines = useMemo(() => allTime(rows, all.data?.games ?? []), [rows, all.data]);
+  if (!lines.some((l) => l.titles.length)) return null;
+  return <section><h2 className="hof-h2">Most titles</h2><MostTitles lines={lines} /></section>;
+}
+
+/** The season-by-season record book, shown on the record book page (Dec 2026). */
+export function HallRecordBook() {
+  const all = useAll();
+  return all.data ? <RecordBook games={all.data.games} /> : <Skeleton rows={4} />;
+}
+
 function RecordBook({ games }: { games: Game[] }) {
   const seasons = [...new Set(finals(games).map((g) => g.season))].sort().reverse();
-  const [season, setSeason] = useState<string>(seasons[0] ?? 'all');
+  // the season lives in the address, like every other page, so the season bar and links carry it
+  const [season, setSeason] = useUrlSeason(seasons[0] ?? 'all', ['all', ...seasons]);
   const [scope, setScope] = useState<Scope>('regular');
   const rows = bookRows(games, season, scope);
   const isCur = season === seasons[0];
@@ -259,7 +349,7 @@ function RecordBook({ games }: { games: Game[] }) {
         <section><div className="hof-kicker">Best record</div><div className="hof-big sm">{bestRec[0].w}–{bestRec[0].l}{bestRec[0].t ? `–${bestRec[0].t}` : ''}</div>{topRec.map((r) => <div key={r.people.join()} className="hof-nm sm">{names(r.people)}</div>)}</section>
         <section><div className="hof-kicker">{isCur ? 'Active win streak' : 'Longest win streak'}</div><div className="hof-big sm">{st[0][streakKey]} win{st[0][streakKey] === 1 ? '' : 's'}</div>{st[0][streakKey] > 0 ? topSt.map((r) => <div key={r.people.join()} className="hof-nm sm">{names(r.people)}</div>) : <div className="small">No one is on a streak</div>}</section>
       </div>
-      <Link className="hof-cta" to="/explore/records">Explore all records ›</Link>
+      <Link className="hof-cta" to="/explore/records?tab=book">All-time records ›</Link>
       {season !== 'all' && Number(season) <= FOUNDED && <p className="small hof-notes">{FOUNDED} results aren’t in Sleeper’s data; see the season page for that year’s standings.</p>}
     </>
   );

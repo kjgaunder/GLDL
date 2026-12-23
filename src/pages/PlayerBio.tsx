@@ -1,6 +1,7 @@
-import { dp } from '../lib/format';
+import { num } from '../lib/format';
 import { colsFor, liveCols, showStat } from '../lib/posStats';
 import { Link } from 'react-router-dom';
+import { useUrlSeason } from '../components/nav';
 import { useLeague } from '../lib/context';
 import { useAsync } from '../lib/hooks';
 import { sleeper } from '../lib/sleeper';
@@ -47,13 +48,13 @@ export function PlayerBio({ pid, withWeeks = true }: { pid: string; withWeeks?: 
 
 /** Week-by-week points for any season, with an optional second season laid over it, plus a game log. */
 export function WeekByWeek({ pid }: { pid: string }) {
-  const { current, games } = useLeague();
+  const { current, games, week: nowWeek } = useLeague();
   const all = useAll();
   const players = usePlayers();
   const cur = current.data;
   const last = cur ? Number(cur.season) : 2026;
   const seasons = Array.from({ length: last - 2021 }, (_, i) => String(last - i));
-  const [season, setSeason] = useState(String(last));
+  const [season, setSeason] = useUrlSeason(String(last), seasons);
   const [vs, setVs] = useState('');
   const sc = cur?.league.scoring_settings ?? {};
   const pos = playerPositions(players.data, pid)[0] ?? '';
@@ -64,9 +65,11 @@ export function WeekByWeek({ pid }: { pid: string }) {
   const rows = (data: Record<string, SStatLine | null> | null | undefined, s: string) => Array.from({ length: 17 }, (_, i) => i + 1).map((w) => {
     const line = data?.[String(w)] ?? null;
     const m = rawFor(s)?.[w]?.find((x) => x.players?.includes(pid));
-    const pts = m?.players_points?.[pid] ?? (line ? fantasyPoints(line.stats, sc) : null);
+    // this season's current and later weeks: nothing counts until his game has a stat line (no pre-game zeros)
+    const pending = s === cur?.season && w >= nowWeek && !line;
+    const pts = pending ? null : m?.players_points?.[pid] ?? (line ? fantasyPoints(line.stats, sc) : null);
     const bye = s === season && !line && isBye(byes, players.data?.[pid]?.team, w);
-    return { w, pts: bye ? null : pts, line, started: !!m?.starters?.includes(pid), bye };
+    return { w, pts: bye ? null : pts, line, started: !pending && !!m?.starters?.includes(pid), bye, pending };
   });
   const A = rows(one.data, season), B = vs ? rows(two.data, vs) : [];
   const played = (xs: typeof A) => xs.filter((x) => x.pts != null && x.line);
@@ -77,17 +80,17 @@ export function WeekByWeek({ pid }: { pid: string }) {
   const logCols = liveCols(colsFor(pos).filter((c) => c.fmt !== 'pct'), played(A).map((x) => x.line?.stats));
   return (
     <section className="card pad">
-      <div className="sechead" style={{ margin: '0 0 6px' }}><h3>Week by week</h3>{played(A).length > 0 && <span className="mono muted">{tot(A).toFixed(dp())} pts · {(tot(A) / played(A).length).toFixed(dp())}/g</span>}</div>
+      <div className="sechead" style={{ margin: '0 0 6px' }}><h3>Week by week</h3>{played(A).length > 0 && <span className="mono muted">{num(tot(A))} pts · {num((tot(A) / played(A).length))}/g</span>}</div>
       <div className="chips" style={{ marginBottom: 6 }}>
-        <select aria-label="Season" value={season} onChange={(e) => { setSeason(e.target.value); if (e.target.value === vs) setVs(''); }}>{seasons.map((x) => <option key={x}>{x}</option>)}</select>
+        <select aria-label="Season" data-page-season="" value={season} onChange={(e) => { setSeason(e.target.value); if (e.target.value === vs) setVs(''); }}>{seasons.map((x) => <option key={x}>{x}</option>)}</select>
         <select aria-label="Compare with season" value={vs} onChange={(e) => setVs(e.target.value)}><option value="">Compare with…</option>{seasons.filter((x) => x !== season).map((x) => <option key={x} value={x}>{x}</option>)}</select>
-        <Link className="chip" to={`/players/compare?p=${pid}`}>Compare players ›</Link>
+        <Link className="chip" to={`/compare?tab=players&p=${pid}`}>Compare players ›</Link>
       </div>
       {one.loading && !one.data ? <Skeleton rows={1} h={110} /> : (
         <>
           <div className="wkbars" role="img" aria-label={`Weekly fantasy points in ${season}`}>
             {A.map((x, i) => (
-              <div key={x.w} className={`wkbar ${x.started ? 'st' : ''} ${x.w > reg ? 'po' : ''} ${x.bye ? 'bye' : ''}`} title={`Week ${x.w}${x.line?.opponent ? ` vs ${x.line.opponent}` : ''}: ${x.bye ? 'bye week' : x.pts == null ? 'no game' : x.pts.toFixed(2)}${B[i]?.pts != null ? ` · ${vs}: ${B[i].pts!.toFixed(2)}` : ''}`}>
+              <div key={x.w} className={`wkbar ${x.started ? 'st' : ''} ${x.w > reg ? 'po' : ''} ${x.bye ? 'bye' : ''}`} title={`Week ${x.w}${x.line?.opponent ? ` vs ${x.line.opponent}` : ''}: ${x.bye ? 'bye week' : x.pending ? 'not played yet' : x.pts == null ? 'no game' : x.pts.toFixed(2)}${B[i]?.pts != null ? ` · ${vs}: ${B[i].pts!.toFixed(2)}` : ''}`}>
                 {x.pts != null && <em className="wk-num">{Math.round(x.pts)}</em>}
                 {x.bye ? <b className="wk-bye">BYE</b> : <i style={{ height: `${x.pts == null ? 0 : Math.max(2, (Math.max(0, x.pts) / max) * 100)}%` }} />}
                 {vs && B[i]?.pts != null && <u className="wk-vs" style={{ bottom: `calc(${(Math.max(0, B[i].pts!) / max) * 100}% * 0.86 + 16px)` }} />}
@@ -95,13 +98,13 @@ export function WeekByWeek({ pid }: { pid: string }) {
               </div>
             ))}
           </div>
-          <div className="muted" style={{ fontSize: 12 }}>Dark bars counted in a GLDL lineup. GLDL scoring.{vs ? <> Orange ticks: {vs} ({played(B).length ? `${(tot(B) / played(B).length).toFixed(dp())}/g` : 'no games'}).</> : ''} BYE marks his team’s bye week.</div>
+          <div className="muted" style={{ fontSize: 12 }}>Dark bars counted in a GLDL lineup. GLDL scoring.{vs ? <> Orange ticks: {vs} ({played(B).length ? `${num((tot(B) / played(B).length))}/g` : 'no games'}).</> : ''} BYE marks his team’s bye week.</div>
           {played(A).length > 0 && (
             <details style={{ marginTop: 8 }}>
               <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 14 }}>Game log</summary>
               <div className="tbl-wrap" style={{ marginTop: 6 }}><table className="tbl">
                 <thead><tr><th>Wk</th><th>Opp</th><th className="num">Pts</th>{logCols.map((c) => <th key={c.key} className="num" title={c.info}>{c.label}</th>)}</tr></thead>
-                <tbody>{played(A).map((x) => <tr key={x.w}><td className="mono">{x.w}</td><td>{x.line?.opponent ?? '—'}</td><td className="num"><b>{(x.pts ?? 0).toFixed(dp())}</b></td>{logCols.map((c) => <td key={c.key} className="num">{showStat(c, x.line?.stats)}</td>)}</tr>)}</tbody>
+                <tbody>{played(A).map((x) => <tr key={x.w}><td className="mono">{x.w}</td><td>{x.line?.opponent ?? '—'}</td><td className="num"><b>{num((x.pts ?? 0))}</b></td>{logCols.map((c) => <td key={c.key} className="num">{showStat(c, x.line?.stats)}</td>)}</tr>)}</tbody>
               </table></div>
             </details>
           )}

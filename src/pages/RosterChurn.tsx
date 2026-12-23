@@ -1,14 +1,14 @@
 // Roster Churn: how often each manager changes the roster and whether it helps. Transaction counts and
 // tenure, the roster through a season, what pickups and trades produced, and league-relative styles.
 import { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useStints } from './stintData';
 import { useMyPerson } from '../lib/gameday';
 import { playerName } from '../lib/allData';
 import { personName, shortName } from '../lib/model';
 import { churn, styles, type ChurnStats } from '../lib/churn';
 import { howJoined, wk } from '../lib/stints';
-import { usePageTab, PLink } from '../components/nav';
+import { usePageTab, PLink, PartLink, useScopedParams } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
 import { rate, whole, pct } from '../lib/format';
@@ -19,15 +19,15 @@ type Pl = Record<string, import('../lib/sleeper').SPlayer> | undefined;
 export default function RosterChurn() {
   const D = useStints();
   const [me] = useMyPerson();
-  const [sp, setSp] = useSearchParams();
-  const [tab, bar] = usePageTab([{ key: 'overview', label: 'Overview' }, { key: 'timeline', label: 'Timeline' }, { key: 'acq', label: 'Acquisitions' }, { key: 'league', label: 'League' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const S = useScopedParams(); const sp = S.P, set = S.set;
+  const [, bar, panel, besides] = usePageTab([{ key: 'overview', label: 'Overview', title: 'Moves, tenure and style' }, { key: 'timeline', label: 'Timeline', title: 'The roster through a season' }, { key: 'acq', label: 'Acquisitions', title: 'What the moves produced' }, { key: 'league', label: 'League', title: 'Every manager compared' }]);
   const seasonsAll = [...new Set((D.moves.data?.wr ?? []).map((w) => w.season))].sort().reverse();
-  const season = sp.get('season') ?? 'all';
-  const who = sp.get('who') ?? (me && D.people.includes(me) ? me : D.people[0]);
+  // season and manager are shared with the other parts of the page: a value this part can't show falls back
+  const sw = sp.get('season'); const season = sw && seasonsAll.includes(sw) ? sw : 'all';
+  const ww = sp.get('who'); const who = ww && D.people.includes(ww) ? ww : (me && D.people.includes(me) ? me : D.people[0]);
   const C = useMemo(() => (D.stints && D.moves.data && who ? churn(season === 'all' ? null : season, D.mineFor(who), D.moves.data.events, D.moves.data.wr, D.stints) : null), [D.stints, D.moves.data, who, season]); // eslint-disable-line react-hooks/exhaustive-deps
   const league = useMemo(() => (D.stints && D.moves.data ? D.people.map((p) => ({ who: p, c: churn(season === 'all' ? null : season, D.mineFor(p), D.moves.data!.events, D.moves.data!.wr, D.stints!) })).filter((r) => r.c.unique > 0) : []), [D.stints, D.moves.data, season, D.people.join()]); // eslint-disable-line react-hooks/exhaustive-deps
-  const S = useMemo(() => styles(league), [league]);
+  const St = useMemo(() => styles(league), [league]);
   if (D.moves.error && !D.moves.data) return <><Head /><div className="card empty">Move history from Sleeper didn’t load, so roster churn can’t be shown right now.</div></>;
   if (!C || !who) return <><Head /><DataStatus states={[D.all, D.moves]} /><Skeleton rows={4} h={60} /></>;
   return (
@@ -37,12 +37,12 @@ export default function RosterChurn() {
       {bar}
       <div className="pp-sel">
         <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value === 'all' ? null : e.target.value)}><option value="all">All time</option>{seasonsAll.map((s) => <option key={s} value={s}>Season {s}</option>)}</select>
-        {tab !== 'league' && <select aria-label="Manager" value={who} onChange={(e) => set('who', e.target.value)}>{D.people.map((p) => <option key={p} value={p}>{personName(p)}</option>)}</select>}
+        {besides('league') && <select aria-label="Manager" value={who} onChange={(e) => set('who', e.target.value)}>{D.people.map((p) => <option key={p} value={p}>{personName(p)}</option>)}</select>}
       </div>
-      {tab === 'overview' && <Overview c={C} who={who} style={S.get(who) ?? []} players={D.players.data} season={season} />}
-      {tab === 'timeline' && (season === 'all' ? <div className="card empty">Pick a season to see the roster week by week.</div> : <Timeline season={season} who={who} D={D} players={D.players.data} a={sp.get('a') ?? 'open'} b={sp.get('b') ?? 'final'} set={set} />)}
-      {tab === 'acq' && <Acq c={C} players={D.players.data} />}
-      {tab === 'league' && <League rows={league} S={S} />}
+      {panel('overview', <Overview c={C} who={who} style={St.get(who) ?? []} players={D.players.data} season={season} />)}
+      {panel('timeline', season === 'all' ? <div className="card empty">Pick a season in the viewing bar to see the roster week by week.</div> : <Timeline season={season} who={who} D={D} players={D.players.data} a={sp.get('a') ?? 'open'} b={sp.get('b') ?? 'final'} set={set} />)}
+      {panel('acq', <Acq c={C} players={D.players.data} />)}
+      {panel('league', <League rows={league} S={St} />)}
       <p className="small muted">From Sleeper’s weekly lineups and transactions. Tenure counts weeks on the roster during the season; offseason weeks aren’t counted. {season === 'all' ? 'All-time rates are per season played.' : ''}</p>
     </>
   );
@@ -137,9 +137,9 @@ function League({ rows, S }: { rows: { who: string; c: ChurnStats }[]; S: Return
       <div className="sob-h"><h2 className="ww-h">League ranks</h2><span><select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as 'adds')}><option value="adds">Pickups per season</option><option value="trades">Trades per season</option><option value="tenure">Average stay</option><option value="kept">Opening roster kept</option></select> <button className="chip" onClick={() => setAsc(!asc)} aria-label="Reverse order">{asc ? '▲' : '▼'}</button></span></div>
       <div className="card sob-table" role="table">
         <div className="sob-row hd lc5" role="row"><span>#</span><span>Manager</span><span>Adds/yr</span><span>Trades/yr</span><span>Stay</span></div>
-        {sorted.map((r, i) => <Link key={r.who} to={`?tab=overview&who=${r.who}`} role="row" className="sob-row lc5"><span>{i + 1}</span><span><b>{personName(r.who)}</b><small>{(S.get(r.who) ?? []).map((s) => s.style).join(' · ') || 'Middle of the pack'}</small></span><span>{f1(r.c.adds / r.c.seasons)}</span><span>{f1(r.c.trades / r.c.seasons)}</span><span>{f1(r.c.tenureAvg)}</span></Link>)}
+        {sorted.map((r, i) => <PartLink key={r.who} u={{ who: r.who }} part="overview" role="row" className="sob-row lc5"><span>{i + 1}</span><span><b>{personName(r.who)}</b><small>{(S.get(r.who) ?? []).map((s) => s.style).join(' · ') || 'Middle of the pack'}</small></span><span>{f1(r.c.adds / r.c.seasons)}</span><span>{f1(r.c.trades / r.c.seasons)}</span><span>{f1(r.c.tenureAvg)}</span></PartLink>)}
       </div>
-      <p className="small muted">Styles compare each manager with the rest of the league: “among the most” means the top 30% on that measure. Hover a style on the Overview tab for the numbers behind it.</p>
+      <p className="small muted">Styles compare each manager with the rest of the league: “among the most” means the top 30% on that measure. Hover a style under “Moves, tenure and style” for the numbers behind it.</p>
     </>
   );
 }

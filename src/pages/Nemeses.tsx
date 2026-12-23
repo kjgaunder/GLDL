@@ -2,14 +2,14 @@
 // score against everyone else; a manager's own best players (overall or against one opponent); and the
 // biggest player-vs-manager splits in the league.
 import { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useAll, usePlayers } from './exploreData';
 import { useMyPerson } from '../lib/gameday';
 import { playerName, playerPositions } from '../lib/allData';
 import { personName, type Game, shortName } from '../lib/model';
 import { against, allStarts, forMe, leagueSplits, type Split, type Start } from '../lib/nemeses';
 import { gameHref } from '../lib/gameLink';
-import { usePageTab } from '../components/nav';
+import { usePageTab, PartLink, useScopedParams } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
 import { margin, whole, plural } from '../lib/format';
@@ -22,18 +22,20 @@ export default function Nemeses() {
   const all = useAll();
   const players = usePlayers();
   const [me] = useMyPerson();
-  const [sp, setSp] = useSearchParams();
-  const [tab, bar] = usePageTab([{ key: 'against', label: 'Against me' }, { key: 'mine', label: 'My best players' }, { key: 'league', label: 'League' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const S = useScopedParams(); const sp = S.P, set = S.set;
+  const [, bar, panel, besides, on] = usePageTab([{ key: 'against', label: 'Against me' }, { key: 'mine', label: 'My best players' }, { key: 'league', label: 'League', title: 'League-wide nemeses' }]);
   const starts = useMemo(() => (all.data ? allStarts(all.data.games, all.data.raw) : null), [all.data]);
   if (!all.data || !starts) return <><Head /><DataStatus states={[all]} /><Skeleton rows={4} h={60} /></>;
   const people = [...new Set(all.data.seasons.flatMap((s) => s.teams.flatMap((t) => t.people)))].filter((p) => !p.startsWith('unmapped:')).sort((a, b) => personName(a).localeCompare(personName(b)));
-  const person = sp.get('who') ?? (me && people.includes(me) ? me : people[0]);
-  const season = sp.get('season') ?? 'all', type = sp.get('type') ?? 'regular', pos = sp.get('pos') ?? '';
+  // season and manager are shared with the rest of the page; a value this page can't show falls back
+  const ww = sp.get('who'), sw = sp.get('season');
+  const person = ww && people.includes(ww) ? ww : (me && people.includes(me) ? me : people[0]);
+  const type = sp.get('type') ?? 'regular', pos = sp.get('pos') ?? '';
+  const seasons = [...new Set(all.data.games.map((g) => g.season))].sort().reverse();
+  const season = sw && seasons.includes(sw) ? sw : 'all';
   const posOf = (pid: string) => (/^[A-Z]{2,3}$/.test(pid) ? 'DEF' : playerPositions(players.data, pid)[0] ?? '');
   const pool = starts.filter((s) => (season === 'all' || s.season === season) && (type === 'all' || (type === 'regular' ? s.type === 'regular' : s.type !== 'regular')) && (!pos || posOf(s.pid) === pos));
   const games = new Map(all.data.games.map((g) => [g.id, g]));
-  const seasons = [...new Set(all.data.games.map((g) => g.season))].sort().reverse();
   const hasLineups = starts.length > 0;
   return (
     <>
@@ -41,16 +43,16 @@ export default function Nemeses() {
       <DataStatus states={[all, players]} />
       {bar}
       <div className="pp-sel">
-        <select aria-label="Seasons" value={season} onChange={(e) => set('season', e.target.value === 'all' ? null : e.target.value)}><option value="all">All seasons</option>{seasons.map((s) => <option key={s} value={s}>{s}</option>)}</select>
+        <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value === 'all' ? null : e.target.value)}><option value="all">All seasons</option>{seasons.map((s) => <option key={s} value={s}>{s}</option>)}</select>
         <select aria-label="Games" value={type} onChange={(e) => set('type', e.target.value === 'regular' ? null : e.target.value)}><option value="regular">Regular season</option><option value="post">Playoffs & consolation</option><option value="all">All games</option></select>
-        {tab !== 'league' && <select aria-label="Manager" value={person} onChange={(e) => set('who', e.target.value)}>{people.map((p) => <option key={p} value={p}>{personName(p)}</option>)}</select>}
+        {besides('league') && <select aria-label="Manager" value={person} onChange={(e) => set('who', e.target.value)}>{people.map((p) => <option key={p} value={p}>{personName(p)}</option>)}</select>}
         <select aria-label="Position" value={pos} onChange={(e) => set('pos', e.target.value || null)}><option value="">All positions</option>{['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map((p) => <option key={p}>{p}</option>)}</select>
       </div>
       {!hasLineups && <div className="card empty">Sleeper hasn’t sent any lineups, so starts can’t be counted.</div>}
-      {hasLineups && tab === 'against' && <Against rows={against(pool, person)} person={person} players={players.data} games={games} raw={all.data.raw} />}
-      {hasLineups && tab === 'mine' && <Mine pool={pool} person={person} people={people} players={players.data} games={games} raw={all.data.raw} opp={sp.get('vs')} setOpp={(v) => set('vs', v)} />}
-      {hasLineups && tab === 'league' && <League pool={pool} people={people} players={players.data} min={Number(sp.get('min') ?? 3)} setMin={(v) => set('min', String(v))} />}
-      <p className="small muted">Only starts count: a player on the bench never “hurts” anyone. {tab === 'against' ? `Other matchups are the same player’s starts against everyone except ${first(person)}.` : ''}</p>
+      {hasLineups && panel('against', <Against rows={against(pool, person)} person={person} players={players.data} games={games} raw={all.data.raw} />, false, `Players who torch ${first(person)}`)}
+      {hasLineups && panel('mine', <Mine pool={pool} person={person} people={people} players={players.data} games={games} raw={all.data.raw} opp={sp.get('vs')} setOpp={(v) => set('vs', v)} />, false, `${first(person)}’s best players`)}
+      {hasLineups && panel('league', <League pool={pool} people={people} players={players.data} min={Number(sp.get('min') ?? 3)} setMin={(v) => set('min', String(v))} />)}
+      <p className="small muted">Only starts count: a player on the bench never “hurts” anyone. {on('against') ? `Against ${first(person)}, “other matchups” are the same player’s starts against everyone else.` : ''}</p>
     </>
   );
 }
@@ -158,5 +160,5 @@ function League({ pool, people, players, min, setMin }: { pool: Start[]; people:
 }
 
 const SplitRow = ({ x, players }: { x: Split & { person: string }; players: Pl }) => (
-  <Link to={`?tab=against&who=${x.person}`} className="nm-lg"><span><b>{playerName(players, x.pid)}</b><small>vs {personName(x.person)} · {plural(x.games, 'game')}</small></span><span className="small">{whole(x.ppg)} vs {whole(x.otherPpg!)} PPG</span><em className={x.diff! > 0 ? 'down' : 'up'}>{x.diff! > 0 ? '+' : '−'}{margin(Math.abs(x.diff!))}</em></Link>
+  <PartLink u={{ who: x.person }} part="against" className="nm-lg"><span><b>{playerName(players, x.pid)}</b><small>vs {personName(x.person)} · {plural(x.games, 'game')}</small></span><span className="small">{whole(x.ppg)} vs {whole(x.otherPpg!)} PPG</span><em className={x.diff! > 0 ? 'down' : 'up'}>{x.diff! > 0 ? '+' : '−'}{margin(Math.abs(x.diff!))}</em></PartLink>
 );

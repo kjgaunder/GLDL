@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // Carry Index: how heavily each franchise leaned on its players. Per-player contribution and a 0–100 rating
 // with its parts shown, team dependency, all-time leaderboards, and "remove a player" with legal replacements.
 import { useMemo, useState } from 'react';
@@ -8,29 +9,39 @@ import { useMyPerson } from '../lib/gameday';
 import { playerName, playerPositions } from '../lib/allData';
 import { teamPeopleLabel } from '../lib/model';
 import { CARRY_PARTS, carryRows, withoutPlayer, type CarryRow } from '../lib/carry';
-import { usePageTab } from '../components/nav';
+import { usePageTab, useParamKey, useResetParams } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
-import { margin, whole, pct, plural } from '../lib/format';
+import { margin, whole, pct, plural, scorePair } from '../lib/format';
 
 type Pl = Record<string, import('../lib/sleeper').SPlayer> | undefined;
 type Sort = 'index' | 'share' | 'par' | 'top' | 'flips';
+
+/** Every player's Carry Index rows, all seasons (computed once per data load and shared with the team page). */
+export function useCarryRows(all: import('../lib/allData').AllData | undefined, players: Record<string, import('../lib/sleeper').SPlayer> | undefined) {
+  return useMemo(() => {
+    if (!all || !players) return null;
+    const posOf = (p: string) => (/^[A-Z]{2,3}$/.test(p) ? ['DEF'] : playerPositions(players, p));
+    return memoOn([all, players], 'carry', () => carryRows(all.games, all.raw, (s) => all.seasons.find((x) => x.season === s)?.league.roster_positions ?? [], posOf));
+  }, [all, players]);
+}
 
 export default function CarryIndex() {
   const all = useAll();
   const players = usePlayers();
   const [me] = useMyPerson();
   const [sp, setSp] = useSearchParams();
+  // own filter names on Team analytics, which hosts several pages (season and team stay shared)
+  const K = useParamKey(); const reset = useResetParams(K);
   const [tab, bar] = usePageTab([{ key: 'players', label: 'Player contribution' }, { key: 'team', label: 'Team dependency' }, { key: 'boards', label: 'Leaderboards' }, { key: 'how', label: 'How it works' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
-  const posOf = (p: string) => (/^[A-Z]{2,3}$/.test(p) ? ['DEF'] : playerPositions(players.data, p));
-  const rows = useMemo(() => (all.data && players.data ? memoOn([all.data, players.data], 'carry', () => carryRows(all.data!.games, all.data!.raw, (s) => all.data!.seasons.find((x) => x.season === s)?.league.roster_positions ?? [], posOf)) : null), [all.data, players.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(K(k)); else n.set(K(k), v); return n; }, { replace: true });
+  const rows = useCarryRows(all.data, players.data);
   if (!all.data || !rows) return <><Head /><DataStatus states={[all, players]} /><Skeleton rows={4} h={60} /></>;
   const seasons = [...new Set(rows.map((r) => r.season))].sort().reverse();
-  const season = sp.get('season') ?? seasons[0] ?? '';
+  const season = sp.get(K('season')) ?? seasons[0] ?? '';
   const sd = all.data.seasons.find((s) => s.season === season);
-  const team = sd?.teams.find((t) => t.rosterId === Number(sp.get('team'))) ?? sd?.teams.find((t) => me && t.people.includes(me)) ?? sd?.teams[0];
-  const pos = sp.get('pos') ?? '';
+  const team = sd?.teams.find((t) => t.rosterId === Number(sp.get(K('team')))) ?? sd?.teams.find((t) => me && t.people.includes(me)) ?? sd?.teams[0];
+  const pos = sp.get(K('pos')) ?? '';
   if (!rows.length || !sd || !team) return <><Head />{bar}<div className="card empty">Sleeper hasn’t sent enough lineups yet (players need 4+ starts).</div></>;
   const mine = rows.filter((r) => r.season === season && r.rosterId === team.rosterId && (!pos || r.pos === pos));
   return (
@@ -39,14 +50,14 @@ export default function CarryIndex() {
       <DataStatus states={[all, players]} />
       {bar}
       {tab !== 'how' && <div className="pp-sel">
-        {tab !== 'boards' ? <select aria-label="Season" value={season} onChange={(e) => setSp({ season: e.target.value, tab }, { replace: true })}>{seasons.map((s) => <option key={s} value={s}>Season {s}</option>)}</select>
-          : <select aria-label="Seasons" value={sp.get('bs') ?? 'all'} onChange={(e) => set('bs', e.target.value === 'all' ? null : e.target.value)}><option value="all">All seasons</option>{seasons.map((s) => <option key={s} value={s}>{s}</option>)}</select>}
+        {tab !== 'boards' ? <select aria-label="Season" value={season} onChange={(e) => reset({ season: e.target.value, tab, team: null, pos: null, bs: null })}>{seasons.map((s) => <option key={s} value={s}>Season {s}</option>)}</select>
+          : <select aria-label="Seasons" value={sp.get(K('bs')) ?? 'all'} onChange={(e) => set('bs', e.target.value === 'all' ? null : e.target.value)}><option value="all">All seasons</option>{seasons.map((s) => <option key={s} value={s}>{s}</option>)}</select>}
         {tab !== 'boards' && <select aria-label="Team" value={team.rosterId} onChange={(e) => set('team', e.target.value)}>{sd.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>}
         <select aria-label="Position" value={pos} onChange={(e) => set('pos', e.target.value || null)}><option value="">All positions</option>{['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map((p) => <option key={p}>{p}</option>)}</select>
       </div>}
       {tab === 'players' && <Players rows={mine} all={rows} players={players.data} />}
       {tab === 'team' && <Team rows={rows} season={season} rosterId={team.rosterId} sd={sd} players={players.data} />}
-      {tab === 'boards' && <Boards rows={rows.filter((r) => (sp.get('bs') ?? 'all') === 'all' || r.season === sp.get('bs')).filter((r) => !pos || r.pos === pos)} players={players.data} />}
+      {tab === 'boards' && <Boards rows={rows.filter((r) => (sp.get(K('bs')) ?? 'all') === 'all' || r.season === sp.get(K('bs'))).filter((r) => !pos || r.pos === pos)} players={players.data} />}
       {tab === 'how' && <How />}
     </>
   );
@@ -106,8 +117,9 @@ function Detail({ r, all, players }: { r: CarryRow; all: CarryRow[]; players: Pl
   );
 }
 
-function Team({ rows, season, rosterId, sd, players }: { rows: CarryRow[]; season: string; rosterId: number; sd: import('../lib/model').SeasonData; players: Pl }) {
-  const conc = (rid: number) => { const rs = rows.filter((r) => r.season === season && r.rosterId === rid).sort((a, b) => b.pts - a.pts); const tot = teamWeeks(rows, season, rid).reduce((t, x) => t + x.team, 0); const top = (n: number) => (tot ? rs.slice(0, n).reduce((t, r) => t + r.pts, 0) / tot : 0); return { rs, top3: top(3), top5: top(5) }; };
+/** How much one team leaned on its top players in a season (the team page shows the same numbers). */
+export function carryTeam(rows: CarryRow[], season: string, rosterId: number, sd: import('../lib/model').SeasonData) {
+  const conc = (rid: number) => { const rs = rows.filter((r) => r.season === season && r.rosterId === rid).sort((a, b) => b.pts - a.pts); const tot = teamWeeks(rows, season, rid).reduce((t, x) => t + x.team, 0); const top = (n: number) => (tot ? rs.slice(0, n).reduce((t, r) => t + r.pts, 0) / tot : 0); return { rs, tot, top3: top(3), top5: top(5) }; };
   const mine = conc(rosterId);
   const best = [...mine.rs].sort((a, b) => b.index - a.index)[0];
   const byPos = new Map<string, number>(); for (const r of mine.rs) byPos.set(r.pos, (byPos.get(r.pos) ?? 0) + r.par * r.starts);
@@ -116,6 +128,11 @@ function Team({ rows, season, rosterId, sd, players }: { rows: CarryRow[]; seaso
   const W = best ? withoutPlayer(rows, tw, best.pid, season, rosterId) : null;
   const league = sd.teams.map((t) => ({ t, ...conc(t.rosterId) })).filter((x) => x.rs.length).sort((a, b) => b.top3 - a.top3);
   const rank = league.findIndex((x) => x.t.rosterId === rosterId) + 1;
+  return { mine, best, irr, tw, W, league, rank };
+}
+
+function Team({ rows, season, rosterId, sd, players }: { rows: CarryRow[]; season: string; rosterId: number; sd: import('../lib/model').SeasonData; players: Pl }) {
+  const { mine, best, irr, tw, W, league, rank } = carryTeam(rows, season, rosterId, sd);
   if (!mine.rs.length) return <div className="card empty">No lineups for this team in {season}.</div>;
   return (
     <>
@@ -144,7 +161,7 @@ function Boards({ rows, players }: { rows: CarryRow[]; players: Pl }) {
     <>
       <h2 className="ww-h">All-time leaderboards</h2>
       <Board title="Greatest carry seasons" items={pick(rows, (r) => r.index).map((r) => ({ k: r.pid + r.season + r.rosterId, main: playerName(players, r.pid), sub: `${r.season} · ${teamPeopleLabel(r.people)} · ${pct(r.share)} of points`, v: String(r.index) }))} />
-      <Board title="Most valuable playoff games" items={pick(weekRows.filter((x) => x.w.type === 'playoff' && x.w.won), (x) => x.w.pts - x.w.repl).map(({ r, w }) => ({ k: r.pid + w.season + w.week, main: playerName(players, r.pid), sub: `${w.season} Wk ${w.week} · ${teamPeopleLabel(r.people)} won ${whole(w.team)}–${whole(w.opp)}`, v: `+${whole(w.pts - w.repl)}` }))} />
+      <Board title="Most valuable playoff games" items={pick(weekRows.filter((x) => x.w.type === 'playoff' && x.w.won), (x) => x.w.pts - x.w.repl).map(({ r, w }) => ({ k: r.pid + w.season + w.week, main: playerName(players, r.pid), sub: `${w.season} Wk ${w.week} · ${teamPeopleLabel(r.people)} won ${scorePair(w.team, w.opp)}`, v: `+${whole(w.pts - w.repl)}` }))} />
       <Board title="Most wins saved" items={pick(rows, (r) => r.flipsBench).filter((r) => r.flipsBench > 0).map((r) => ({ k: r.pid + r.season + r.rosterId, main: playerName(players, r.pid), sub: `${r.season} · ${teamPeopleLabel(r.people)}`, v: `${r.flipsBench}` }))} />
       <Board title="Biggest share of one week" items={pick(weekRows.filter((x) => x.w.team > 0), (x) => x.w.pts / x.w.team).map(({ r, w }) => ({ k: r.pid + w.season + w.week, main: playerName(players, r.pid), sub: `${w.season} Wk ${w.week} · ${whole(w.pts)} of ${whole(w.team)}`, v: pct(w.pts / w.team) }))} />
       <Board title="Most dependent franchises" items={pick(conc, (t) => t.c).map((t) => ({ k: t.season + t.people.join(), main: teamPeopleLabel(t.people), sub: `${t.season} · top 3 starters`, v: pct(t.c) }))} />

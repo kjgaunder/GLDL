@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // Kickoff planner: late-swap tips for the flex spots, an auto-sub helper for questionable starters, and
 // every starter and backup by kickoff. Suggestions only; lineups are set in Sleeper.
 import { useState } from 'react';
@@ -18,6 +19,7 @@ import { AutoSubHistory } from './AutoSubReview';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
 import { whole } from '../lib/format';
+import { issueSentence, kickOf, lineupIssues } from '../lib/lineupCheck';
 
 const ZONES: [string, string][] = [['America/Detroit', 'Eastern time'], ['America/Chicago', 'Central time'], ['America/Denver', 'Mountain time'], ['America/Los_Angeles', 'Pacific time']];
 const SLOT: Record<string, string> = { SUPER_FLEX: 'SUPERFLEX', REC_FLEX: 'WR/TE', WRRB_FLEX: 'WR/RB' };
@@ -30,7 +32,7 @@ export default function KickoffPlanner() {
   const [sp, setSp] = useSearchParams();
   const [me] = useMyPerson();
   const [tab, bar] = usePageTab([{ key: 'flex', label: 'Flex spots' }, { key: 'subs', label: 'Auto-subs' }, { key: 'late', label: 'Late games' }, { key: 'saves', label: 'Past saves' }, { key: 'totals', label: 'League totals' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   const cur = current.data;
   const season = cur?.season ?? '';
   const wk = Number(sp.get('week') ?? Math.max(1, Math.min(week, 18)));
@@ -66,6 +68,11 @@ export default function KickoffPlanner() {
         <select aria-label="Team" value={team.rosterId} onChange={(e) => set('team', e.target.value)}>{cur.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>
         <select aria-label="Time zone" value={tz} onChange={(e) => set('tz', e.target.value === 'America/Detroit' ? null : e.target.value)}>{ZONES.map(([z, l]) => <option key={z} value={z}>{l}</option>)}</select>
       </div>
+      {spots.length > 0 && kicks.data && (() => {
+        // the same lineup check Home shows, for the team picked here
+        const issues = lineupIssues({ starters, slots, players: players.data!, kick: kickOf(kicks.data) });
+        return issues.length ? <div className="notice ko-check" role="status"><b>Lineup check:</b> {issueSentence(issues, nm)} <a href={`https://sleeper.com/leagues/${cur.leagueId}`} target="_blank" rel="noreferrer">Fix it in Sleeper ↗</a></div> : null;
+      })()}
       {!exact && kicks.data && <p className="notice small">ESPN’s kickoff times didn’t load; Sleeper only gives dates, so only the day is shown and the order within a day may be off.</p>}
       {tab === 'saves' || tab === 'totals' ? <AutoSubHistory mode={tab} /> : !spots.length ? <div className="card empty">Sleeper doesn’t have a Week {wk} lineup for {teamPeopleLabel(team.people)} yet. Set one in Sleeper, then come back.</div>
         : tab === 'flex' ? <Flex spots={spots} bench={bench} posOf={posOf} kick={kick} when={when} nm={nm} />
@@ -128,7 +135,7 @@ function Subs({ spots, bench, posOf, kick, when, nm, players, projOf, allowed, r
       <h2 className="ww-h">Starters to cover</h2>
       {rows.length ? rows.map(({ s, pick, later }) => (
         <div key={s.pid} className="card ko-sub">
-          <div className="ko-sub-h"><b>{nm(s.pid)}</b><span className="tag tent">{players[s.pid]?.injury_status}</span><span className="muted small">{SLOT[s.slot] ?? s.slot} · {when(kick(s.pid))}</span></div>
+          <div className="ko-sub-h"><b>{nm(s.pid)}</b><span className="tag tent"> {players[s.pid]?.injury_status}</span><span className="muted small">{SLOT[s.slot] ?? s.slot} · {when(kick(s.pid))}</span></div>
           {pick ? <p>Best backup: <b>{nm(pick)}</b> ({posOf(pick)[0]}, {when(kick(pick))}{projOf(pick) != null ? `, ${whole(projOf(pick)!)} proj.` : ''}){!later && ' · kicks off earlier, so set it before his game'}.</p> : <p className="muted">No legal backup on the bench for this spot.</p>}
           {(() => { const ts = [kick(s.pid), pick ? kick(pick) : null].filter((x): x is number => x != null); return ts.length ? <p className="small muted">Set it before {when(Math.min(...ts))}.</p> : null; })()}
         </div>

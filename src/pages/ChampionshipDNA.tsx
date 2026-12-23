@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // Championship DNA: the players who started for GLDL champions, how title teams were built, title teams side
 // by side, and the players (and managers) who keep coming back to the final.
 import { useMemo, useState } from 'react';
@@ -9,7 +10,7 @@ import { personName, teamPeopleLabel, shortName, shortTeam } from '../lib/model'
 import { rings, streakOf, teamSeasons, titleRuns, type Ring, type TeamSeason, type TitleRun } from '../lib/seasonTeams';
 import { acquisitions, originAt, ORIGIN_LABEL, pointSources, type Origin } from '../lib/origins';
 import { gameHref } from '../lib/gameLink';
-import { usePageTab } from '../components/nav';
+import { usePageTab, useTabHref } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
 import { vsScore, whole, plural } from '../lib/format';
@@ -24,7 +25,7 @@ export default function ChampionshipDNA() {
   const moves = useMoves(all.data);
   const [sp, setSp] = useSearchParams();
   const [tab, bar] = usePageTab([{ key: 'title', label: 'Title teams' }, { key: 'compare', label: 'Compare' }, { key: 'repeat', label: 'Repeat players' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   const posOf = (pid: string) => (/^[A-Z]{2,3}$/.test(pid) ? ['DEF'] : playerPositions(players.data, pid));
   const runsAll = useMemo(() => (all.data ? titleRuns(all.data.games, all.data.raw) : []), [all.data]);
   const ts = useMemo(() => (all.data && players.data ? memoOn([all.data, players.data], 'teamSeasons', () => teamSeasons(all.data!.seasons, all.data!.games, all.data!.raw, posOf)) : []), [all.data, players.data]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -75,6 +76,7 @@ function Built({ runs, moves, mode }: { runs: TitleRun[]; moves: ReturnType<type
 }
 
 function TitleTeams({ runs, keep, players, moves, raw }: { runs: TitleRun[]; keep: (p: string) => boolean; players: Pl; moves: ReturnType<typeof useMoves>['data']; raw: Parameters<typeof gameHref>[1] extends infer R ? Record<string, { raw: NonNullable<R> }> : never }) {
+  const tabHref = useTabHref();
   const [sort, setSort] = useState<'titles' | 'finals' | 'points'>('titles');
   const [sel, setSel] = useState<string | null>(null);
   const [count, setCount] = useState(10);
@@ -96,7 +98,7 @@ function TitleTeams({ runs, keep, players, moves, raw }: { runs: TitleRun[]; kee
       </>}
       <div className="sob-h"><h2 className="ww-h">How champions were built</h2><select aria-label="Which starters" value={mode} onChange={(e) => setMode(e.target.value as 'final')}><option value="final">Final starters</option><option value="season">Whole-season starters</option></select></div>
       <Built runs={runs} moves={moves} mode={mode} />
-      <Link to="?tab=compare">Compare title teams ›</Link>
+      <Link to={tabHref('compare')}>Compare title teams ›</Link>
     </>
   );
 }

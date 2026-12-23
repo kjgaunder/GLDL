@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // Matchup page tabs: the tab row and the Overview pieces (scoring by position, scoring depth).
 // Everything is worked out from the two lineups Sleeper sends; nothing is filled in when data is missing.
 import { useState } from 'react';
@@ -13,7 +14,7 @@ import { h2hLink } from '../components/ui';
 import type { LineIndex } from '../lib/weekdata';
 import { playerPositions } from '../lib/allData';
 import { teamPeopleLabel, type Team } from '../lib/model';
-import { margin, vsScore as vs2, whole } from '../lib/format';
+import { margin, vsScore as vs2, whole, scorePair, scoreLine } from '../lib/format';
 import { showProj } from '../components/prefs';
 import { Bars } from '../components/Bars';
 
@@ -32,7 +33,7 @@ export function useMatchupTab(): [MTab, (t: MTab) => void] {
   const [sp, setSp] = useSearchParams();
   const raw = sp.get('tab');
   const tab = (MTABS.find(([k]) => k === raw)?.[0] ?? 'overview') as MTab;
-  return [tab, (t) => { const n = new URLSearchParams(sp); if (t === 'overview') n.delete('tab'); else n.set('tab', t); setSp(n, { replace: true }); }];
+  return [tab, (t) => { const n = liveParams(sp); if (t === 'overview') n.delete('tab'); else n.set('tab', t); setSp(n, { replace: true }); }];
 }
 
 export function MatchupTabBar({ tab, setTab }: { tab: MTab; setTab: (t: MTab) => void }) {
@@ -140,11 +141,12 @@ export function leadLine(A: MSide, B: MSide, pa: { actual: number; projected: nu
   const name = (s: MSide) => teamPeopleLabel(s.t.people);
   if (upcoming) {
     if (!showProj() || pa.projected == null || pb.projected == null) return null;
-    const d = pa.projected - pb.projected; return d === 0 ? 'Projected dead even' : `${name(d > 0 ? A : B)} projected to win by ${margin(Math.abs(d))}`;
+    const d = pa.projected - pb.projected; return d === 0 ? 'Projected dead even' : `${name(d > 0 ? A : B)} projected to win by ${scoreLine(pa.projected, pb.projected).margin}`;
   }
   const d = pa.actual - pb.actual;
   if (d === 0) return done ? 'Tied' : 'All square';
-  return `${name(d > 0 ? A : B)} ${done ? 'won' : 'leads'} by ${margin(Math.abs(d))}`;
+  // the margin uses the same decimals as the two big scores above it, so they always add up
+  return `${name(d > 0 ? A : B)} ${done ? 'won' : 'leads'} by ${scoreLine(pa.actual, pb.actual).margin}`;
 }
 
 
@@ -350,7 +352,7 @@ export function Momentum({ A, B, players, idx, games, week, upcoming, loading }:
     const big = [...diffs].sort((x, y) => y.d * ahead - x.d * ahead)[0];
     const before = played.indexOf(big.s) ? played[played.indexOf(big.s) - 1] : { a: 0, b: 0 };
     const wasBehind = (before.a! - before.b!) * ahead < 0;
-    if (big.d * ahead > 0) swing = `${N(ahead > 0 ? A : B)} outscored ${N(ahead > 0 ? B : A)} ${whole(ahead > 0 ? big.ga : big.gb)}–${whole(ahead > 0 ? big.gb : big.ga)} on ${DAY_LONG[big.s.day]}${wasBehind ? `, turning a ${margin(Math.abs(before.a! - before.b!))}-point deficit into a ${margin(Math.abs(big.s.a! - big.s.b!))}-point lead` : ''}.`;
+    if (big.d * ahead > 0) swing = `${N(ahead > 0 ? A : B)} outscored ${N(ahead > 0 ? B : A)} ${scorePair(ahead > 0 ? big.ga : big.gb, ahead > 0 ? big.gb : big.ga)} on ${DAY_LONG[big.s.day]}${wasBehind ? `, turning a ${margin(Math.abs(before.a! - before.b!))}-point deficit into a ${margin(Math.abs(big.s.a! - big.s.b!))}-point lead` : ''}.`;
   }
   return (
     <>
@@ -407,7 +409,7 @@ export function SeriesHistory({ A, B, games, season, week, loading }: { A: MSide
           <span className="who r">{N(B)}<TeamBadge people={B.t.people} size="sm" /></span>
         </div>
         <div className="muted small" style={{ textAlign: 'center' }}>{rows.length} earlier meeting{rows.length > 1 ? 's' : ''}{all[2] ? `, ${all[2]} tied` : ''} · before {season} Week {week}</div>
-        <div className="h2h-strip" aria-label="Results, oldest first">{rows.map((r) => <i key={r.g.id} className={r.w === 'a' ? 'sa' : r.w === 'b' ? 'sb' : 'tie'} title={`${r.g.season} ${wk(r.g)}: ${whole(r.a)}–${whole(r.b)}`} />)}</div>
+        <div className="h2h-strip" aria-label="Results, oldest first">{rows.map((r) => <i key={r.g.id} className={r.w === 'a' ? 'sa' : r.w === 'b' ? 'sb' : 'tie'} title={`${r.g.season} ${wk(r.g)}: ${scorePair(r.a, r.b)}`} />)}</div>
         <div className="h2h-rows">
           <div><b className="ta">{whole(avgA)}</b><span>Average points</span><b className="tb2">{whole(avgB)}</b></div>
           <div><b className="ta">{fmtR(reg)}</b><span>Regular season</span><b className="tb2">{fmtR(reg, true)}</b></div>
@@ -516,7 +518,7 @@ export function WhatIf({ A, B, players, proj, slots, allSlots, upcoming, done }:
             <tbody>{rows.map((r) => <tr key={r.key} className={r.key === scen ? 'hl' : ''}><td>{r.label}</td><td className="num">{r.a == null ? '—' : vs2(r.a, r.b ?? 0)}</td><td className="num">{r.b == null ? '—' : vs2(r.b, r.a ?? 0)}</td><td className="num"><b>{r.a == null || r.b == null ? '—' : r.a === r.b ? 'Tie' : <Edge s={r.a > r.b ? A : B} A={A} by={Math.abs(r.a - r.b)} />}</b></td></tr>)}</tbody>
           </table>
         </div>
-        <div className="small muted" style={{ marginTop: 6 }}>Swaps use real bench points from this week. {projOk ? 'Projections: RotoWire via Sleeper, scored with GLDL settings. ' : ''}<Link to="/explore/whatif">Season what-ifs ›</Link></div>
+        <div className="small muted" style={{ marginTop: 6 }}>Swaps use real bench points from this week. {projOk ? 'Projections: RotoWire via Sleeper, scored with GLDL settings. ' : ''}<Link to="/explore/whatif-rosters?tab=sched">Season what-ifs ›</Link></div>
       </section>
     </>
   );

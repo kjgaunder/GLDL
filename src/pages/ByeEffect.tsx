@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // The bye week effect: did the teams that earned a first-round bye go on to win? Bye teams against teams
 // that played the first round, what a bye team's lineup scored in its week off, and every title game.
 import { useMemo, useState } from 'react';
@@ -18,7 +19,7 @@ export default function ByeEffect() {
   const players = usePlayers();
   const [sp, setSp] = useSearchParams();
   const [tab, bar] = usePageTab([{ key: 'byes', label: 'Bye teams' }, { key: 'nobye', label: 'Without a bye' }, { key: 'finals', label: 'Finals' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   const data = useMemo(() => {
     if (!all.data) return null;
     return all.data.seasons.map((sd) => { const seeds = seedLabels(sd, all.data!.games); const byeKeys = Number(sd.season) >= DIVISIONAL_FROM ? [...seeds].filter(([, v]) => v.n === 1).map(([k]) => k) : []; const ps = playoffSeason(sd, all.data!.games, all.data!.raw[sd.season]?.raw ?? {}, byeKeys); return ps ? { ps, sd, seeds } : null; }).filter((x): x is { ps: PSeason; sd: SeasonData; seeds: Map<string, { label: string; div: number | null; n: number }> } => !!x).sort((a, b) => b.ps.season.localeCompare(a.ps.season));
