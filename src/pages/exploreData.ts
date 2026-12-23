@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useScopedParams } from '../components/nav';
 import { useLeague } from '../lib/context';
 import { useAsync } from '../lib/hooks';
 import { loadAll, loadMoves, loadPlayers, type AllData } from '../lib/allData';
@@ -21,10 +21,11 @@ export function useMoves(all?: AllData) {
 export function usePlayers(enabled = true) {
   return useAsync(() => (enabled ? loadPlayers() : Promise.resolve(undefined as unknown as Awaited<ReturnType<typeof loadPlayers>>)), [enabled], undefined, enabled ? 'players' : undefined);
 }
-/** ?season= param with a default of the newest loaded Sleeper season. */
+/** ?season= param with a default of the newest loaded Sleeper season (one that isn't loaded falls back to it).
+ *  On a merged page the page's other filters carry its prefix, so two hosted pages never share one by accident. */
 export function useSeasonParam(all?: AllData) {
-  const [sp, setSp] = useSearchParams();
-  const season = sp.get('season') ?? all?.seasons[0]?.season ?? '';
-  const set = (k: string, v: string | null) => setSp((prev) => { const n = new URLSearchParams(prev); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
-  return { season, sp, set };
+  const S = useScopedParams();
+  const want = S.get('season');
+  const season = (want && (!all || all.seasons.some((s) => s.season === want)) ? want : null) ?? all?.seasons[0]?.season ?? '';
+  return { season, sp: S.P, set: S.set };
 }

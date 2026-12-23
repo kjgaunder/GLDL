@@ -1,4 +1,4 @@
-import { margin as fmtM, dp } from './format';
+import { margin as fmtM, num, scoreLine } from './format';
 // Weekly recap from verified results only. Free, template-based; no AI service.
 import type { Game } from './model';
 
@@ -20,16 +20,16 @@ export function weeklyRecap(games: Game[], week: number, season: string, name: (
   const out: RecapLine[] = [];
   const seed = Number(season) + week;
   const gap = top.s.points - sorted[1].s.points;
-  const topQuip = gap >= 25 ? pick(['Nobody else was close enough to argue.', 'The rest of the league took notes, presumably.'], seed) : gap < 3 ? `Only ${gap.toFixed(dp())} ahead of ${name(sorted[1].s.people)}, so the trophy for this one is small.` : 'Lineup decisions, vindicated.';
-  out.push({ kind: 'Top score', game: top.g, text: `${name(top.s.people)} led the week with ${top.s.points.toFixed(dp())}${top.s.points > (allTimeHigh ?? Infinity) ? ', a new league single-week record' : ''}. ${topQuip}` });
+  const topQuip = gap >= 25 ? pick(['Nobody else was close enough to argue.', 'The rest of the league took notes, presumably.'], seed) : gap < 3 ? `Only ${num(gap)} ahead of ${name(sorted[1].s.people)}, so the trophy for this one is small.` : 'Lineup decisions, vindicated.';
+  out.push({ kind: 'Top score', game: top.g, text: `${name(top.s.people)} led the week with ${num(top.s.points)}${top.s.points > (allTimeHigh ?? Infinity) ? ', a new league single-week record' : ''}. ${topQuip}` });
   const [bw, bl] = wl(blow);
-  out.push({ kind: 'Biggest margin', game: blow, text: `${name(bw.people)} beat ${name(bl.people)} by ${fmtM(margin(blow))} (${bw.points.toFixed(dp())}–${bl.points.toFixed(dp())}).` });
+  out.push({ kind: 'Biggest margin', game: blow, text: `${name(bw.people)} beat ${name(bl.people)} by ${scoreLine(bw.points, bl.points).margin} (${scoreLine(bw.points, bl.points).pair}).` });
   const [cw, cl] = wl(close);
-  out.push({ kind: 'Closest game', game: close, text: margin(close) === 0 ? `${name(cw.people)} and ${name(cl.people)} tied at ${cw.points.toFixed(dp())}. Regular-season ties stand (C3).` : `${name(cw.people)} edged ${name(cl.people)} by ${fmtM(margin(close))}. ${margin(close) < 1 ? 'Every decimal mattered.' : margin(close) < 5 ? pick(['A stat correction away from a different story.', 'Somebody’s bench had the difference.'], seed + 1) : 'The closest game of the week, which says something about the week.'}` });
+  out.push({ kind: 'Closest game', game: close, text: margin(close) === 0 ? `${name(cw.people)} and ${name(cl.people)} tied at ${num(cw.points)}. Regular-season ties stand (C3).` : `${name(cw.people)} edged ${name(cl.people)} by ${fmtM(margin(close))}. ${margin(close) < 1 ? 'Every decimal mattered.' : margin(close) < 5 ? pick(['A stat correction away from a different story.', 'Somebody’s bench had the difference.'], seed + 1) : 'The closest game of the week, which says something about the week.'}` });
   const lucky = sides.filter((x) => x.s.points > x.o.points && x.s.points < median).sort((a, b) => a.s.points - b.s.points)[0];
-  if (lucky) out.push({ kind: 'Luckiest win', game: lucky.g, text: `${name(lucky.s.people)} won with ${lucky.s.points.toFixed(dp())}, below the weekly median of ${median.toFixed(dp())}. A win is a win.` });
+  if (lucky) out.push({ kind: 'Luckiest win', game: lucky.g, text: `${name(lucky.s.people)} won with ${num(lucky.s.points)}, below the weekly median of ${num(median)}. A win is a win.` });
   const unlucky = sides.filter((x) => x.s.points < x.o.points && x.s.points > median).sort((a, b) => b.s.points - a.s.points)[0];
-  if (unlucky) out.push({ kind: 'Toughest loss', game: unlucky.g, text: `${name(unlucky.s.people)} scored ${unlucky.s.points.toFixed(dp())}, above the median, and still lost to ${name(unlucky.o.people)}.` });
-  out.push({ kind: 'Low score', game: low.g, text: `${name(low.s.people)} posted the week’s low, ${low.s.points.toFixed(dp())}. ${pick(['Next week exists.', 'The Toilet Bowl is watching.', 'We will not speak of it again.'], seed + 2)}` });
+  if (unlucky) out.push({ kind: 'Toughest loss', game: unlucky.g, text: `${name(unlucky.s.people)} scored ${num(unlucky.s.points)}, above the median, and still lost to ${name(unlucky.o.people)}.` });
+  out.push({ kind: 'Low score', game: low.g, text: `${name(low.s.people)} posted the week’s low, ${num(low.s.points)}. ${pick(['Next week exists.', 'The Toilet Bowl is watching.', 'We will not speak of it again.'], seed + 2)}` });
   return out;
 }

@@ -1,13 +1,13 @@
 // GLDL Villains: which managers did the most damage to everyone else. A villain score per win (biggest
 // consequence counts in full, extras add a little), league rankings and titles, personal profiles, and a timeline.
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useDamage } from './damageData';
 import { useMyPerson } from '../lib/gameday';
 import { personName, shortName } from '../lib/model';
 import { TAG_LABEL, V_MAIN, V_WEIGHTS, type Event, type Tag } from '../lib/damage';
 import { EventCard } from './Heartbreak';
-import { usePageTab } from '../components/nav';
+import { usePageTab, PartLink, useScopedParams } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
 
@@ -28,27 +28,28 @@ const TITLES: { title: string; desc: string; tags?: Tag[]; f?: (ev: Event[], p: 
 export default function Villains() {
   const D = useDamage();
   const [me] = useMyPerson();
-  const [sp, setSp] = useSearchParams();
-  const [tab, bar] = usePageTab([{ key: 'rank', label: 'Rankings' }, { key: 'profile', label: 'My villains' }, { key: 'timeline', label: 'Timeline' }, { key: 'how', label: 'How it’s scored' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const S = useScopedParams(); const sp = S.P, set = S.set;
+  const [, bar, panel, besides] = usePageTab([{ key: 'rank', label: 'Rankings' }, { key: 'profile', label: 'My villains', title: 'Villain profile' }, { key: 'timeline', label: 'Timeline', title: 'Damage timeline' }, { key: 'how', label: 'How it’s scored' }]);
   if (!D.events) return <><Head /><DataStatus states={[D.all, D.players]} /><Skeleton rows={4} h={60} /></>;
   const seasons = [...new Set(D.events.map((e) => e.season))].sort().reverse();
-  const season = sp.get('season') ?? 'all';
+  // season and manager are shared with the rest of the page (the manager follows the viewing bar, like Nemeses)
+  const sw = sp.get('season'), ww = sp.get('who');
+  const season = sw && seasons.includes(sw) ? sw : 'all';
   const ev = D.events.filter((e) => season === 'all' || e.season === season);
-  const person = sp.get('p') ?? (me && D.people.includes(me) ? me : D.people[0]);
+  const person = ww && D.people.includes(ww) ? ww : (me && D.people.includes(me) ? me : D.people[0]);
   return (
     <>
       <Head />
       <DataStatus states={[D.all, D.players]} />
       {bar}
-      {tab !== 'how' && <div className="pp-sel">
+      {besides('how') && <div className="pp-sel">
         <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value === 'all' ? null : e.target.value)}><option value="all">All seasons</option>{seasons.map((s) => <option key={s} value={s}>{s}</option>)}</select>
-        {tab !== 'rank' && <select aria-label="Manager" value={person} onChange={(e) => set('p', e.target.value)}>{D.people.map((p) => <option key={p} value={p}>{personName(p)}</option>)}</select>}
+        {besides('rank') && <select aria-label="Manager" value={person} onChange={(e) => set('who', e.target.value)}>{D.people.map((p) => <option key={p} value={p}>{personName(p)}</option>)}</select>}
       </div>}
-      {tab === 'rank' && <Rank ev={ev} all={D.events} people={D.people} seasons={seasons} />}
-      {tab === 'profile' && <Profile ev={ev} person={person} people={D.people} players={D.players.data} raw={D.all.data?.raw} />}
-      {tab === 'timeline' && <Timeline ev={ev.filter((e) => e.winner.people.includes(person) && e.villainTags.some((t) => V_MAIN.includes(t) || t === 'giant' || t === 'streak' || t === 'unbeaten'))} person={person} players={D.players.data} raw={D.all.data?.raw} />}
-      {tab === 'how' && <How />}
+      {panel('rank', <Rank ev={ev} all={D.events} people={D.people} seasons={seasons} />)}
+      {panel('profile', <Profile ev={ev} person={person} people={D.people} players={D.players.data} raw={D.all.data?.raw} />)}
+      {panel('timeline', <Timeline ev={ev.filter((e) => e.winner.people.includes(person) && e.villainTags.some((t) => V_MAIN.includes(t) || t === 'giant' || t === 'streak' || t === 'unbeaten'))} person={person} players={D.players.data} raw={D.all.data?.raw} />)}
+      {panel('how', <How />, true)}
     </>
   );
 }
@@ -65,7 +66,7 @@ function Rank({ ev, all, people, seasons }: { ev: Event[]; all: Event[]; people:
   return (
     <>
       <h2 className="ww-h">Villain rankings</h2>
-      {!rows.length ? <div className="card empty">No finished games yet.</div> : <div className="card bye-bars">{rows.map((r, i) => <Link key={r.p} to={`?tab=profile&p=${r.p}`} className="bye-row vl-row"><span>{i + 1}. {personName(r.p)}</span><span className="bye-trk"><i style={{ width: `${(r.s / max) * 100}%` }} /></span><b>{r.s}</b><small>{r.elim} season{r.elim === 1 ? '' : 's'} ended for others</small></Link>)}</div>}
+      {!rows.length ? <div className="card empty">No finished games yet.</div> : <div className="card bye-bars">{rows.map((r, i) => <PartLink key={r.p} u={{ who: r.p }} part="profile" className="bye-row vl-row"><span>{i + 1}. {personName(r.p)}</span><span className="bye-trk"><i style={{ width: `${(r.s / max) * 100}%` }} /></span><b>{r.s}</b><small>{r.elim} season{r.elim === 1 ? '' : 's'} ended for others</small></PartLink>)}</div>}
       <h2 className="ww-h">Titles</h2>
       <div className="vl-titles">{titles.map((t) => <div key={t.title} className="card"><b>{t.title}</b><span>{t.w ? `${personName(t.w.p)}${t.tie ? ' (tied)' : ''}` : 'Unclaimed'}</span><small>{t.desc}{t.w ? ` · ${t.w.v}` : ''}</small></div>)}</div>
       <h2 className="ww-h">Villain of the season</h2>
@@ -97,7 +98,7 @@ function Profile({ ev, person, people, players, raw }: { ev: Event[]; person: st
       <div className="card sob-table" role="table">
         <div className="sob-row hd nm" role="row"><span>Opponent</span><span>H2H</span><span>Dealt</span><span>Taken</span></div>
         {people.filter((p) => p !== person).map((o) => ({ o, dealt: by.filter((e) => e.loser.people.includes(o)).reduce((t, e) => t + e.villain, 0), taken: against.filter((e) => e.winner.people.includes(o)).reduce((t, e) => t + e.villain, 0) })).filter((x) => x.dealt || x.taken).sort((a, b) => b.dealt - b.taken - (a.dealt - a.taken)).map((x) => (
-          <Link key={x.o} to={`?tab=profile&p=${x.o}`} role="row" className="sob-row nm"><span><b>{personName(x.o)}</b></span><span>{h2h(x.o)}</span><span className="up">{x.dealt}</span><span className="down">{x.taken}</span></Link>))}
+          <PartLink key={x.o} u={{ who: x.o }} part="profile" role="row" className="sob-row nm"><span><b>{personName(x.o)}</b></span><span>{h2h(x.o)}</span><span className="up">{x.dealt}</span><span className="down">{x.taken}</span></PartLink>))}
       </div>
     </>
   );

@@ -1,5 +1,7 @@
-import { dp, plural } from '../lib/format';
+import { liveParams } from '../lib/query';
+import { plural, num, scoreLine } from '../lib/format';
 import { Fold } from '../components/kit';
+import { noGameScores } from '../lib/history';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAll, usePlayers } from './exploreData';
@@ -18,16 +20,25 @@ export default function ScoreRecords() {
   const [sp, setSp] = useSearchParams();
   const range = (sp.get('range') ?? 'all') as Range;
   const seasons = all.data?.seasons.map((s) => s.season) ?? [];
-  const season = sp.get('season') ?? seasons[0];
+  // on the record book, Season by season can pick All seasons; the season filter here falls back to the latest
+  const want = sp.get('season'); const season = want && seasons.includes(want) ? want : seasons[0];
   const owner = sp.get('owner') ?? 'all';
   const week = Number(sp.get('week') ?? 1), from = Number(sp.get('from') ?? 1), to = Number(sp.get('to') ?? 7);
-  const set = (k: string, v: string) => setSp((prev) => { const n = new URLSearchParams(prev); n.set(k, v); return n; }, { replace: true });
+  const set = (k: string, v: string) => setSp((prev) => { const n = liveParams(prev); n.set(k, v); return n; }, { replace: true });
   const regOf = (s: string) => all.data?.raw[s]?.regularWeeks ?? 14;
   const cats = useMemo(() => {
     if (!all.data) return [] as RecCategory[];
     const list = gamesInRange(all.data.games, { range, season, week, from, to, owner }, regOf);
     const slotsOf = (s: string) => all.data!.seasons.find((x) => x.season === s)?.league.roster_positions.filter((p) => p !== 'BN') ?? [];
-    return scoreRecords(list, { bench: (g, sd) => benchFor(all.data!.raw[g.season]?.raw[g.weeks[0]]?.find((m) => m.roster_id === sd.rosterId), slotsOf(g.season), players.data) });
+    // weekly scores with no game (playoff byes) count for high and low scores, within the same range
+    const extra = noGameScores(all.data.games, all.data.raw, (s) => all.data!.seasons.find((x) => x.season === s)?.teams ?? []).filter((x) => {
+      if (owner !== 'all' && !x.s.people.includes(owner as never)) return false;
+      if (range === 'all') return true;
+      if (x.season !== season) return false;
+      const reg = regOf(x.season);
+      return range === 'season' ? true : range === 'playoffs' ? x.week > reg : range === 'week' ? x.week === week : range === 'custom' ? x.week >= from && x.week <= to : x.week <= reg;
+    });
+    return scoreRecords(list, { extra, bench: (g, sd) => benchFor(all.data!.raw[g.season]?.raw[g.weeks[0]]?.find((m) => m.roster_id === sd.rosterId), slotsOf(g.season), players.data) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [all.data, players.data, range, season, week, from, to, owner]);
   const maxWeek = season ? Math.max(...Object.keys(all.data?.raw[season]?.raw ?? { 1: 0 }).map(Number), 1) : 17;
@@ -66,7 +77,7 @@ function Category({ c }: { c: RecCategory }) {
     <section className="card pad">
       <div className="sechead" style={{ margin: '0 0 2px' }}><h3>{c.title}</h3></div>
       <div className="muted" style={{ fontSize: 12.5, marginBottom: 6 }}>{c.how}</div>
-      {!c.rows.length ? <div className="empty">{c.key === 'bench' ? 'Needs Sleeper player points, which aren’t available for these games.' : 'Nothing qualifies.'}</div> : rows.map((r, i) => <Row key={`${r.game.id}-${r.first.rosterId}`} r={r} i={i} />)}
+      {!c.rows.length ? <div className="empty">{c.key === 'bench' ? 'Needs Sleeper player points, which aren’t available for these games.' : 'Nothing qualifies.'}</div> : rows.map((r, i) => <Row key={`${r.game?.id ?? `${r.season}-${r.week}`}-${r.first.rosterId}`} r={r} i={i} />)}
       {c.rows.length > 5 && <button className="chip" onClick={() => setMore(!more)} style={{ marginTop: 6 }}>{more ? 'Show fewer' : `View more (${Math.min(10, c.rows.length)})`}</button>}
     </section>
   );
@@ -74,14 +85,16 @@ function Category({ c }: { c: RecCategory }) {
 
 function Row({ r, i }: { r: RecRow; i: number }) {
   const g = r.game;
-  const to = g.type === 'regular' ? matchupLink(g.season, g.weeks[0], g.id.split('-').pop()!) : undefined;
+  const to = g ? (g.type === 'regular' ? matchupLink(g.season, g.weeks[0], g.id.split('-').pop()!) : undefined) : `/team/${r.season}/${r.first.rosterId}`;
+  // two scores shown with a margin agree with it (decimals only when rounding would make them disagree)
+  const L = r.second ? scoreLine(r.first.points, r.second.points) : null;
   const body = (
     <>
       <span className="rk" style={{ width: 22 }}>{i + 1}</span>
       <span style={{ flex: 1, minWidth: 0 }}>
-        <span className="rec-side"><TeamBadge people={r.first.people} size="sm" /><b>{teamPeopleLabel(r.first.people)}</b> <span className="muted">{r.firstRole}</span> <span className="mono">{r.first.points.toFixed(dp())}</span></span>
-        <span className="rec-side"><TeamBadge people={r.second.people} size="sm" />{teamPeopleLabel(r.second.people)} <span className="muted">{r.secondRole}</span> <span className="mono">{r.second.points.toFixed(dp())}</span></span>
-        <span className="muted" style={{ fontSize: 12 }}>{g.season} · Week {g.weeks[0]}{g.type !== 'regular' ? ` · ${g.label ?? 'Playoffs'}` : ''}{r.note ? ` · ${r.note}` : ''}</span>
+        <span className="rec-side"><TeamBadge people={r.first.people} size="sm" /><b>{teamPeopleLabel(r.first.people)}</b> <span className="muted">{r.firstRole}</span> <span className="mono">{L ? L.a : num(r.first.points)}</span></span>
+        {r.second && <span className="rec-side"><TeamBadge people={r.second.people} size="sm" />{teamPeopleLabel(r.second.people)} <span className="muted">{r.secondRole}</span> <span className="mono">{L!.b}</span></span>}
+        <span className="muted" style={{ fontSize: 12 }}>{g ? `${g.season} · Week ${g.weeks[0]}${g.type !== 'regular' ? ` · ${g.label ?? 'Playoffs'}` : ''}` : `${r.season} · Week ${r.week} · no game`}{r.note ? ` · ${r.note}` : ''}</span>
       </span>
       <span className="mono" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{r.value}</span>
     </>

@@ -1,14 +1,29 @@
 // Supabase client and every server action the site calls. The anon key is public by design; all
 // permissions are enforced in Postgres (see supabase/migrations). No service key ever ships here.
-import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
+import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { isFixtureMode } from './fixtures';
 
 const clean = (v: unknown) => (typeof v === 'string' ? v.trim().replace(/^['"]|['"]$/g, '').replace(/\/+$/, '') || undefined : undefined); // tolerate stray spaces, quotes or a trailing slash pasted into Netlify
 const url = clean(import.meta.env.VITE_SUPABASE_URL);
 const key = clean(import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY) ?? clean(import.meta.env.VITE_SUPABASE_ANON_KEY); // publishable key (sb_publishable_…) or a legacy anon key
-export const sb: SupabaseClient | null = url && key && !isFixtureMode() ? createClient(url, key, { auth: { persistSession: true, detectSessionInUrl: true } }) : null;
-export const backendReady = !!sb;
+export const backendReady = !!(url && key) && !isFixtureMode();
 export type { Session };
+
+// The database library is the site's largest download, so it loads on first use instead of before the first screen
+// (Dec 2026). Sign-in state is read from this device first (lib/auth), so nobody waits on it to see the site.
+let client: SupabaseClient | null = null;
+let loading: Promise<SupabaseClient> | null = null;
+/** The Supabase client, loading the library the first time it is asked for. */
+export function db(): Promise<SupabaseClient> {
+  if (!backendReady) return Promise.reject(new Error('The shared database is not connected yet.'));
+  if (client) return Promise.resolve(client);
+  return (loading ??= import('@supabase/supabase-js').then(({ createClient }) => (client = createClient(url!, key!, { auth: { persistSession: true, detectSessionInUrl: true } })))
+    .catch((e) => { loading = null; throw new Error(`Couldn’t load the sign-in service (${(e as Error).message ?? e}). Check the connection and reload.`); }));
+}
+/** The client if it has already loaded (for clean-up code that can't wait). */
+export const loadedDb = () => client;
+/** True when the address holds a sign-in hand-off from Supabase (an email link), which the library must read before the page changes it. */
+export const authInUrl = () => { try { return /(access_token|refresh_token|error_description)=/.test(location.hash) || /[?&]code=/.test(location.search); } catch { return false; } };
 
 export interface KeeperRow { team_id: string; player_ids: string[]; status: 'draft' | 'submitted' | 'final'; updated_at: string; submitted_at: string | null; official_note: string | null; mine: boolean }
 export interface RetireRow { id: string; member_name: string; team_id: string; reason: string | null; message: string | null; effective: string | null; status: 'pending' | 'withdrawn' | 'acknowledged' | 'completed' | 'declined'; created_at: string; reviewed_at: string | null; review_note: string | null; mine: boolean }
@@ -16,13 +31,13 @@ export interface SnapRow { pid: string; win: number; dyn: number; trade: number;
 export interface Member { id: string; user_id: string; email: string; person_id: string; display_name: string; team_id: string; official_rank: 1 | 2 | 3 | null; active: boolean }
 
 async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
-  if (!sb) throw new Error('The shared database is not connected yet.');
+  const sb = await db();
   const { data, error } = await sb.rpc(fn, args);
   if (error) throw new Error(error.message.replace(/^.*?ERROR:\s*/, ''));
   return data as T;
 }
 async function table<T>(name: string, q?: (b: ReturnType<SupabaseClient['from']>['select']) => unknown): Promise<T[]> {
-  if (!sb) throw new Error('The shared database is not connected yet.');
+  const sb = await db();
   const base = sb.from(name).select('*');
   const { data, error } = await ((q ? q(base as never) : base) as unknown as Promise<{ data: T[]; error: { message: string } | null }>);
   if (error) throw new Error(error.message);
@@ -36,6 +51,18 @@ export interface MeetingRow { season: string; active: boolean; stage: string; cu
 export interface PunishmentState { round: { stage: string; candidates: string[]; advanced: string[]; eliminated: string | null; finalists: string[]; nfl_teams: Record<string, string> | null; winner: string | null; tally?: Record<string, Record<string, number>>; tiebreaks: unknown[] }; proposals: { id: string; title: string; body: string }[] | null; voted: number[]; voters: Record<string, number> | null }
 export interface CalendarOverride { event_id: string; season: string | null; title: string | null; date: string | null; time: string | null; certainty: 'confirmed' | 'tentative' | 'approximate' | null; note: string | null; hidden: boolean }
 export interface Announcement { id: string; body: string; publish_at: string; expires_at: string | null }
+/** One winner of a B2 award: the managers it goes to, and the player for player awards. */
+export interface AwardWinner { people: string[]; player_id?: string; player?: string; team?: string }
+export interface AwardRow { season: string; award: string; winners: AwardWinner[]; note: string | null; updated_at: string }
+export interface PickLock { season: string; week: number; lock_at: string; source: 'official' | 'espn' }
+export interface WeekPick { person_id: string; name: string; game: string; pick: number; mine: boolean }
+export interface WeekPicks { lock_at: string | null; locked: boolean; pickers: number; picks: WeekPick[] }
+export interface SeasonPick { person_id: string; name: string; week: number; game: string; pick: number }
+export interface TradeBlockRow { team_id: string; offering: string[]; wants: string[]; picks: boolean; note: string | null; updated_at: string }
+export interface TriviaBoard { day: { person_id: string; name: string; score: number }[]; leaders: { person_id: string; name: string; days: number; total: number; perfect: number }[]; alltime?: { person_id: string; name: string; days: number; total: number; perfect: number }[] }
+export interface PushPrefs { announcements: boolean; matchup: boolean; picks: boolean }
+export interface PushStatus { prefs: PushPrefs; last_ok_at: string | null; fails: number; sender: boolean }
+export interface PushOverview { sender_url: string | null; devices: number; owners: number; waiting: number; recent: { kind: string; title: string; created_at: string; sent_at: string | null; result: { sent: number; failed: number } | null }[] }
 export interface ProposalWindow { season: string; deadline: string; posted_at: string; meeting_at: string; tentative: boolean }
 
 export const api = {
@@ -112,6 +139,29 @@ export const api = {
   publishSchedule: (id: string) => rpc<void>('publish_schedule', { p_id: id }),
   revealWeeks: (season: string, weeks: number) => rpc<number>('reveal_schedule_week', { p_season: season, p_weeks: weeks }),
   draftSchedules: (season: string) => table<{ id: string; season: string; status: string; created_at: string; weeks: [string, string][][] }>('schedules', (b) => (b as unknown as { eq: (c: string, v: string) => unknown }).eq('season', season)),
+  // award winners (B2), recorded by officials
+  awards: () => table<AwardRow>('award_winners'),
+  setAward: (season: string, award: string, winners: AwardWinner[], note: string | null) => rpc<void>('set_award_winners', { p_season: season, p_award: award, p_winners: winners, p_note: note }),
+  // weekly picks
+  pickLocks: (season: string) => table<PickLock>('pick_locks', (b) => (b as unknown as { eq: (c: string, v: string) => unknown }).eq('season', season)),
+  weekPicks: (season: string, week: number) => rpc<WeekPicks>('week_picks', { p_season: season, p_week: week }),
+  seasonPicks: (season: string) => rpc<SeasonPick[]>('season_picks', { p_season: season }),
+  submitPick: (season: string, week: number, game: string, pick: number | null) => rpc<void>('submit_pick', { p_season: season, p_week: week, p_game: game, p_pick: pick }),
+  setPickLocks: (season: string, locks: { week: number; lock_at: string }[]) => rpc<number>('set_pick_locks', { p_season: season, p_locks: locks }),
+  // league trivia scores (today's quiz is the same for everyone; the first score of the day counts)
+  submitTrivia: (day: string, score: number) => rpc<void>('submit_trivia', { p_day: day, p_score: score }),
+  triviaBoard: (day: string) => rpc<TriviaBoard>('trivia_board', { p_day: day }),
+  // trade block: each team's players it would move and what it wants
+  tradeBlocks: () => table<TradeBlockRow>('trade_block'),
+  setTradeBlock: (offering: string[], wants: string[], picks: boolean, note: string | null) => rpc<void>('set_trade_block', { p_offering: offering, p_wants: wants, p_picks: picks, p_note: note }),
+  // phone alerts
+  savePush: (endpoint: string, p256dh: string, auth: string, prefs: PushPrefs, leagueId: string | null, rosterId: number | null) =>
+    rpc<void>('save_push', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth, p_prefs: prefs, p_league_id: leagueId, p_roster_id: rosterId }),
+  removePush: (endpoint: string) => rpc<void>('remove_push', { p_endpoint: endpoint }),
+  pushStatus: (endpoint: string) => rpc<PushStatus | null>('push_status', { p_endpoint: endpoint }),
+  pushTest: () => rpc<void>('push_test', {}),
+  setPushTarget: (url: string, key: string) => rpc<void>('set_push_target', { p_url: url, p_key: key }),
+  pushOverview: () => rpc<PushOverview>('push_overview', {}),
 };
 
 /** Map a site team (people) to the database team id. */

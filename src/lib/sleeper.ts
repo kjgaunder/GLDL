@@ -117,7 +117,7 @@ export const sleeper = {
   seasonStats: (season: string, ttl = TTL.hour) => get<SStatLine[]>(`${ROOT}/stats/nfl/${season}?season_type=regular${POS_Q}`, ttl),
   playerWeeklyProj: (pid: string, season: string) => get<Record<string, SStatLine | null>>(`${ROOT}/projections/nfl/player/${pid}?season_type=regular&season=${season}&grouping=week`, TTL.hour),
   playerWeekly: (pid: string, season: string) => get<Record<string, SStatLine | null>>(`${ROOT}/stats/nfl/player/${pid}?season_type=regular&season=${season}&grouping=week`, TTL.hour),
-  schedule: (season: string, ttl = 10 * MIN) => get<SGame[]>(`${ROOT}/schedule/nfl/regular/${season}`, ttl),
+  schedule: (season: string, ttl = 10 * MIN, force = false) => get<SGame[]>(`${ROOT}/schedule/nfl/regular/${season}`, ttl, force),
   trending: (kind: 'add' | 'drop', limit = 15) => get<{ player_id: string; count: number }[]>(`/players/nfl/trending/${kind}?lookback_hours=24&limit=${limit}`, 30 * MIN),
   espnNews: () => get<{ articles: EspnArticle[] }>('https://site.api.espn.com/apis/site/v2/sports/football/nfl/news?limit=40', 15 * MIN),
   players: () => get<Record<string, SPlayer>>('/players/nfl', TTL.day), // ~5 MB: at most daily

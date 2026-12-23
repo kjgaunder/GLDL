@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // Waiver returns: what each waiver claim and free-agent add produced in the claiming team's lineup, split
 // into the first four weeks and the rest; lost claims; managers compared. GLDL waivers use rolling
 // priority (E1), not FAAB dollars.
@@ -8,7 +9,7 @@ import { useMyPerson } from '../lib/gameday';
 import { playerName, playerPositions } from '../lib/allData';
 import { teamPeopleLabel } from '../lib/model';
 import type { MoveEvent, WeekRoster } from '../lib/moves';
-import { usePageTab } from '../components/nav';
+import { usePageTab, useResetParams } from '../components/nav';
 import { DataStatus, RuleLinks } from '../components/ui';
 import { Skeleton } from '../components/kit';
 import { margin, whole } from '../lib/format';
@@ -24,6 +25,25 @@ export function claimReturn(wr: WeekRoster[], pid: string, rid: number, season: 
   return { early, rest };
 }
 
+/** A season's winning waiver claims and free-agent adds, with what each produced, plus failed claims per roster
+ *  (the team page shows the same numbers). */
+export function seasonClaims(moves: { events: MoveEvent[]; wr: WeekRoster[]; seasonMoves: { season: string; transactions: { transaction_id: string; type: string; status: string; leg?: number; roster_ids?: number[]; settings?: unknown }[] }[] } | undefined, season: string, upTo: number) {
+  if (!moves) return { waiver: [] as Claim[], free: [] as Claim[], failed: new Map<number, number>(), raw: new Map<string, Record<string, unknown>>() };
+  const raw = new Map<string, Record<string, unknown>>();
+  const failed = new Map<number, number>();
+  for (const s of moves.seasonMoves.filter((x) => x.season === season)) for (const t of s.transactions) {
+    raw.set(t.transaction_id, (t.settings ?? {}) as Record<string, unknown>);
+    if (t.type === 'waiver' && t.status === 'failed' && (t.leg ?? 0) <= upTo) for (const r of t.roster_ids ?? []) failed.set(r, (failed.get(r) ?? 0) + 1);
+  }
+  const mk = (kind: MoveEvent['kind']) => moves.events.filter((e) => e.season === season && e.kind === kind && e.leg <= upTo).flatMap((e) => e.legs.filter((l) => l.from == null && l.to != null && l.asset.startsWith('player:')).map((l) => {
+    const pid = l.asset.slice(7), rid = l.to!;
+    const r = claimReturn(moves.wr, pid, rid, season, e.leg || 1, upTo);
+    const st = raw.get(e.id) ?? {};
+    return { e, pid, rid, dropped: e.legs.filter((d) => d.to == null && d.from === rid).map((d) => d.asset.slice(7)), ...r, priority: kind === 'waiver' && typeof st.waiver_priority === 'number' ? st.waiver_priority : null } as Claim;
+  }));
+  return { waiver: mk('waiver'), free: mk('free_agent'), failed, raw };
+}
+
 export default function WaiverReturns() {
   const all = useAll();
   const moves = useMoves(all.data);
@@ -31,7 +51,9 @@ export default function WaiverReturns() {
   const [sp, setSp] = useSearchParams();
   const [me] = useMyPerson();
   const [tab, bar] = usePageTab([{ key: 'claims', label: 'Winning claims' }, { key: 'mgr', label: 'By manager' }, { key: 'free', label: 'Free adds' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  // a new season starts this part's filters over; on the Waiver wire page the free agents keep their place
+  const reset = useResetParams();
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   const seasons = (all.data?.seasons ?? []).filter((s) => Object.keys(all.data!.raw[s.season]?.raw ?? {}).length);
   const season = sp.get('season') ?? seasons[0]?.season ?? '';
   const sd = seasons.find((s) => s.season === season);
@@ -39,22 +61,7 @@ export default function WaiverReturns() {
   const upTo = Math.min(Number(sp.get('upto') ?? lastW), lastW);
   const team = sp.get('team') ?? '';
   const pos = sp.get('pos') ?? '';
-  const claims = useMemo(() => {
-    if (!moves.data) return { waiver: [] as Claim[], free: [] as Claim[], failed: new Map<number, number>(), raw: new Map<string, Record<string, unknown>>() };
-    const raw = new Map<string, Record<string, unknown>>();
-    const failed = new Map<number, number>();
-    for (const s of moves.data.seasonMoves.filter((x) => x.season === season)) for (const t of s.transactions) {
-      raw.set(t.transaction_id, (t.settings ?? {}) as Record<string, unknown>);
-      if (t.type === 'waiver' && t.status === 'failed' && (t.leg ?? 0) <= upTo) for (const r of t.roster_ids ?? []) failed.set(r, (failed.get(r) ?? 0) + 1);
-    }
-    const mk = (kind: MoveEvent['kind']) => moves.data!.events.filter((e) => e.season === season && e.kind === kind && e.leg <= upTo).flatMap((e) => e.legs.filter((l) => l.from == null && l.to != null && l.asset.startsWith('player:')).map((l) => {
-      const pid = l.asset.slice(7), rid = l.to!;
-      const r = claimReturn(moves.data!.wr, pid, rid, season, e.leg || 1, upTo);
-      const st = raw.get(e.id) ?? {};
-      return { e, pid, rid, dropped: e.legs.filter((d) => d.to == null && d.from === rid).map((d) => d.asset.slice(7)), ...r, priority: kind === 'waiver' && typeof st.waiver_priority === 'number' ? st.waiver_priority : null } as Claim;
-    }));
-    return { waiver: mk('waiver'), free: mk('free_agent'), failed, raw };
-  }, [moves.data, season, upTo]);
+  const claims = useMemo(() => seasonClaims(moves.data, season, upTo), [moves.data, season, upTo]);
   if (!all.data || !sd) return <><Head /><Skeleton rows={4} h={60} /></>;
   const posOf = (pid: string) => (/^[A-Z]{2,3}$/.test(pid) ? 'DEF' : playerPositions(players.data, pid)[0] ?? '');
   const keep = (c: Claim) => (!team || String(c.rid) === team) && (!pos || posOf(c.pid) === pos);
@@ -66,7 +73,7 @@ export default function WaiverReturns() {
       <DataStatus states={[all, moves, players]} />
       {bar}
       <div className="pp-sel">
-        <select aria-label="Season" value={season} onChange={(e) => setSp({ season: e.target.value, tab }, { replace: true })}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
+        <select aria-label="Season" value={season} onChange={(e) => reset({ season: e.target.value, tab, upto: null, team: null, pos: null })}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
         <select aria-label="Weeks" value={upTo} onChange={(e) => set('upto', e.target.value)}>{Array.from({ length: lastW }, (_, i) => lastW - i).map((w) => <option key={w} value={w}>Weeks 1–{w}</option>)}</select>
       </div>
       {tab !== 'mgr' && <div className="pp-sel">

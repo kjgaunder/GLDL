@@ -3,7 +3,7 @@ import { OWNER_MAP, SEASON_OWNER_OVERRIDES, ROOT_LEAGUE_ID, PEOPLE, personById, 
 import { sleeper, TTL, pts, type SLeague, type SUser, type SRoster, type SMatchup, type SBracket } from './sleeper';
 import { rankC4, type H2HGame } from './standings';
 import { rulesForSeason } from '../data/seasonRules';
-import { HISTORY } from '../data/history';
+import { HISTORY, applyLiveResults } from '../data/history';
 import { buildBracket, type Seeded } from './bracket';
 
 export const DIVISIONAL_FROM = 2026;
@@ -15,10 +15,18 @@ export interface Team {
   joint: boolean; unmapped: string[]; assumedOwner?: boolean;
 }
 export interface Side { rosterId: number; key: string; people: PersonId[]; teamName: string; points: number }
+/** One status for a game everywhere on the site (audit, Dec 2026):
+ *  tbd = an opponent isn't decided yet · awaiting = both teams are set by results but Sleeper hasn't posted the
+ *  matchup (shown as anticipated) · scheduled = posted, not kicked off · live = its week has kicked off · final. */
+export type GameState = 'tbd' | 'awaiting' | 'scheduled' | 'live' | 'final';
 export interface Game {
   id: string; season: string; weeks: number[]; type: 'regular' | 'playoff' | 'consolation';
   label?: string; a: Side; b: Side; winner: 'a' | 'b' | 'tie' | null; final: boolean; note?: string;
+  state?: GameState;
 }
+/** A week has kicked off once any roster has a point (or a negative score) in it. Before kickoff Sleeper sends
+ *  every lineup with zeros, which must never read as a played week. */
+export const weekStarted = (ms: SMatchup[] | undefined) => !!ms?.some((m) => (m.custom_points ?? m.points ?? 0) !== 0 || Object.values(m.players_points ?? {}).some((p) => p !== 0));
 export interface SeasonData {
   leagueId: string; season: string; league: SLeague; users: SUser[]; rosters: SRoster[]; teams: Team[]; fetchedAt: number; stale: boolean;
 }
@@ -35,7 +43,8 @@ function mapUser(season: string, userId: string): PersonId | null {
 
 // Jacob Gaunder's Sleeper account vanished from some old leagues. If exactly one team in a season has no
 // identifiable manager, and the history PDF puts Jacob in that season while no other team is mapped to him,
-// that team is credited to Jacob and labeled as an assumption (assumedOwner).
+// that team is credited to Jacob (officials confirmed this, Dec 2026). assumedOwner only tells diagnostics why
+// the team has no Sleeper owner; it is no longer shown as an assumption.
 const FALLBACK_PERSON = 'jacob-gaunder';
 
 export function buildTeams(league: SLeague, users: SUser[], rosters: SRoster[]): Team[] {
@@ -173,6 +182,15 @@ export function roundWeeks(league: SLeague, round: number, maxRound: number): nu
   return [start + round - 1];
 }
 
+/** The last week of a season's fantasy schedule (the championship's last week). Sleeper keeps sending matchups
+ *  for the NFL weeks after it, which aren't GLDL games. */
+export function lastSeasonWeek(league: SLeague, season: string): number {
+  const start = league.settings.playoff_week_start || 15;
+  if (Number(season) >= DIVISIONAL_FROM) return start + 2; // F1–F3: Wild Card, semifinals, Championship
+  const rounds = Math.max(1, Math.ceil(Math.log2(Math.max(2, league.settings.playoff_teams || 4))));
+  return Math.max(...roundWeeks(league, rounds, rounds));
+}
+
 /** Every game of a season, regular season and postseason, from Sleeper. */
 export interface SeasonGames { games: Game[]; raw: Record<number, SMatchup[]>; regularWeeks: number }
 
@@ -181,16 +199,19 @@ export async function loadGames(season: SeasonData, currentWeek: number, archive
   const reg = regularWeeks(L);
   const lastWeek = archived ? 18 : Math.min(currentWeek, 18);
   const weeks = Array.from({ length: lastWeek }, (_, i) => i + 1);
-  const ttlFor = (w: number) => (archived ? TTL.archive : w < currentWeek ? 6 * TTL.hour : TTL.live);
+  // last week stays fresh (every 10 minutes): its games are final as soon as the NFL week ends, but Sleeper's stat
+  // corrections can still move a score for a few days
+  const ttlFor = (w: number) => (archived ? TTL.archive : w < currentWeek - 1 ? 6 * TTL.hour : w === currentWeek - 1 ? TTL.medium : TTL.live);
   const raw = await Promise.all(weeks.map((w) => sleeper.matchups(season.leagueId, w, ttlFor(w)).then((r) => r.data).catch(() => [] as SMatchup[])));
   const rawMap: Record<number, SMatchup[]> = {};
   weeks.forEach((w) => { rawMap[w] = raw[w - 1] ?? []; });
   const ptsOf = (w: number, rid: number) => raw[w - 1]?.find((x) => x.roster_id === rid);
   const isFinal = (w: number) => archived || L.status === 'complete' || w < currentWeek;
+  const stateOf = (w: number): GameState => (isFinal(w) ? 'final' : w === currentWeek && weekStarted(raw[w - 1]) ? 'live' : 'scheduled');
   const games: Game[] = [];
   for (const w of weeks.filter((w) => w <= reg)) {
     for (const p of pairWeek(season, w, raw[w - 1] ?? [])) {
-      games.push({ id: `${season.season}-w${w}-${p.matchupId}`, season: season.season, weeks: [w], type: 'regular', a: p.a, b: p.b, winner: isFinal(w) ? result(p.a.points, p.b.points) : null, final: isFinal(w) });
+      games.push({ id: `${season.season}-w${w}-${p.matchupId}`, season: season.season, weeks: [w], type: 'regular', a: p.a, b: p.b, winner: isFinal(w) ? result(p.a.points, p.b.points) : null, final: isFinal(w), state: stateOf(w) });
     }
   }
   const teamSide = (rid: number, ws: number[]): Side => {
@@ -210,8 +231,9 @@ export async function loadGames(season: SeasonData, currentWeek: number, archive
       const a = teamSide(rosterOf(g.a.key), ws), bb = teamSide(rosterOf(g.b.key), ws);
       const fin = g.status === 'final';
       games.push({ id: `${season.season}-${g.id}`, season: season.season, weeks: ws, type: g.bracket === 'champ' ? 'playoff' : 'consolation', label: g.label, a, b: bb,
-        winner: fin && g.winner ? (g.winner.key === g.a.key ? 'a' : 'b') : null, final: fin, note: g.tieRule });
+        winner: fin && g.winner ? (g.winner.key === g.a.key ? 'a' : 'b') : null, final: fin, note: g.tieRule, state: g.status });
     }
+    applyLiveResults(season.season, games);
     return { games, raw: rawMap, regularWeeks: reg };
   }
 
@@ -230,11 +252,12 @@ export async function loadGames(season: SeasonData, currentWeek: number, archive
         ? x.p === 1 ? 'Championship' : x.p === 3 ? 'Third place' : x.p === 5 ? 'Fifth place' : x.r === maxR ? 'Final round' : x.r === maxR - 1 ? 'Semifinal' : 'Quarterfinal'
         : x.p === 1 ? 'Toilet Bowl' : 'Consolation';
       const fin = ws.every(isFinal);
-      games.push({ id: `${season.season}-${kind[0]}${x.m}`, season: season.season, weeks: ws, type: kind, label, a, b, winner: fin ? result(a.points, b.points) : null, final: fin });
+      games.push({ id: `${season.season}-${kind[0]}${x.m}`, season: season.season, weeks: ws, type: kind, label, a, b, winner: fin ? result(a.points, b.points) : null, final: fin, state: fin ? 'final' : ws.some((w) => w === currentWeek && weekStarted(raw[w - 1])) ? 'live' : 'scheduled' });
     }
   };
   add(wb, 'playoff');
   add(lb, 'consolation');
+  applyLiveResults(season.season, games);
   return { games, raw: rawMap, regularWeeks: reg };
 }
 
@@ -249,6 +272,7 @@ export function divisionalBracket(season: SeasonData, regularGames: Game[], curr
   const complete = season.league.status === 'complete';
   return buildBracket({
     seeds, startWeek: start, currentWeek: complete ? 99 : currentWeek, seasonComplete: complete,
+    started: (week) => weekStarted(weekMatchups?.[week]),
     score: (week, a, b) => {
       const m = weekMatchups?.[week];
       if (!m) return undefined;

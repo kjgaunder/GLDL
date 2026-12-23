@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // GLDL Time Machine: travel to any season, week or date and see the league as it was then, using only what was
 // known at that moment. Optional spoilers reveal what happened next; compare mode shows what changed between two
 // dates. Read-only: nothing here touches current league data.
@@ -7,7 +8,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useValues } from './valueData';
 import { useAsync } from '../lib/hooks';
 import { sleeper } from '../lib/sleeper';
-import { sb, api } from '../lib/backend';
+import { backendReady, db, api } from '../lib/backend';
 import { useMyPerson } from '../lib/gameday';
 import { playerName, playerPositions } from '../lib/allData';
 import { DIVISIONAL_FROM, personName, shortTeam, standings, teamPeopleLabel, type SeasonData } from '../lib/model';
@@ -20,7 +21,7 @@ import { gameHref } from '../lib/gameLink';
 import { usePageTab } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
-import { margin, vsScore, whole } from '../lib/format';
+import { margin, vsScore, whole, scorePair, scoreLine } from '../lib/format';
 
 type Pl = Record<string, import('../lib/sleeper').SPlayer> | undefined;
 const SRC_LABEL: Record<Src, string> = { verified: 'Verified', reconstructed: 'Reconstructed', estimated: 'Estimated', unavailable: 'Unavailable' };
@@ -32,7 +33,7 @@ export default function TimeMachine() {
   const [me] = useMyPerson();
   const [sp, setSp] = useSearchParams();
   const [tab, bar] = usePageTab([{ key: 'league', label: 'League' }, { key: 'team', label: 'Team' }, { key: 'moves', label: 'Moves & picks' }, { key: 'compare', label: 'Compare dates' }, { key: 'how', label: 'About the data' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   const all = V.all.data, M = V.moves.data, players = V.players.data;
   const seasons = (all?.seasons ?? []).filter((s) => s.teams.length && (all?.games ?? []).some((g) => g.season === s.season)).map((s) => s.season).sort();
   const season = sp.get('season') && seasons.includes(sp.get('season')!) ? sp.get('season')! : seasons[seasons.length - 1] ?? '';
@@ -43,11 +44,11 @@ export default function TimeMachine() {
   const P: Point = { season, week, edge };
   const spoil = sp.get('spoil') === '1';
   const sched = useAsync(() => (season ? sleeper.schedule(season).then((r) => r.data).catch(() => null) : Promise.resolve(null)), [season]);
-  const goDate = (d: string) => { const y = d.slice(0, 4); const s = Number(d.slice(5, 7)) <= 2 ? String(+y - 1) : y; if (!seasons.includes(s)) return; void sleeper.schedule(s).then((r) => { const w = weekForDate(r.data ?? [], d); setSp((p) => { const n = new URLSearchParams(p); n.set('season', s); n.set('week', String(w)); n.set('date', d); return n; }, { replace: true }); }); };
+  const goDate = (d: string) => { const y = d.slice(0, 4); const s = Number(d.slice(5, 7)) <= 2 ? String(+y - 1) : y; if (!seasons.includes(s)) return; void sleeper.schedule(s).then((r) => { const w = weekForDate(r.data ?? [], d); setSp((p) => { const n = liveParams(p); n.set('season', s); n.set('week', String(w)); n.set('date', d); return n; }, { replace: true }); }); };
   if (all && M && !sd) return <><Head /><div className="card empty">No seasons with games in the data yet.</div></>;
   if (!all || !M || !sd) return <><Head /><DataStatus states={[V.all, V.moves]} /><Skeleton rows={4} h={60} /></>;
   const si = seasons.indexOf(season);
-  const step = (dw: number) => { let s = season, w = week + dw; if (w < 0 && si > 0) { s = seasons[si - 1]; w = Math.max(0, ...all.games.filter((g) => g.season === s).flatMap((g) => g.weeks)); } if (w > maxW && si < seasons.length - 1) { s = seasons[si + 1]; w = 0; } setSp((p) => { const n = new URLSearchParams(p); n.set('season', s); n.set('week', String(Math.max(0, Math.min(w, s === season ? maxW : 18)))); n.delete('date'); return n; }, { replace: true }); };
+  const step = (dw: number) => { let s = season, w = week + dw; if (w < 0 && si > 0) { s = seasons[si - 1]; w = Math.max(0, ...all.games.filter((g) => g.season === s).flatMap((g) => g.weeks)); } if (w > maxW && si < seasons.length - 1) { s = seasons[si + 1]; w = 0; } setSp((p) => { const n = liveParams(p); n.set('season', s); n.set('week', String(Math.max(0, Math.min(w, s === season ? maxW : 18)))); n.delete('date'); return n; }, { replace: true }); };
   const team = sd.teams.find((t) => t.rosterId === Number(sp.get('team'))) ?? sd.teams.find((t) => me && t.people.includes(me)) ?? sd.teams[0];
   return (
     <>
@@ -102,8 +103,8 @@ function LeagueTab({ sd, P, all, wr, players, spoil, sched }: { sd: SeasonData; 
       {!reg.length && <p className="small muted">No games played yet at this point.</p>}
       <h2 className="ww-h">Week {P.week || 1} matchups {P.edge === 'end' && P.week ? <Badge s="verified" /> : null}</h2>
       {!thisWeek.length ? <div className="card empty">No GLDL games that week.</div> : <div className="card nm-lgl">{thisWeek.map((g) => <Link key={g.id} to={gameHref(g, all.raw[P.season]?.raw)} className="nm-lg"><span><b>{shortTeam(g.a.people)} vs {shortTeam(g.b.people)}</b><small>{g.type === 'regular' ? 'Regular season' : g.label}</small></span><span /><em>{P.edge === 'end' && P.week && g.final ? `${vsScore(g.a.points, g.b.points)}–${vsScore(g.b.points, g.a.points)}` : 'Not played yet'}</em></Link>)}</div>}
-      {P.week >= playoffStart && <p className="small"><Link to={`/brackets?season=${P.season}`}>Bracket ›</Link> (shows the finished bracket; results after this week are spoilers)</p>}
-      {P.week > 0 && P.week < playoffStart && <p className="small"><Link to={`/playoffs?season=${P.season}&week=${P.edge === 'end' ? P.week + 1 : P.week}`}>Playoff picture as of this week ›</Link> <Badge s="reconstructed" /></p>}
+      {P.week >= playoffStart && <p className="small"><Link to={`/league?tab=bracket&season=${P.season}`}>Bracket ›</Link> (shows the finished bracket; results after this week are spoilers)</p>}
+      {P.week > 0 && P.week < playoffStart && <p className="small"><Link to={`/league?tab=picture&season=${P.season}&week=${P.edge === 'end' ? P.week + 1 : P.week}`}>Playoff picture as of this week ›</Link> <Badge s="reconstructed" /></p>}
       <h2 className="ww-h">Power ranking <Badge s="reconstructed" /></h2>
       <div className="card nm-lgl">{pw.slice(0, 10).map((x, i) => <div key={x.t.key} className="nm-lg"><span><b>{i + 1}. {nm(x.t.key)}</b><small>{whole(x.ppg)} a week</small></span><span /><em>{Math.round(x.ap * 100)}%</em></div>)}</div>
       <p className="small muted">By all-play record through this point, then points. No later games are used.</p>
@@ -113,7 +114,7 @@ function LeagueTab({ sd, P, all, wr, players, spoil, sched }: { sd: SeasonData; 
       <div className="nm-kv">
         {R.top && <><span>Highest score</span><b>{whole(R.top.s.points)} · {shortTeam(R.top.s.people)}, {R.top.g.season} Wk {R.top.g.weeks[0]}</b></>}
         {R.low && <><span>Lowest score</span><b>{whole(R.low.s.points)} · {shortTeam(R.low.s.people)}, {R.low.g.season} Wk {R.low.g.weeks[0]}</b></>}
-        {R.blow && <><span>Biggest win</span><b>{whole(R.blow.s.points - R.blow.o.points)} · {shortTeam(R.blow.s.people)}, {R.blow.g.season} Wk {R.blow.g.weeks[0]}</b></>}
+        {R.blow && <><span>Biggest win</span><b>{scoreLine(R.blow.s.points, R.blow.o.points).margin} · {shortTeam(R.blow.s.people)}, {R.blow.g.season} Wk {R.blow.g.weeks[0]}</b></>}
         {R.close && <><span>Closest win</span><b>{margin(R.close.s.points - R.close.o.points)} · {shortTeam(R.close.s.people)}, {R.close.g.season} Wk {R.close.g.weeks[0]}</b></>}
       </div>
       <h2 className="ww-h">Rules and owners</h2>
@@ -128,7 +129,7 @@ function TeamTab({ sd, P, all, M, players, spoil, rid, setTeam, date }: { sd: Se
   const [vals, setVals] = useState<Map<string, number> | null>(null);
   const t = sd.teams.find((x) => x.rosterId === rid)!;
   const R = rosterAt(M.wr, M.events, rid, P);
-  const daily = useAsync(async () => { if (!sb || !date) return null; const { data } = await sb.from('history_snapshots').select('body').eq('league_id', sd.leagueId).eq('kind', 'rosters').eq('taken_on', date).limit(1); return (data?.[0]?.body as { roster_id: number; players?: string[]; reserve?: string[]; taxi?: string[] }[] | undefined)?.find((r) => r.roster_id === rid) ?? null; }, [date, rid, sd.leagueId]);
+  const daily = useAsync(async () => { if (!backendReady || !date) return null; const sb = await db(); const { data } = await sb.from('history_snapshots').select('body').eq('league_id', sd.leagueId).eq('kind', 'rosters').eq('taken_on', date).limit(1); return (data?.[0]?.body as { roster_id: number; players?: string[]; reserve?: string[]; taxi?: string[] }[] | undefined)?.find((r) => r.roster_id === rid) ?? null; }, [date, rid, sd.leagueId]);
   const games = knownGames(all.games, P).filter((g) => g.a.rosterId === rid || g.b.rosterId === rid);
   const upcoming = all.games.filter((g) => g.season === P.season && (g.a.rosterId === rid || g.b.rosterId === rid) && !games.includes(g)).slice(0, 4);
   const pts = leadersAt(M.wr, P);
@@ -162,7 +163,7 @@ function TeamTab({ sd, P, all, M, players, spoil, rid, setTeam, date }: { sd: Se
       <h3 className="ci-bh">Results so far</h3>
       <div className="card nm-lgl">{games.map((g) => { const me = g.a.rosterId === rid ? g.a : g.b, op = me === g.a ? g.b : g.a; return <Link key={g.id} to={gameHref(g, all.raw[P.season]?.raw)} className="nm-lg"><span><b>{g.type === 'regular' ? `Week ${g.weeks[0]}` : g.label} vs {shortTeam(op.people)}</b></span><span /><em className={me.points > op.points ? 'up' : 'down'}>{vsScore(me.points, op.points)}–{vsScore(op.points, me.points)}</em></Link>; })}{!games.length && <div className="nm-lg"><span>None yet</span></div>}</div>
       <h3 className="ci-bh">Coming up</h3>
-      <div className="card nm-lgl">{upcoming.map((g) => <div key={g.id} className="nm-lg"><span><b>{g.type === 'regular' ? `Week ${g.weeks[0]}` : g.label} vs {shortTeam((g.a.rosterId === rid ? g.b : g.a).people)}</b></span><span /><em>{spoil && g.final ? `${whole((g.a.rosterId === rid ? g.a : g.b).points)}–${whole((g.a.rosterId === rid ? g.b : g.a).points)}` : ''}</em></div>)}{!upcoming.length && <div className="nm-lg"><span>Nothing left this season</span></div>}</div>
+      <div className="card nm-lgl">{upcoming.map((g) => <div key={g.id} className="nm-lg"><span><b>{g.type === 'regular' ? `Week ${g.weeks[0]}` : g.label} vs {shortTeam((g.a.rosterId === rid ? g.b : g.a).people)}</b></span><span /><em>{spoil && g.final ? `${scorePair((g.a.rosterId === rid ? g.a : g.b).points, (g.a.rosterId === rid ? g.b : g.a).points)}` : ''}</em></div>)}{!upcoming.length && <div className="nm-lg"><span>Nothing left this season</span></div>}</div>
       <h3 className="ci-bh">Moves so far this season</h3>
       <div className="card nm-lgl">{moves.slice(-12).reverse().map((e) => <div key={e.id} className="nm-lg"><span><b>{e.season} Wk {e.leg} · {e.kind.replace('_', ' ')}</b><small>{e.legs.filter((l) => l.asset.startsWith('player:')).map((l) => `${l.to === rid ? '+' : '−'}${playerName(players, l.asset.slice(7))}`).join(', ')}</small></span></div>)}{!moves.length && <div className="nm-lg"><span>None</span></div>}</div>
       {notYet.length > 0 && <p className="small">{spoil ? <><b>Spoiler:</b> later joined: {notYet.map((p) => playerName(players, p)).join(', ')}.</> : 'Players who join later are hidden (turn on spoilers).'}</p>}

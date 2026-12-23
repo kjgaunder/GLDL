@@ -1,4 +1,4 @@
-import { dp } from './format';
+import { num } from './format';
 // Rivalries picked from the matchup record alone: how often two managers meet, how even and close it is,
 // and how much of it happened in the playoffs. Managers count, not roster slots.
 import type { Game } from './model';
@@ -40,7 +40,7 @@ export function rivalries(games: Game[], active?: Set<string>): Rivalry[] {
     const bits: string[] = [];
     if (playoff) bits.push(`${playoff} playoff meeting${playoff > 1 ? 's' : ''}`);
     if (Math.abs(aw - bw) <= 1 && games >= 4) bits.push('dead even');
-    if (avgMargin < 20) bits.push(`${avgMargin.toFixed(dp())}-point average margin`);
+    if (avgMargin < 20) bits.push(`${num(avgMargin)}-point average margin`);
     if (oneScore >= 2) bits.push(`${oneScore} decided by under 8`);
     if (n >= 3) bits.push(`${n}-game streak running`);
     out.push({ a, b, games, aw, bw, ties, avgMargin, playoff, oneScore, streak: last ? { who: last, n } : null, score, why: bits.join(' · ') || `${games} meetings` });

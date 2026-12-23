@@ -1,4 +1,4 @@
-import { dp, plural } from '../lib/format';
+import { plural, num, scorePair } from '../lib/format';
 import { useMemo, useState } from 'react';
 import type { SMatchup } from '../lib/sleeper';
 import { benchFor } from '../lib/scoreRecords';
@@ -32,26 +32,26 @@ export function SeasonReview({ season }: { season: string }) {
     const champ = HISTORY.find((h) => h.season === season)?.champions[0];
     if (champ) {
       const run = games.filter((g) => g.type === 'playoff' && [g.a, g.b].some((s) => s.people.join() === champ.people.join())).sort((a, b) => a.weeks[0] - b.weeks[0]);
-      if (run.length) out.push({ label: 'Title run', big: run.map((g) => { const me = g.a.people.join() === champ.people.join() ? g.a : g.b, op = me === g.a ? g.b : g.a; return `${me.points.toFixed(dp())}–${op.points.toFixed(dp())}`; }).join(' · '), who: champ.people, text: run.map((g) => { const op = g.a.people.join() === champ.people.join() ? g.b : g.a; return `${g.label ?? 'Playoff'} vs ${teamPeopleLabel(op.people)}`; }).join(', ') });
+      if (run.length) out.push({ label: 'Title run', big: run.map((g) => { const me = g.a.people.join() === champ.people.join() ? g.a : g.b, op = me === g.a ? g.b : g.a; return `${scorePair(me.points, op.points)}`; }).join(' · '), who: champ.people, text: run.map((g) => { const op = g.a.people.join() === champ.people.join() ? g.b : g.a; return `${g.label ?? 'Playoff'} vs ${teamPeopleLabel(op.people)}`; }).join(', ') });
     }
     const an = seasonAnalytics(reg, sd.teams.map((t) => t.key));
     const lucky = [...an].sort((a, b) => b.luck - a.luck)[0], unlucky = [...an].sort((a, b) => a.luck - b.luck)[0];
     const team = (k: string) => sd.teams.find((t) => t.key === k)!;
     const topPF = [...sd.teams].sort((a, b) => b.pf - a.pf)[0];
-    out.push({ label: 'Most points', big: topPF.pf.toFixed(dp()), who: topPF.people, text: `${topPF.teamName}, ${topPF.wins}–${topPF.losses}`, to: `/team/${season}/${topPF.rosterId}` });
+    out.push({ label: 'Most points', big: num(topPF.pf), who: topPF.people, text: `${topPF.teamName}, ${topPF.wins}–${topPF.losses}`, to: `/team/${season}/${topPF.rosterId}` });
     const sides = reg.flatMap((g) => [{ g, s: g.a, o: g.b }, { g, s: g.b, o: g.a }]);
     const hi = [...sides].sort((a, b) => b.s.points - a.s.points)[0];
-    if (hi) out.push({ label: 'Week’s best, all year', big: hi.s.points.toFixed(dp()), who: hi.s.people, text: `Week ${hi.g.weeks[0]} vs ${teamPeopleLabel(hi.o.people)}`, to: matchupLink(season, hi.g.weeks[0], hi.g.id.split('-').pop()!) });
+    if (hi) out.push({ label: 'Week’s best, all year', big: num(hi.s.points), who: hi.s.people, text: `Week ${hi.g.weeks[0]} vs ${teamPeopleLabel(hi.o.people)}`, to: matchupLink(season, hi.g.weeks[0], hi.g.id.split('-').pop()!) });
     if (lucky && lucky.luck > 0.5) out.push({ label: 'Luckiest schedule', big: `+${lucky.luck.toFixed(1)} W`, who: team(lucky.key).people, text: `${plural(lucky.wins, 'win')} on scores worth about ${lucky.expectedWins.toFixed(1)}` });
     if (unlucky && unlucky.luck < -0.5) out.push({ label: 'Toughest schedule', big: `${unlucky.luck.toFixed(1)} W`, who: team(unlucky.key).people, text: `${plural(unlucky.wins, 'win')} on scores worth about ${unlucky.expectedWins.toFixed(1)}` });
     if (moves.data && players.data) {
       const slots = { [season]: sd.league.roster_positions.filter((p) => p !== 'BN') };
       const u = usage(moves.data.wr.filter((w) => w.season === season), gameWeeks(games), (pid) => playerPositions(players.data, pid), slots);
       const mvp = [...u].sort((a, b) => b.counted - a.counted)[0];
-      if (mvp) { const t = tn(mvp.roster); out.push({ label: 'Most points that counted', big: mvp.counted.toFixed(dp()), who: t?.people, text: `${playerName(players.data, mvp.pid)} for ${t?.teamName ?? ''}`, to: `/explore/player/${mvp.pid}` }); }
+      if (mvp) { const t = tn(mvp.roster); out.push({ label: 'Most points that counted', big: num(mvp.counted), who: t?.people, text: `${playerName(players.data, mvp.pid)} for ${t?.teamName ?? ''}`, to: `/explore/player/${mvp.pid}` }); }
       const bm = new Map<number, number>(); u.forEach((x) => bm.set(x.roster, (bm.get(x.roster) ?? 0) + x.missed));
       const worst = [...bm.entries()].sort((a, b) => b[1] - a[1])[0];
-      if (worst) { const t = tn(worst[0]); out.push({ label: 'Most lineup points missed', big: worst[1].toFixed(dp()), who: t?.people, text: 'Bench players who outscored a starter they could have replaced' }); }
+      if (worst) { const t = tn(worst[0]); out.push({ label: 'Most lineup points missed', big: num(worst[1]), who: t?.people, text: 'Bench players who outscored a starter they could have replaced' }); }
       // trade that paid off most within the season: lineup points from assets received
       const trades = moves.data.events.filter((e) => e.kind === 'trade' && e.season === season);
       const lineupPts = (rid: number, from: number, pids: string[]) => {
@@ -70,10 +70,10 @@ export function SeasonReview({ season }: { season: string }) {
         const partners = [...new Set(b.e.legs.filter((l) => l.to === b.rid && l.from != null).map((l) => l.from!))];
         const gave = b.e.legs.filter((l) => l.from === b.rid).map((l) => (l.asset.startsWith('player:') ? playerName(players.data, l.asset.slice(7)) : l.asset.replace(/^pick:(\d+):(\d+):\d+$/, '$1 round $2 pick')));
         const otherBack = partners.map((pr) => { const got = b.e.legs.filter((l) => l.to === pr && l.from === b.rid && l.asset.startsWith('player:')).map((l) => l.asset.slice(7)); return { pr, pts: lineupPts(pr, b.e.leg, got).total }; });
-        const gotTxt = [...b.per.entries()].sort((x, y) => y[1] - x[1]).map(([p, v]) => `${playerName(players.data, p)} ${v.toFixed(dp())}`).join(', ');
+        const gotTxt = [...b.per.entries()].sort((x, y) => y[1] - x[1]).map(([p, v]) => `${playerName(players.data, p)} ${num(v)}`).join(', ');
         const picksGot = b.e.legs.filter((l) => l.to === b.rid && l.from != null && !l.asset.startsWith('player:')).length;
-        out.push({ label: 'Trade that paid off most', big: b.pts.toFixed(dp()), who: t?.people,
-          text: `Week ${b.e.leg} trade with ${partners.map((pr) => (tn(pr) ? teamPeopleLabel(tn(pr)!.people) : 'another team')).join(' & ')}. Lineup points from what ${t ? teamPeopleLabel(t.people) : 'they'} got: ${gotTxt}${picksGot ? ` (+${picksGot} pick${picksGot > 1 ? 's' : ''})` : ''}. Gave ${gave.join(', ') || 'nothing listed'}; that returned ${otherBack.map((o) => o.pts.toFixed(dp())).join(' and ')} lineup points the rest of the season. Same weeks for both sides.`,
+        out.push({ label: 'Trade that paid off most', big: num(b.pts), who: t?.people,
+          text: `Week ${b.e.leg} trade with ${partners.map((pr) => (tn(pr) ? teamPeopleLabel(tn(pr)!.people) : 'another team')).join(' & ')}. Lineup points from what ${t ? teamPeopleLabel(t.people) : 'they'} got: ${gotTxt}${picksGot ? ` (+${picksGot} pick${picksGot > 1 ? 's' : ''})` : ''}. Gave ${gave.join(', ') || 'nothing listed'}; that returned ${otherBack.map((o) => num(o.pts)).join(' and ')} lineup points the rest of the season. Same weeks for both sides.`,
           to: `/explore/trade/${b.e.id}` });
       }
       out.push({ label: 'Moves', big: String(moves.data.events.filter((e) => e.season === season && isManagerMove(e)).length), text: `${plural(trades.length, 'trade')}, ${moves.data.events.filter((e) => e.season === season && e.kind === 'waiver').length} waiver claims, ${moves.data.events.filter((e) => e.season === season && e.kind === 'free_agent').length} free-agent adds` });
@@ -165,8 +165,8 @@ export function WeeklyGrid({ sd, games, raw }: { sd: SeasonData; games: Game[]; 
               <tr key={t.key}>
                 <td className="mgr"><Link to={`/team/${sd.season}/${t.rosterId}`} className="who" style={{ color: 'inherit', textDecoration: 'none' }}><TeamBadge people={t.people} size="sm" /><span className="hide-m">{teamPeopleLabel(t.people)}</span></Link></td>
                 {weeks.map((w, i) => { const c = cell(t.rosterId, w); const v = vals[i]; if (!c || v == null) return <td key={w} className="num muted">—</td>;
-                  return <td key={w} className="num"><Link to={matchupLink(sd.season, w, c.g.id.split('-').pop()!)} className={`wg ${mode === 'actual' && c.me.points < c.op.points ? 'l' : ''} ${color(v, w).fontWeight ? 'strong' : ''}`} style={color(v, w)} title={`Week ${w}: ${c.me.points.toFixed(dp())}–${c.op.points.toFixed(dp())} vs ${teamPeopleLabel(c.op.people)}${mode !== 'actual' ? ` · ${label.toLowerCase()} ${v.toFixed(dp())}` : ''}`}>{Math.round(v)}</Link></td>; })}
-                <td className="num">{mode === 'actual' ? <><b>{above}</b>/{weeks.length}</> : <b>{vals.reduce<number>((s, v) => s + (v ?? 0), 0).toFixed(dp())}</b>}</td>
+                  return <td key={w} className="num"><Link to={matchupLink(sd.season, w, c.g.id.split('-').pop()!)} className={`wg ${mode === 'actual' && c.me.points < c.op.points ? 'l' : ''} ${color(v, w).fontWeight ? 'strong' : ''}`} style={color(v, w)} title={`Week ${w}: ${scorePair(c.me.points, c.op.points)} vs ${teamPeopleLabel(c.op.people)}${mode !== 'actual' ? ` · ${label.toLowerCase()} ${num(v)}` : ''}`}>{Math.round(v)}</Link></td>; })}
+                <td className="num">{mode === 'actual' ? <><b>{above}</b>/{weeks.length}</> : <b>{num(vals.reduce<number>((s, v) => s + (v ?? 0), 0))}</b>}</td>
               </tr>
             );
           })}</tbody>

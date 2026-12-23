@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // Scoring sandbox: change one scoring rule and see which past games and standings would change.
 // Preview only: recalculated in this browser from Sleeper's stats; official scores never change.
 import { useState } from 'react';
@@ -8,7 +9,7 @@ import { teamPeopleLabel, regularWeeks, DIVISIONAL_FROM, type SeasonData } from 
 import { flips, ruleGroup, ruleLabel, sandbox, savedTests, saveTests, winnerOf, type SavedTest, type SGame } from '../lib/sandbox';
 import { scenario, type OTeam } from '../lib/odds';
 import { rulesForSeason } from '../data/seasonRules';
-import { usePageTab } from '../components/nav';
+import { usePageTab, useParamKey, useResetParams, useTabParam } from '../components/nav';
 import { DataStatus, matchupLink } from '../components/ui';
 import { Skeleton } from '../components/kit';
 import { margin, vsScore } from '../lib/format';
@@ -19,9 +20,12 @@ export default function ScoringSandbox() {
   const all = useAll();
   const [sp, setSp] = useSearchParams();
   const [tab, bar] = usePageTab([{ key: 'test', label: 'Rule test' }, { key: 'stand', label: 'Standings' }, { key: 'saved', label: 'Saved tests' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  // on the Rules page its tab and filters get its prefix (sbx-tab, sbx-rule…); the season stays shared
+  const K = useParamKey(); const tabKey = useTabParam(); const reset = useResetParams(K);
+  const addr = (k: string) => (k === 'tab' ? tabKey : K(k));
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(addr(k)); else n.set(addr(k), v); return n; }, { replace: true });
   const seasons = (all.data?.seasons ?? []).filter((s) => Object.values(all.data!.raw[s.season]?.raw ?? {}).some((ms) => ms.some((m) => (m.starters ?? []).length)));
-  const season = sp.get('season') ?? seasons[0]?.season ?? '';
+  const season = sp.get(K('season')) ?? seasons[0]?.season ?? '';
   const sd = seasons.find((s) => s.season === season);
   const [result, setResult] = useState<{ key: string; from: number; to: number; upTo: number; games: SGame[]; season: string; missing: number[] } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -29,13 +33,13 @@ export default function ScoringSandbox() {
   if (!all.data || !sd) return <><Head /><Skeleton rows={4} h={60} /></>;
   const scoring = sd.league.scoring_settings ?? {};
   const keys = Object.keys(scoring).sort((a, b) => ruleGroup(a).localeCompare(ruleGroup(b)) || ruleLabel(a).localeCompare(ruleLabel(b)));
-  const key = sp.get('rule') && sp.get('rule')! in scoring ? sp.get('rule')! : keys.includes('def_forced_punts') ? 'def_forced_punts' : keys[0];
+  const key = sp.get(K('rule')) && sp.get(K('rule'))! in scoring ? sp.get(K('rule'))! : keys.includes('def_forced_punts') ? 'def_forced_punts' : keys[0];
   const raw = all.data.raw[season]?.raw ?? {};
   const regW = regularWeeks(sd.league);
   const doneW = all.data.games.filter((g) => g.season === season && g.type === 'regular' && g.final).map((g) => g.weeks[0]);
   const lastW = Math.max(0, ...doneW);
-  const upTo = Math.min(Number(sp.get('upto') ?? lastW), lastW);
-  const toStr = sp.get('to') ?? '0';
+  const upTo = Math.min(Number(sp.get(K('upto')) ?? lastW), lastW);
+  const toStr = sp.get(K('to')) ?? '0';
   const to = Number(toStr);
   const run = async (k = key, val = to, u = upTo) => {
     setBusy(true); setErr(null);
@@ -56,10 +60,10 @@ export default function ScoringSandbox() {
       <DataStatus states={[all]} />
       {bar}
       <div className="pp-sel">
-        <select aria-label="Season" value={season} onChange={(e) => { setResult(null); setSp({ season: e.target.value, tab }, { replace: true }); }}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
+        <select aria-label="Season" value={season} onChange={(e) => { setResult(null); reset({ season: e.target.value, tab, rule: null, to: null, upto: null }); }}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
         <select aria-label="Weeks" value={upTo} onChange={(e) => set('upto', e.target.value)}>{Array.from({ length: lastW }, (_, i) => lastW - i).map((w) => <option key={w} value={w}>Weeks 1–{w}</option>)}</select>
       </div>
-      {tab === 'saved' ? <Saved onLoad={(t) => { setSp({ season: t.season, rule: t.key, to: String(t.to), upto: String(t.weeks), tab: 'test' }, { replace: true }); setResult(null); }} />
+      {tab === 'saved' ? <Saved onLoad={(t) => { reset({ season: t.season, rule: t.key, to: String(t.to), upto: String(t.weeks), tab: 'test' }); setResult(null); }} />
         : <>
           {tab === 'test' && <>
             <h2 className="ww-h">Change one rule</h2>

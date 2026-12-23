@@ -1,7 +1,9 @@
+import { liveParams } from '../lib/query';
 import { plural } from '../lib/format';
 // Target & touch share: each player's slice of his NFL team's targets, carries, air yards and fantasy points.
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useTabParam } from '../components/nav';
 import { useLeague } from '../lib/context';
 import { useMyPerson } from '../lib/gameday';
 import { usePref } from '../lib/hooks';
@@ -24,8 +26,9 @@ export default function ShareCenter() {
   const players = U.players;
   const [me] = useMyPerson();
   const [sp, setSp] = useSearchParams();
-  const tab = (sp.get('tab') as Tab) || 'leaders';
-  const set = (k: string, v: string | null) => { const n = new URLSearchParams(sp); if (v) n.set(k, v); else n.delete(k); setSp(n, { replace: true }); };
+  const tk = useTabParam(); // its own key on the Player stats page
+  const tab = (sp.get(tk) as Tab) || 'leaders';
+  const set = (k: string, v: string | null) => { const n = liveParams(sp); if (v) n.set(k, v); else n.delete(k); setSp(n, { replace: true }); };
   const [pos, setPos] = usePref('share.pos', 'All');
   const [n, setN] = usePref('share.n', 5);
   const [who, setWho] = usePref<'all' | 'rostered' | 'mine' | 'free'>('share.who', 'all');
@@ -52,13 +55,13 @@ export default function ShareCenter() {
       <div className="pagehead"><div><div className="eyebrow"><Link to="/players/stats">Player stats</Link></div><h1>Target & touch share</h1></div><DataStatus states={[U.S, players]} /></div>
       <p className="muted small" style={{ marginTop: 0 }}>How much of his NFL team’s offense goes through each player: share of snaps, targets, carries, red-zone looks, air yards and the team’s fantasy points (QB, RB, WR and TE, GLDL scoring). Counted only in games he played. {season} season.</p>
       <div className="page-tabs" role="tablist">
-        {([['leaders', 'Leaders'], ['teams', 'By NFL team'], ['trends', 'Rising & falling']] as [Tab, string][]).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`pt-link ${tab === k ? 'on' : ''}`} onClick={() => set('tab', k === 'leaders' ? null : k)}>{l}</button>)}
+        {([['leaders', 'Leaders'], ['teams', 'By NFL team'], ['trends', 'Rising & falling']] as [Tab, string][]).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`pt-link ${tab === k ? 'on' : ''}`} onClick={() => set(tk, k === 'leaders' ? null : k)}>{l}</button>)}
       </div>
       <div className="card pad" style={{ margin: '8px 0' }}>
         <div className="chips">{POS.map((x) => <button key={x} className={`chip ${pos === x ? 'on' : ''}`} onClick={() => setPos(x)}>{x}</button>)}</div>
         <div className="chips" style={{ marginTop: 6 }}>
           {tab !== 'trends' && <select aria-label="Window" value={n} onChange={(e) => setN(Number(e.target.value))}>{WINDOWS.map((w) => <option key={w} value={w}>{w ? `Last ${plural(w, 'game')}` : 'Whole season'}</option>)}</select>}
-          {tab !== 'teams' && <select aria-label="Who" value={who} onChange={(e) => setWho(e.target.value as typeof who)}><option value="all">Everyone</option><option value="rostered">On GLDL rosters</option>{me && <option value="mine">My team</option>}<option value="free">Free agents</option></select>}
+          {tab !== 'teams' && <select aria-label="Who" data-no-viewbar value={who} onChange={(e) => setWho(e.target.value as typeof who)}><option value="all">Everyone</option><option value="rostered">On GLDL rosters</option>{me && <option value="mine">My team</option>}<option value="free">Free agents</option></select>}
           {(pos !== 'All' || n !== 5 || who !== 'all') && <button className="chip" onClick={() => { setPos('All'); setN(5); setWho('all'); }}>Reset filters</button>}
           {tab === 'teams' && <select aria-label="NFL team" value={sp.get('team') ?? teams[0] ?? ''} onChange={(e) => set('team', e.target.value)}>{teams.map((t) => <option key={t}>{t}</option>)}</select>}
         </div>
@@ -79,7 +82,7 @@ export default function ShareCenter() {
       ) : tab === 'teams' ? <TeamView team={sp.get('team') ?? teams[0] ?? ''} rows={rows.filter((r) => r.s.team === (sp.get('team') ?? teams[0]) && (pos === 'All' || r.pos === pos))} nm={nm} gldl={gldl} teamsByWeek={U.data.teams} /> : (
         <Trends rows={rows.filter((r) => keep(r) && r.trend)} nm={nm} gldl={gldl} />
       )}
-      <p className="muted small">Shares come from Sleeper’s weekly stat lines: his number over his team’s total in the same games. A player who changed teams counts against whichever team he played for each week. Week ranges use games he played, so byes and missed games don’t drag a share down. GLDL team scoring share is on the <Link to="/explore/carry">Carry Index</Link>.</p>
+      <p className="muted small">Shares come from Sleeper’s weekly stat lines: his number over his team’s total in the same games. A player who changed teams counts against whichever team he played for each week. Week ranges use games he played, so byes and missed games don’t drag a share down. GLDL team scoring share is on the <Link to="/explore/analytics?tab=carry">Carry Index</Link>.</p>
     </>
   );
 }

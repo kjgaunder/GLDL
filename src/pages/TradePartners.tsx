@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 import { plural } from '../lib/format';
 // Trade partners: who each manager trades with, how often, what moves between them, players and picks that
 // keep changing hands, and what kinds of assets a manager trades for and away.
@@ -7,7 +8,7 @@ import { useAll, useMoves, usePlayers } from './exploreData';
 import { useMyPerson } from '../lib/gameday';
 import { playerName, playerPositions } from '../lib/allData';
 import { personName, teamPeopleLabel } from '../lib/model';
-import { parsePick, type MoveEvent } from '../lib/moves';
+import { pickName, type MoveEvent } from '../lib/moves';
 import { peopleSorted } from '../lib/history';
 import type { PersonId } from '../data/league';
 import { usePageTab } from '../components/nav';
@@ -24,7 +25,7 @@ export default function TradePartners() {
   const [sp, setSp] = useSearchParams();
   const [me] = useMyPerson();
   const [tab, bar] = usePageTab([{ key: 'conn', label: 'Connections' }, { key: 'repeat', label: 'Repeat deals' }, { key: 'asset', label: 'By asset' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   const trades: TradeView[] = useMemo(() => {
     if (!moves.data || !all.data) return [];
     const peopleOf = (season: string, rid: number) => (all.data!.seasons.find((s) => s.season === season)?.teams.find((t) => t.rosterId === rid)?.people ?? []) as PersonId[];
@@ -111,7 +112,7 @@ function Pair({ name, ts, total, who, myRoster }: { name: string; ts: TradeView[
       {seasons.map((s) => { const x = ts.filter((t) => t.e.season === s); const legs = x.flatMap((t) => t.e.legs); return <div key={s} className="mr-row tp4"><span>{s}</span><span>{x.length}</span><span>{legs.filter((l) => l.asset.startsWith('player:')).length}</span><span>{legs.filter((l) => l.asset.startsWith('pick:')).length}</span></div>; })}
       <div className="lk-note tp-note">{them} was in {ratio <= 1.05 ? 'every' : `1 of every ${ratio < 10 && Math.abs(ratio - Math.round(ratio)) < 0.15 ? words[Math.round(ratio)] : Math.round(ratio)}`} trade{ratio <= 1.05 ? '' : 's'} {first} made here ({span}). {first} received {mineGot} item{mineGot === 1 ? '' : 's'} and sent {theyGot}.</div>
       <div className="tp-deals">{[...ts].sort((a, b) => b.e.ts - a.e.ts).map((t) => <Link key={t.e.id} to={`/explore/trade/${t.e.id}`}>{t.e.season}{t.e.leg ? ` · Week ${t.e.leg}` : ' · offseason'} · {t.e.legs.length} items{t.rosters.length > 2 ? ` · ${t.rosters.length}-team` : ''} ›</Link>)}</div>
-      <Link to="/explore/picks?tab=owner" className="tp-link">Trace traded picks ›</Link>
+      <Link to="/draft?tab=history&part=trail&trail-tab=owner" className="tp-link">Trace traded picks ›</Link>
     </section>
   );
 }
@@ -121,7 +122,7 @@ function Repeat({ trades, players }: { trades: TradeView[]; players?: Record<str
   for (const t of trades) for (const l of t.e.legs) if (l.from != null && l.to != null) byAsset.set(l.asset, [...(byAsset.get(l.asset) ?? []), { t, from: l.from, to: l.to }]);
   const rows = [...byAsset.entries()].filter(([, v]) => v.length > 1).sort((a, b) => b[1].length - a[1].length);
   const nm = (t: TradeView, r: number | null) => (r == null ? '—' : teamPeopleLabel(t.sides.get(r) ?? []).split(' ')[0]);
-  const label = (a: string) => (a.startsWith('pick:') ? (() => { const p = parsePick(a); return `${p.season} round ${p.round} pick`; })() : playerName(players, a.slice(7)));
+  const label = (a: string) => (a.startsWith('pick:') ? pickName(a) : playerName(players, a.slice(7)));
   const pairs = new Map<string, number>();
   for (const [, v] of rows) for (const x of v) { const k = [nm(x.t, x.from), nm(x.t, x.to)].sort().join(' & '); pairs.set(k, (pairs.get(k) ?? 0) + 1); }
   const back = rows.filter(([, v]) => v.some((x, i) => v.slice(i + 1).some((y) => y.from === x.to && y.to === x.from)));
@@ -145,7 +146,7 @@ function Assets({ mine, myRoster, posOf, players, who }: { mine: TradeView[]; my
   for (const t of mine) { const r = myRoster(t); for (const l of t.e.legs) { const c = posOf(l.asset); if (l.to === r) (got[c] ??= []).push(l.asset); else if (l.from === r) (sent[c] ??= []).push(l.asset); } }
   const max = Math.max(1, ...cats.map((c) => Math.max(got[c]?.length ?? 0, sent[c]?.length ?? 0)));
   const [open, setOpen] = useState<string | null>(null);
-  const label = (a: string) => (a.startsWith('pick:') ? (() => { const p = parsePick(a); return `${p.season} R${p.round}`; })() : playerName(players, a.slice(7)));
+  const label = (a: string) => (a.startsWith('pick:') ? pickName(a) : playerName(players, a.slice(7)));
   const first = personName(who).split(' ')[0];
   return (
     <>

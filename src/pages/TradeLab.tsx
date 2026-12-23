@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useValues } from './valueData';
@@ -13,6 +14,9 @@ import { useMyPerson } from '../lib/gameday';
 import { DataTable, Skeleton, TeamBadge } from '../components/kit';
 import { DataStatus } from '../components/ui';
 import type { TradedPick } from '../lib/draftCenter';
+import { pickName } from '../lib/moves';
+import { useParamKey, useTabParam } from '../components/nav';
+import { calcHref } from '../lib/tradeLinks';
 
 interface Asset { id: string; label: string; sub: string; value: number; kind: 'player' | 'pick'; pos?: string }
 
@@ -50,7 +54,7 @@ export function useAssets() {
       const ownerRid = tr ? tr.owner_id : t.rosterId;
       const slot = s === seasons[0] ? order.indexOf(t.rosterId) + 1 || null : null;
       const value = curve ? pickValue(curve.curve, s, round, slot, String(first - 1), cur.teams.length) : 0;
-      const label = `${s} round ${round}${ownerRid !== t.rosterId ? ` (${cur.teams.find((x) => x.rosterId === t.rosterId)?.teamName ?? 'via'})` : ''}`;
+      const label = pickName(`pick:${s}:${round}:${t.rosterId}`, ownerRid !== t.rosterId ? teamPeopleLabel(t.people) : undefined);
       m.get(ownerRid)?.push({ id: `pick:${s}:${round}:${t.rosterId}`, label, sub: slot ? `projected slot ${round}.${String(slot).padStart(2, '0')}` : 'slot unknown: averaged over every slot in the round', value, kind: 'pick' });
     }
     for (const l of m.values()) l.sort((a, b) => b.value - a.value);
@@ -61,10 +65,14 @@ export function useAssets() {
 
 export default function TradeLab() {
   const A = useAssets();
-  const [sp, setSp] = useSearchParams();
+  const [sp0, setSp] = useSearchParams();
+  // on the Trade center its own tab and filters get its prefix (lab-tab, lab-teams, lab-m…)
+  const K = useParamKey(); const tabKey = useTabParam();
+  const key = (k: string) => (k === 'tab' ? tabKey : K(k));
+  const sp = { get: (k: string) => sp0.get(key(k)) };
   const tab = sp.get('tab') ?? 'build';
   // functional update so several set() calls in one click all apply (each used to overwrite the last)
-  const set = (k: string, v: string | null) => setSp((prev) => { if (k === '__all') return new URLSearchParams(v ?? ''); const n = new URLSearchParams(prev); if (v == null || v === '') n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const set = (k: string, v: string | null) => setSp((prev) => { if (k === '__all') return new URLSearchParams(v ?? ''); const n = liveParams(prev); if (v == null || v === '') n.delete(key(k)); else n.set(key(k), v); return n; }, { replace: true });
   return (
     <>
       <div className="pagehead"><div><div className="eyebrow">Trades</div><h1>Trade calculator</h1></div><DataStatus states={[...A.states, A.traded]} /></div>
@@ -72,7 +80,7 @@ export default function TradeLab() {
       <div className="chips" role="tablist">{[['build', 'Build a trade'], ['ideas', 'Suggestions'], ['values', 'Pick values'], ['how', 'How it works']].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => set('tab', k)}>{l}</button>)}</div>
       <div style={{ height: 10 }} />
       {!A.cur || !A.players.data || (A.loading && !A.vals) ? <Skeleton rows={8} /> : !A.vals ? <div className="card empty">The trade lab needs Sleeper’s season stats, which didn’t load.</div>
-        : tab === 'build' ? <Builder A={A} sp={sp} set={set} />
+        : tab === 'build' ? <Builder A={A} sp={sp} query={sp0} set={set} key0={key} />
         : tab === 'ideas' ? <Ideas A={A} />
         : tab === 'values' ? <Values A={A} />
         : <How samples={A.curve?.samples ?? 0} />}
@@ -82,7 +90,7 @@ export default function TradeLab() {
 
 type LabData = ReturnType<typeof useAssets>;
 
-function Builder({ A, sp, set }: { A: LabData; sp: URLSearchParams; set: (k: string, v: string | null) => void }) {
+function Builder({ A, sp, query, set, key0 }: { A: LabData; sp: { get: (k: string) => string | null }; query: URLSearchParams; set: (k: string, v: string | null) => void; key0: (k: string) => string }) {
   const cur = A.cur!;
   const [me] = useMyPerson();
   const mine = cur.teams.find((t) => me && t.people.includes(me as never));
@@ -101,7 +109,7 @@ function Builder({ A, sp, set }: { A: LabData; sp: URLSearchParams; set: (k: str
   const moves = new Map<string, number>(); const dropped: string[] = [];
   for (const [id, to] of raw) { const from = ownerOf(id); if (from == null) { dropped.push(id); continue; } moves.set(id, rids.includes(to) && to !== from ? to : rids.find((r) => r !== from)!); }
   const write = (m: Map<string, number>, teams = rids) => setAll({ teams: teams.join(','), m: [...m].map(([id, to]) => `${id}~${to}`).join(',') || null, give: null, get: null, a: null, b: null });
-  const setAll = (kv: Record<string, string | null>) => { const n = new URLSearchParams(sp); for (const [k, v] of Object.entries(kv)) { if (v == null || v === '') n.delete(k); else n.set(k, v); } set('__all', n.toString()); };
+  const setAll = (kv: Record<string, string | null>) => { const n = liveParams(query); for (const [k, v] of Object.entries(kv)) { if (v == null || v === '') n.delete(key0(k)); else n.set(key0(k), v); } set('__all', n.toString()); };
   const toggle = (id: string) => { const m = new Map(moves); if (m.has(id)) m.delete(id); else { const from = ownerOf(id)!; m.set(id, rids.find((r) => r !== from)!); } write(m); };
   const setDest = (id: string, to: number) => { const m = new Map(moves); m.set(id, to); write(m); };
   const changeTeam = (k: number, rid: number) => { const t = [...rids]; const old = t[k]; t[k] = rid; const m = new Map([...moves].filter(([id, to]) => ownerOf(id) !== old && to !== old)); write(m, t); };
@@ -160,7 +168,7 @@ function Builder({ A, sp, set }: { A: LabData; sp: URLSearchParams; set: (k: str
             destOf={(id) => moves.get(id)} onDest={setDest} onRemove={rids.length > 2 ? () => removeTeam(r) : undefined} />
         ))}
       </div>
-      <DealExtras sides={sides.map((x) => ({ r: x.r, out: x.out, inn: x.inn, vin: x.vin, vout: x.vout }))} lists={lists} vals={A.vals!} name={name} />
+      <DealExtras sides={sides.map((x) => ({ r: x.r, out: x.out, inn: x.inn, vin: x.vin, vout: x.vout }))} lists={lists} vals={A.vals!} name={name} slots={(cur.league.roster_positions ?? []).filter((s) => !['BN', 'IR', 'TAXI'].includes(s))} />
       <ImpactTable cur={cur} vals={A.vals!} sides={sides.map((x) => ({ rid: x.r, out: x.out.map((a) => a.id), inn: x.inn.map((a) => a.id) }))} />
       <ValueNote />
     </>
@@ -313,14 +321,14 @@ function Ideas({ A }: { A: LabData }) {
         <div className="grid">
           {top.map((i, k) => (
             <div key={k} className="card pad idea rise" style={{ ['--i' as string]: k }}>
-              <span className="tag">{KINDS[i.kind]}</span>
+              <span className="tag"> {KINDS[i.kind]}</span>
               <div className="idea-row">
                 <span className="who"><TeamBadge people={i.a.people} size="sm" /><span><b>{teamPeopleLabel(i.a.people)}</b> sends {list(i.give)}</span></span>
                 <span className="mono">⇄</span>
                 <span className="who"><TeamBadge people={i.b.people} size="sm" /><span><b>{teamPeopleLabel(i.b.people)}</b> sends {list(i.get)}</span></span>
               </div>
               <div className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>{i.why}</div>
-              <Link className="eyebrow" to={`/trade-lab?tab=build&a=${i.a.rosterId}&b=${i.b.rosterId}&give=${encodeURIComponent(i.give.map((x) => x.id).join(','))}&get=${encodeURIComponent(i.get.map((x) => x.id).join(','))}`}>Open in builder ›</Link>
+              <Link className="eyebrow" to={calcHref({ tab: 'build', a: i.a.rosterId, b: i.b.rosterId, give: i.give.map((x) => x.id).join(','), get: i.get.map((x) => x.id).join(',') })}>Open in builder ›</Link>
             </div>
           ))}
         </div>

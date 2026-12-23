@@ -161,7 +161,7 @@ function AwardTieSim() {
       <div className="chips"><button className="chip" onClick={() => run(false)}>Random test votes</button><button className="chip" onClick={() => run(true)}>Force a tie</button></div>
       {votes.length > 0 && <>
         {counts.map((c) => <div key={c.id} className="ev"><span>{c.name}</span><span className="mono">{c.v}</span></div>)}
-        <div className="vote-result">{win.length > 1 ? <>Co-winners: <b>{win.map((w) => w.name).join(' & ')}</b> <span className="tag">tie</span></> : <>Winner: <b>{win[0]?.name}</b></>}</div>
+        <div className="vote-result">{win.length > 1 ? <>Co-winners: <b>{win.map((w) => w.name).join(' & ')}</b> <span className="tag"> tie</span></> : <>Winner: <b>{win[0]?.name}</b></>}</div>
       </>}
     </section>
   );
@@ -174,7 +174,7 @@ function MoreTests() {
         <li><Link to="/draft">Draft lottery simulator</Link>: run practice draws and the full cinematic reveal. Simulations are never saved.</li>
         <li><b>Schedule</b>: the Schedule tab builds and checks schedules as a preview. Nothing is saved until an official presses Save.</li>
         <li><Link to="/meeting?display=1">Meeting shared display</Link>: preview the presentation view. Stage changes there are real; use this test area for practice votes.</li>
-        <li><Link to="/brackets">Brackets</Link> and <Link to="/explore/odds">playoff odds</Link> can be checked against any past season.</li>
+        <li><Link to="/league?tab=bracket">Brackets</Link> and <Link to="/teams?tab=odds">playoff odds</Link> can be checked against any past season.</li>
       </ul>
     </section>
   );

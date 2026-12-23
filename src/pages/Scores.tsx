@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 import { useSearchParams } from 'react-router-dom';
 import { useLeague } from '../lib/context';
 import { DataStatus } from '../components/ui';
@@ -19,12 +20,13 @@ export default function Scores() {
   const sd: SeasonData | undefined = isCur ? current.data : all.data?.seasons.find((s) => s.season === season);
   const sg: SeasonGames | undefined = isCur ? games.data : all.data?.raw[season ?? ''];
   const curWeek = isCur ? nowWeek : 99;
-  const weeksWithData = sg ? Object.keys(sg.raw).map(Number).filter((w) => (sg.raw[w] ?? []).some((m) => m.matchup_id != null)).sort((a, b) => a - b) : [];
+  // weeks Sleeper has posted, plus playoff weeks whose games last week's results already set (shown as anticipated)
+  const weeksWithData = sg ? [...new Set([...Object.keys(sg.raw).map(Number).filter((w) => (sg.raw[w] ?? []).some((m) => m.matchup_id != null)), ...sg.games.filter((g) => g.state !== 'tbd').flatMap((g) => g.weeks)])].sort((a, b) => a - b) : [];
   const playable = weeksWithData.filter((w) => w <= Math.min(curWeek, 17));
   // the current week by default (live or upcoming); past seasons open on their last week
   const def = (isCur && playable.includes(curWeek) ? curWeek : playable[playable.length - 1]) ?? 1;
   const week = Number(sp.get('week') ?? def);
-  const set = (k: string, v: string) => setSp((prev) => { const n = new URLSearchParams(prev); n.set(k, v); if (k === 'season') n.delete('week'); return n; }, { replace: true });
+  const set = (k: string, v: string) => setSp((prev) => { const n = liveParams(prev); n.set(k, v); if (k === 'season') n.delete('week'); return n; }, { replace: true });
   const reg = sg?.regularWeeks ?? 14;
 
   return (

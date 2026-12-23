@@ -1,4 +1,4 @@
-import { margin, dp } from './format';
+import { num, scoreLine } from './format';
 // Score records computed straight from individual matchups. Margins are compared in whole hundredths
 // (Sleeper scores have two decimals) so rounding can never reorder close games.
 import type { Game, Side } from './model';
@@ -11,7 +11,7 @@ export type Range = 'all' | 'season' | 'regular' | 'playoffs' | 'first7' | 'last
 export interface RangeOpts { range: Range; season?: string; week?: number; from?: number; to?: number; owner?: PersonId | 'all' }
 
 export const cents = (x: number) => Math.round(x * 100);
-export const fromCents = (c: number) => (c / 100).toFixed(dp());
+export const fromCents = (c: number) => num((c / 100));
 
 /** One-week games only (two-week finals are totals, not weekly scores), filtered by range and owner. */
 export function gamesInRange(games: Game[], o: RangeOpts, regularWeeksOf: (season: string) => number): Game[] {
@@ -34,11 +34,15 @@ export function gamesInRange(games: Game[], o: RangeOpts, regularWeeksOf: (seaso
   });
 }
 
-export interface RecRow { game: Game; first: Side; second: Side; firstRole: string; secondRole: string; value: string; sortKey: number; note?: string }
+/** One record row: a game (two sides), or a weekly score with no game (a playoff bye), which has no second side. */
+export interface RecRow { game?: Game; first: Side; second?: Side; firstRole: string; secondRole: string; value: string; sortKey: number; note?: string; season?: string; week?: number }
+/** A weekly score with no game (see noGameScores in history.ts). */
+export interface ExtraScore { season: string; week: number; s: Side; bye: boolean }
 export interface RecCategory { key: string; title: string; how: string; rows: RecRow[] }
 
 const winLose = (g: Game): [Side, Side, boolean] => { const d = cents(g.a.points) - cents(g.b.points); return d >= 0 ? [g.a, g.b, d === 0] : [g.b, g.a, false]; };
-const byKey = (dir: 1 | -1) => (x: RecRow, y: RecRow) => dir * (x.sortKey - y.sortKey) || x.game.season.localeCompare(y.game.season) || x.game.weeks[0] - y.game.weeks[0];
+const seasonOf = (r: RecRow) => r.game?.season ?? r.season ?? '', weekOf = (r: RecRow) => r.game?.weeks[0] ?? r.week ?? 0;
+const byKey = (dir: 1 | -1) => (x: RecRow, y: RecRow) => dir * (x.sortKey - y.sortKey) || seasonOf(x).localeCompare(seasonOf(y)) || weekOf(x) - weekOf(y);
 
 /** Season-to-date average entering a week, used to decide who was the favourite. */
 function priorAverages(games: Game[]) {
@@ -64,7 +68,7 @@ export function benchFor(m: SMatchup | undefined, slots: string[], players: Reco
   return { optimal: opt, actual: m.custom_points ?? m.points ?? 0 };
 }
 
-export function scoreRecords(games: Game[], opts: { limit?: number; bench?: (g: Game, s: Side) => BenchInfo | null } = {}): RecCategory[] {
+export function scoreRecords(games: Game[], opts: { limit?: number; bench?: (g: Game, s: Side) => BenchInfo | null; extra?: ExtraScore[] } = {}): RecCategory[] {
   const lim = opts.limit ?? 10;
   const sides = games.flatMap((g) => [{ g, s: g.a, o: g.b }, { g, s: g.b, o: g.a }]);
   const pair = (g: Game, first: Side, second: Side, firstRole: string, secondRole: string, value: string, sortKey: number, note?: string): RecRow => ({ game: g, first, second, firstRole, secondRole, value, sortKey, note });
@@ -72,12 +76,14 @@ export function scoreRecords(games: Game[], opts: { limit?: number; bench?: (g: 
   const cats: RecCategory[] = [];
   const margins = games.map((g) => { const r = result(g); return { g, r, m: cents(r.w.points) - cents(r.l.points) }; });
   cats.push({ key: 'closest', title: 'Closest games', how: 'Smallest winning margin, compared to the hundredth of a point. Ties count as a margin of zero.',
-    rows: margins.map(({ g, r, m }) => pair(g, r.w, r.l, r.roleW, r.roleL, m === 0 ? 'Tie' : `by ${margin(m / 100)}`, m)).sort(byKey(1)).slice(0, lim) });
+    rows: margins.map(({ g, r, m }) => pair(g, r.w, r.l, r.roleW, r.roleL, m === 0 ? 'Tie' : `by ${scoreLine(r.w.points, r.l.points).margin}`, m)).sort(byKey(1)).slice(0, lim) });
   cats.push({ key: 'blowouts', title: 'Biggest blowouts', how: 'Largest winning margin.',
-    rows: margins.map(({ g, r, m }) => pair(g, r.w, r.l, r.roleW, r.roleL, `by ${margin(m / 100)}`, m)).sort(byKey(-1)).slice(0, lim) });
+    rows: margins.map(({ g, r, m }) => pair(g, r.w, r.l, r.roleW, r.roleL, `by ${scoreLine(r.w.points, r.l.points).margin}`, m)).sort(byKey(-1)).slice(0, lim) });
   const teamRow = (x: typeof sides[number], label: string) => { const won = cents(x.s.points) > cents(x.o.points), tie = cents(x.s.points) === cents(x.o.points); return pair(x.g, x.s, x.o, `${label} · ${tie ? 'tied' : won ? 'won' : 'lost'}`, 'Opponent', fromCents(cents(x.s.points)), cents(x.s.points)); };
-  cats.push({ key: 'high', title: 'Highest team scores', how: 'Most points by one team in one week.', rows: sides.map((x) => teamRow(x, 'Scored')).sort(byKey(-1)).slice(0, lim) });
-  cats.push({ key: 'low', title: 'Lowest team scores', how: 'Fewest points by one team in one week (zero-point forfeits excluded).', rows: sides.filter((x) => x.s.points > 0).map((x) => teamRow(x, 'Scored')).sort(byKey(1)).slice(0, lim) });
+  // weekly scores with no game count too (a playoff bye): every team counts (league decision, Dec 2026)
+  const extraRows: RecRow[] = (opts.extra ?? []).map((x) => ({ first: x.s, firstRole: x.bye ? 'Scored on a playoff bye' : 'Scored with no game', secondRole: '', value: fromCents(cents(x.s.points)), sortKey: cents(x.s.points), season: x.season, week: x.week }));
+  cats.push({ key: 'high', title: 'Highest team scores', how: 'Most points by one team in one week, byes included.', rows: [...sides.map((x) => teamRow(x, 'Scored')), ...extraRows].sort(byKey(-1)).slice(0, lim) });
+  cats.push({ key: 'low', title: 'Lowest team scores', how: 'Fewest points by one team in one week, byes included (zero-point forfeits excluded).', rows: [...sides.filter((x) => x.s.points > 0).map((x) => teamRow(x, 'Scored')), ...extraRows.filter((r) => r.sortKey > 0)].sort(byKey(1)).slice(0, lim) });
   const comb = games.map((g) => { const r = result(g); const c = cents(g.a.points) + cents(g.b.points); return pair(g, r.w, r.l, r.roleW, r.roleL, fromCents(c), c); });
   cats.push({ key: 'combhigh', title: 'Highest combined scores', how: 'Both teams’ points added together.', rows: [...comb].sort(byKey(-1)).slice(0, lim) });
   cats.push({ key: 'comblow', title: 'Lowest combined scores', how: 'Both teams’ points added together.', rows: comb.filter((x) => x.sortKey > 0).sort(byKey(1)).slice(0, lim) });

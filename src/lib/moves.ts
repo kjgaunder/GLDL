@@ -5,7 +5,10 @@ export type AssetId = string; // player:<id> | pick:<season>:<round>:<originalRo
 export const playerAsset = (id: string): AssetId => `player:${id}`;
 export const pickAsset = (season: string, round: number, orig: number): AssetId => `pick:${season}:${round}:${orig}`;
 export const isPick = (a: AssetId) => a.startsWith('pick:');
+export const isPlayer = (a: AssetId) => a.startsWith('player:');
 export const parsePick = (a: AssetId) => { const [, season, round, orig] = a.split(':'); return { season, round: +round, orig: +orig }; };
+/** One name for a draft pick everywhere: "2029 round 2 pick", plus whose it was when that matters ("2029 round 2 pick (Kyle Gaunder’s)"). */
+export const pickName = (a: string, orig?: string) => { const p = parsePick(a as AssetId); return `${p.season} round ${p.round} pick${orig ? ` (${orig}’s)` : ''}`; };
 
 /** Order key: season, then timestamp (Sleeper ms), then week. Drafts use the draft start time. */
 export interface Stamp { season: string; leg: number; ts: number }
@@ -13,9 +16,11 @@ export const cmpStamp = (a: Stamp, b: Stamp) => a.season.localeCompare(b.season)
 
 export interface Leg { asset: AssetId; from: number | null; to: number | null }
 export interface MoveEvent extends Stamp {
-  id: string; kind: 'trade' | 'waiver' | 'free_agent' | 'commissioner' | 'draft' | 'import' | 'admin_pick' | 'supplemental';
+  id: string; kind: 'trade' | 'waiver' | 'free_agent' | 'commissioner' | 'draft' | 'import' | 'admin_pick' | 'supplemental' | 'expansion_cut' | 'offseason_cut';
   /** Sleeper's own transaction type, kept so reclassified events can always be traced back to the source. */
   sourceType?: string;
+  /** Sleeper's week stamp when it differs from the week the move completed (a trade offered weeks earlier) */
+  sourceLeg?: number;
   legs: Leg[]; // for adds: from null; for drops: to null
   draft?: { round: number; pickNo: number; slot: number; pick: AssetId };
 }
@@ -43,14 +48,54 @@ export const isStartupDraft = (d: { draft_id: string; season: string; settings?:
 export const SUPPLEMENTAL = { season: '2026', from: Date.UTC(2026, 1, 20, 3, 0), to: Date.UTC(2026, 1, 20, 4, 30), rosters: [5, 9, 10] };
 export const isSupplemental = (season: string, type: string, ts: number, adds: Record<string, number> | undefined) =>
   season === SUPPLEMENTAL.season && type === 'commissioner' && ts >= SUPPLEMENTAL.from && ts < SUPPLEMENTAL.to && Object.values(adds ?? {}).some((r) => SUPPLEMENTAL.rosters.includes(Number(r)));
+/** 2026 offseason, before the supplemental draft: every team first cut down to the usual 20 keepers, then the league
+ *  required a few more cuts per existing team to make room for three new teams (Kyle, Dec 2026). Drop-only moves in
+ *  that window are candidates; splitOffseasonCuts decides which ones were the keeper cutdown. */
+export const isExpansionCut = (season: string, ts: number, adds: Record<string, number> | null | undefined, drops: Record<string, number> | null | undefined, picks: number) =>
+  season === SUPPLEMENTAL.season && ts < SUPPLEMENTAL.from && !Object.keys(adds ?? {}).length && Object.keys(drops ?? {}).length > 0 && picks === 0;
+export const KEEPER_LIMIT = 20;
+/** Sorts the pre-supplemental drop-only moves by roster size (starting from each team's final 2025 roster): a cut
+ *  that left the roster at 20 or more was the normal keeper cutdown (an ordinary release, as in every other year);
+ *  one made at 20 or fewer was a league-required expansion cut; one that went from above 20 to below it holds some
+ *  of each (Sleeper doesn't say which player was which), so it's labeled as both. Rosters with no known starting
+ *  size keep the expansion label. */
+export function splitOffseasonCuts(events: MoveEvent[], start: Map<number, number>): MoveEvent[] {
+  const n = new Map(start);
+  return events.map((e) => {
+    if (e.season !== SUPPLEMENTAL.season || e.ts >= SUPPLEMENTAL.from) return e;
+    let out = e;
+    if (e.kind === 'expansion_cut') {
+      const rids = [...new Set(e.legs.filter((l) => l.to == null && l.from != null).map((l) => l.from!))];
+      if (rids.length === 1 && n.has(rids[0])) {
+        const before = n.get(rids[0])!, after = before - e.legs.filter((l) => l.to == null && l.from === rids[0] && isPlayer(l.asset)).length;
+        out = after >= KEEPER_LIMIT ? { ...e, kind: (e.sourceType ?? 'commissioner') as MoveEvent['kind'] } : before <= KEEPER_LIMIT ? e : { ...e, kind: 'offseason_cut' };
+      }
+    }
+    for (const l of e.legs) if (isPlayer(l.asset)) { if (l.from != null && n.has(l.from)) n.set(l.from, n.get(l.from)! - 1); if (l.to != null && n.has(l.to)) n.set(l.to, n.get(l.to)! + 1); }
+    return out;
+  });
+}
 export const isRosterImport = (season: string, type: string, ts: number) => season === ROSTER_IMPORT.season && type === 'commissioner' && ts >= ROSTER_IMPORT.from && ts < ROSTER_IMPORT.to;
 
 /** Activity that counts as a manager's own move (excludes imports, administrative pick edits and the draft). */
 export const isManagerMove = (e: MoveEvent) => e.kind === 'trade' || e.kind === 'waiver' || e.kind === 'free_agent' || e.kind === 'commissioner';
 
+/** When each week began, from the moves themselves: Sleeper stamps every transaction with the week it was created
+ *  in ("leg"), so a week starts no later than its first transaction. Returns [week, start] pairs, oldest first. */
+export function weekStarts(txs: { leg?: number; created?: number }[]): [number, number][] {
+  const first = new Map<number, number>();
+  for (const t of txs) if ((t.leg ?? 0) >= 1 && t.created) first.set(t.leg!, Math.min(first.get(t.leg!) ?? Infinity, t.created));
+  const out = [...first].sort((a, b) => a[0] - b[0]);
+  for (let i = 1; i < out.length; i++) if (out[i][1] < out[i - 1][1]) out[i][1] = out[i - 1][1]; // a stray early stamp can't move a week back
+  return out;
+}
+/** The week a moment falls in, by those starts (null before the first). */
+export const weekAt = (starts: [number, number][], ts: number): number | null => { let w: number | null = null; for (const [leg, at] of starts) if (at <= ts) w = leg; return w; };
+
 export function normalize(seasons: SeasonMoves[]): MoveEvent[] {
   const ev: MoveEvent[] = [];
   for (const s of seasons) {
+    const starts = weekStarts(s.transactions);
     for (const t of s.transactions) {
       if (t.status !== 'complete') continue;
       const legs: Leg[] = [];
@@ -60,8 +105,12 @@ export function normalize(seasons: SeasonMoves[]): MoveEvent[] {
       const ts = t.status_updated ?? t.created;
       // Commissioner edits that only move draft picks are administrative (e.g. making room for supplemental picks), not trades.
       const adminPick = t.type === 'commissioner' && (t.draft_picks ?? []).length > 0 && !Object.keys(t.adds ?? {}).length && !Object.keys(t.drops ?? {}).length;
-      const kind: MoveEvent['kind'] = isRosterImport(s.season, t.type, t.created ?? ts) ? 'import' : isSupplemental(s.season, t.type, t.created ?? ts, t.adds ?? undefined) ? 'supplemental' : adminPick ? 'admin_pick' : t.type;
-      ev.push({ id: t.transaction_id, kind, sourceType: t.type, season: s.season, leg: t.leg ?? 0, ts, legs });
+      const kind: MoveEvent['kind'] = isRosterImport(s.season, t.type, t.created ?? ts) ? 'import' : isSupplemental(s.season, t.type, t.created ?? ts, t.adds ?? undefined) ? 'supplemental' : adminPick ? 'admin_pick' : t.type !== 'trade' && isExpansionCut(s.season, t.created ?? ts, t.adds, t.drops, (t.draft_picks ?? []).length) ? 'expansion_cut' : t.type;
+      // Sleeper's leg is the week a move was created; a trade accepted later belongs to the week it completed
+      // (the Oct 9, 2026 Barkley trade was stamped Week 1, offered then and accepted in Week 5)
+      const done = t.type === 'trade' && t.status_updated ? weekAt(starts, t.status_updated) : null;
+      const leg = done != null && done > (t.leg ?? 0) ? done : t.leg ?? 0;
+      ev.push({ id: t.transaction_id, kind, sourceType: t.type, season: s.season, leg, ts, legs, ...(leg !== (t.leg ?? 0) ? { sourceLeg: t.leg ?? 0 } : {}) });
     }
     for (const { draft, picks } of s.drafts) {
       const slotMap = draft.slot_to_roster_id ?? {};

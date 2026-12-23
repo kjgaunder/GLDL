@@ -38,10 +38,22 @@ export const playerState = (pid: string, players: Record<string, SPlayer> | unde
 };
 
 const KEY = 'gldl.myteam';
-/** The signed-in owner's person id, or the one picked on this device. */
+const CHANGED = 'gldl:myteam';
+const readMine = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
+/** The signed-in owner's person id, or the one picked on this device. Every user of the hook (the masthead's My team,
+ *  Home, the trade tools) hears a change at once, and so do other tabs. */
 export function useMyPerson(): [string | null, (p: string | null) => void] {
   const { member } = useAuth();
-  const [local, setLocal] = useState<string | null>(() => { try { return localStorage.getItem(KEY); } catch { return null; } });
-  useEffect(() => { try { if (local) localStorage.setItem(KEY, local); else localStorage.removeItem(KEY); } catch { /* storage blocked */ } }, [local]);
-  return [member?.person_id ?? local, setLocal];
+  const [local, setLocal] = useState<string | null>(readMine);
+  useEffect(() => {
+    const on = () => setLocal(readMine());
+    addEventListener(CHANGED, on); addEventListener('storage', on);
+    return () => { removeEventListener(CHANGED, on); removeEventListener('storage', on); };
+  }, []);
+  const set = (p: string | null) => {
+    try { if (p) localStorage.setItem(KEY, p); else localStorage.removeItem(KEY); } catch { /* storage blocked: this view only */ }
+    setLocal(p);
+    dispatchEvent(new Event(CHANGED));
+  };
+  return [member?.person_id ?? local, set];
 }

@@ -1,5 +1,6 @@
+import { liveParams } from '../lib/query';
 import { randomTimeline, type RandomCtx } from '../lib/whatIfRandom';
-import { dp } from '../lib/format';
+import { num } from '../lib/format';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useValues } from './valueData';
@@ -15,7 +16,7 @@ import { Skeleton } from '../components/kit';
 import { PlayerRow, usePageTab } from '../components/nav';
 import type { PersonId } from '../data/league';
 
-const n1 = (x: number) => (Math.round(x * 10) / 10).toFixed(dp());
+const n1 = (x: number) => num((Math.round(x * 10) / 10));
 const r0 = (x: number | null | undefined) => (x == null ? '—' : String(Math.round(x)));
 
 /** "What could have been": a team's draft picks, free-agent adds and trades, replayed with hindsight. */
@@ -24,7 +25,7 @@ export default function WhatIfRosters() {
   const [sp, setSp] = useSearchParams();
   const me = (sp.get('owner') ?? 'kyle-gaunder') as PersonId;
   const season = sp.get('season') ?? 'all';
-  const set = (k: string, v: string, def: string) => setSp((prev) => { const n = new URLSearchParams(prev); if (v === def) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const set = (k: string, v: string, def: string) => setSp((prev) => { const n = liveParams(prev); if (v === def) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   const all = V.all.data, moves = V.moves.data, players = V.players.data;
   const [tab, tabBar] = usePageTab([{ key: 'best', label: 'Best possible roster' }, { key: 'draft', label: 'Draft' }, { key: 'waivers', label: 'Waiver wire' }, { key: 'trades', label: 'Trades' }, { key: 'random', label: 'Random timeline' }]);
 
@@ -254,7 +255,7 @@ function BestRoster({ best, players, value, team }: { best: { actual: string[]; 
   const gone = best.actual.filter((p) => !best.ideal.includes(p));
   const row = (pid: string, i: number) => { const p = players?.[pid]; const pos = playerPositions(players, pid)[0] ?? ''; return (
     <PlayerRow key={pid} pid={pid} name={playerName(players, pid)} pos={pos} sub={[pos, p?.team ?? 'FA', i >= ACTIVE ? 'outside the top 27' : null].filter(Boolean).join(' · ')}
-      tag={added.has(pid) ? <span className="tag ok-tag">would have</span> : undefined} value={Math.round(value(pid))} valueLabel="value" />); };
+      tag={added.has(pid) ? <span className="tag ok-tag"> would have</span> : undefined} value={Math.round(value(pid))} valueLabel="value" />); };
   return (
     <>
       <div className="wir-sum">
@@ -317,7 +318,7 @@ function RandomTimeline({ actual, ctx, players, value }: { actual: string[]; ctx
         </section>
         <section>
           <div className="sechead"><h2>The roster in this timeline</h2><span className="eyebrow">Sorted by value</span></div>
-          <div className="card">{byVal(t.roster).map((pid, i) => { const p = players?.[pid]; const pos = playerPositions(players, pid)[0] ?? ''; return <PlayerRow key={pid} pid={pid} name={playerName(players, pid)} pos={pos} sub={[pos, p?.team ?? 'FA', i >= ACTIVE ? 'outside the top 27' : null].filter(Boolean).join(' · ')} tag={added.has(pid) ? <span className="tag ok-tag">new here</span> : undefined} value={Math.round(value(pid))} valueLabel="value" />; })}</div>
+          <div className="card">{byVal(t.roster).map((pid, i) => { const p = players?.[pid]; const pos = playerPositions(players, pid)[0] ?? ''; return <PlayerRow key={pid} pid={pid} name={playerName(players, pid)} pos={pos} sub={[pos, p?.team ?? 'FA', i >= ACTIVE ? 'outside the top 27' : null].filter(Boolean).join(' · ')} tag={added.has(pid) ? <span className="tag ok-tag"> new here</span> : undefined} value={Math.round(value(pid))} valueLabel="value" />; })}</div>
         </section>
         {gone.length > 0 && <section>
           <div className="sechead"><h2>Not on this roster</h2></div>

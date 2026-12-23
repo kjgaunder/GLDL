@@ -1,6 +1,8 @@
+import { liveParams } from '../lib/query';
 // Player splits: how one to three players score by time of year, by NFL week and against each NFL team.
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useTabParam } from '../components/nav';
 import { useAll, usePlayers } from './exploreData';
 import { useLeague } from '../lib/context';
 import { useMyPerson } from '../lib/gameday';
@@ -47,9 +49,10 @@ export default function Splits() {
   const cur = current.data;
   const [me] = useMyPerson();
   const [sp, setSp] = useSearchParams();
-  const tab = (sp.get('tab') as Tab) || 'time';
+  const tk = useTabParam(); // its own key on the Player stats page
+  const tab = (sp.get(tk) as Tab) || 'time';
   const range = (sp.get('range') as Range) || 'gldl';
-  const set = (k: string, v: string | null) => { const n = new URLSearchParams(sp); if (v) n.set(k, v); else n.delete(k); setSp(n, { replace: true }); };
+  const set = (k: string, v: string | null) => { const n = liveParams(sp); if (v) n.set(k, v); else n.delete(k); setSp(n, { replace: true }); };
   const rostered = useMemo(() => (cur ? cur.rosters.flatMap((r) => r.players ?? []) : []), [cur]);
   const mine = cur?.rosters.find((r) => cur.teams.find((t) => t.rosterId === r.roster_id)?.people.includes(me ?? ''));
   const ids = (sp.get('p') ?? '').split(',').filter(Boolean);
@@ -79,7 +82,7 @@ export default function Splits() {
         {([['gldl', `GLDL years (${gldlFirst}–${curSeason})`], ['last3', 'Last 3 seasons'], ['career', 'Whole career']] as [Range, string][]).map(([k, l]) => <button key={k} className={`chip ${range === k ? 'on' : ''}`} onClick={() => set('range', k === 'gldl' ? null : k)}>{l}</button>)}
       </div>
       <div className="page-tabs" role="tablist">
-        {([['time', 'Time of year'], ['week', 'By week'], ['opp', 'Vs NFL teams']] as [Tab, string][]).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`pt-link ${tab === k ? 'on' : ''}`} onClick={() => set('tab', k === 'time' ? null : k)}>{l}</button>)}
+        {([['time', 'Time of year'], ['week', 'By week'], ['opp', 'Vs NFL teams']] as [Tab, string][]).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`pt-link ${tab === k ? 'on' : ''}`} onClick={() => set(tk, k === 'time' ? null : k)}>{l}</button>)}
       </div>
       {!pids.length ? <div className="card empty">Pick a player.</div> : <SplitBody pids={pids} seasons={seasons} tab={tab} playoffStart={playoffStart} week={week} curSeason={String(curSeason)} />}
     </>
@@ -179,7 +182,7 @@ export function PlayerSplits({ pid }: { pid: string }) {
   const seasons = Array.from({ length: last - first + 1 }, (_, i) => String(first + i));
   return (
     <>
-      <div className="chips" style={{ marginBottom: 6 }}>{([['time', 'Time of year'], ['week', 'By week'], ['opp', 'Vs NFL teams']] as [Tab, string][]).map(([k, l]) => <button key={k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}<Link className="eyebrow" style={{ alignSelf: 'center' }} to={`/players/splits?p=${pid}`}>Compare or whole career ›</Link></div>
+      <div className="chips" style={{ marginBottom: 6 }}>{([['time', 'Time of year'], ['week', 'By week'], ['opp', 'Vs NFL teams']] as [Tab, string][]).map(([k, l]) => <button key={k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}<Link className="eyebrow" style={{ alignSelf: 'center' }} to={`/players/stats?tab=splits&p=${pid}`}>Compare or whole career ›</Link></div>
       <SplitBody pids={[pid]} seasons={seasons} tab={tab} playoffStart={cur.league.settings.playoff_week_start || 15} week={week} curSeason={cur.season} />
     </>
   );

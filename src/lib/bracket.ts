@@ -2,7 +2,9 @@
 
 export interface Seeded { key: string; div: 1 | 2; seed: number; overallRank: number }
 export interface Score { a: number; b: number; matchupVerified: boolean }
-export type GameStatus = 'awaiting' | 'scheduled' | 'live' | 'final';
+/** tbd: an opponent isn't decided yet · awaiting: both teams are set but Sleeper hasn't posted the matchup ·
+ *  scheduled: posted, not kicked off · live: the week has kicked off · final. */
+export type GameStatus = 'tbd' | 'awaiting' | 'scheduled' | 'live' | 'final';
 
 export interface BGame {
   id: string; label: string; week: number; bracket: 'champ' | 'losers';
@@ -41,6 +43,8 @@ export interface BracketInput {
   currentWeek: number; // NFL week now (or 99 if season is over)
   seasonComplete: boolean;
   score: (week: number, a: string, b: string) => Score | undefined;
+  /** has this week kicked off? (any points on the board) — without it the current week counts as live */
+  started?: (week: number) => boolean;
 }
 
 export function buildBracket(inp: BracketInput) {
@@ -48,9 +52,11 @@ export function buildBracket(inp: BracketInput) {
   const games: BGame[] = [];
   const W = inp.startWeek;
   const status = (week: number, a: Seeded | null, b: Seeded | null): GameStatus => {
-    if (!a || !b) return 'awaiting';
+    if (!a || !b) return 'tbd';
     if (inp.seasonComplete || inp.currentWeek > week) return 'final';
-    return inp.currentWeek === week ? 'live' : 'scheduled';
+    if (inp.currentWeek === week && (inp.started ? inp.started(week) : true)) return 'live';
+    // known from results; Sleeper confirms it by posting both teams with one matchup id
+    return inp.score(week, a.key, b.key)?.matchupVerified ? 'scheduled' : 'awaiting';
   };
   const mk = (id: string, label: string, week: number, bracket: BGame['bracket'], a: Seeded | null, b: Seeded | null, aFrom?: string, bFrom?: string, places?: [number, number]) => {
     const g: BGame = { id, label, week, bracket, a, b, aFrom, bFrom, status: status(week, a, b), places, purpose: PURPOSE[id] };

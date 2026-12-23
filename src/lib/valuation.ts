@@ -1,4 +1,4 @@
-import { dp } from './format';
+import { num } from './format';
 // GLDL valuation engine, model v2. One place computes every player's three ratings on a fixed 0–10,000 scale:
 //   Win-Now  — how much he helps a contender this season
 //   Dynasty  — how useful he should be over the next six seasons
@@ -188,8 +188,8 @@ export function runValuation(inp: EngineInput): Map<string, Valuation> {
     if (age == null && r.pos !== 'DEF') { ci = Math.min(4, ci + 1); why += ' Age unknown.'; }
     // drivers, only from actual inputs
     const drivers: Valuation['drivers'] = [];
-    if (r.blend != null) drivers.push({ dir: d.surplus > 3 ? 'up' : 'info', text: `${d.ppg.toFixed(dp())} GLDL points a game, ${(d.ppg - d.waiver.ppg).toFixed(dp())} ${d.ppg >= d.waiver.ppg ? 'above' : 'below'} the best realistic free-agent ${r.pos} (${d.waiver.ppg.toFixed(dp())})${d.waiver.fallback ? ' — no free agents qualified, so the lowest rostered starters set the line' : ''}.` });
-    if (d.recent) drivers.push({ dir: d.recent.ppg > (r.blend ?? 0) ? 'up' : 'down', text: `Last ${d.recent.n} GLDL weeks: ${d.recent.ppg.toFixed(dp())} a game (25% of the production estimate).` });
+    if (r.blend != null) drivers.push({ dir: d.surplus > 3 ? 'up' : 'info', text: `${num(d.ppg)} GLDL points a game, ${num((d.ppg - d.waiver.ppg))} ${d.ppg >= d.waiver.ppg ? 'above' : 'below'} the best realistic free-agent ${r.pos} (${num(d.waiver.ppg)})${d.waiver.fallback ? ' — no free agents qualified, so the lowest rostered starters set the line' : ''}.` });
+    if (d.recent) drivers.push({ dir: d.recent.ppg > (r.blend ?? 0) ? 'up' : 'down', text: `Last ${d.recent.n} GLDL weeks: ${num(d.recent.ppg)} a game (25% of the production estimate).` });
     if (age != null && r.pos !== 'DEF') { const a = MODEL.aging[r.pos]; drivers.push({ dir: age < a[1] ? 'up' : age <= a[2] ? 'info' : 'down', text: age < a[1] ? `Age ${age}: still developing; ${r.pos}s usually peak from ${a[1]} to ${a[2]}.` : age <= a[2] ? `Age ${age}: in the usual ${r.pos} prime (${a[1]}–${a[2]}).` : `Age ${age}: past the usual ${r.pos} prime (ends ${a[2]}), so future seasons count for less.` }); }
     if (d.status) drivers.push({ dir: 'down', text: `Listed ${d.status}: this season’s availability set to ${Math.round(d.availability * 100)}%. Dynasty only discounts the current season.` });
     if (prospectSurplus != null && share > 0.05) drivers.push({ dir: 'info', text: `${r.games} recent NFL games, so ${Math.round(share * 100)}% of Dynasty comes from a prospect estimate (Sleeper player rank placed against established players at his position).` });

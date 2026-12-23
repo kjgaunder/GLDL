@@ -89,7 +89,7 @@ export function pickValue(curve: number[], season: string, round: number, slot: 
   return base * Math.pow(0.9, years);
 }
 
-export const pickLabel = (asset: string) => { const p = parsePick(asset); return `${p.season} round ${p.round}`; };
+export const pickLabel = (asset: string) => { const p = parsePick(asset); return `${p.season} round ${p.round} pick`; };
 
 /**
  * Today's value of any asset id: a player, or a pick (a used pick is worth the player it became, so a pick and

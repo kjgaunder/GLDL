@@ -1,5 +1,6 @@
+import { liveParams } from '../lib/query';
 import { useAssets } from './TradeLab';
-import { dp, plural } from '../lib/format';
+import { plural, num } from '../lib/format';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useValues } from './valueData';
@@ -30,7 +31,7 @@ export default function ValuesPage() {
   const page = Math.max(1, Number(sp.get('page') ?? 1));
   const [q, setQ] = useState('');
   const [cmp, setCmp] = useState<string[]>([]);
-  const set = (k: string, v: string, def: string) => setSp((prev) => { const n = new URLSearchParams(prev); if (v === def) n.delete(k); else n.set(k, v); if (k !== 'page') n.delete('page'); return n; }, { replace: true });
+  const set = (k: string, v: string, def: string) => setSp((prev) => { const n = liveParams(prev); if (v === def) n.delete(k); else n.set(k, v); if (k !== 'page') n.delete('page'); return n; }, { replace: true });
   const ownerOf = useMemo(() => { const m = new Map<string, number>(); for (const r of cur?.rosters ?? []) for (const id of new Set([...(r.players ?? []), ...(r.reserve ?? []), ...(r.taxi ?? [])])) m.set(id, r.roster_id); return m; }, [cur]);
   const rostered = useMemo(() => new Set(ownerOf.keys()), [ownerOf]);
   useSnapshotSaver(marketLoading ? undefined : vals, rostered);
@@ -63,7 +64,7 @@ export default function ValuesPage() {
         <select aria-label="Whose players" value={who} onChange={(e) => set('who', e.target.value, 'all')}><option value="all">Everyone</option><option value="rostered">On GLDL rosters</option><option value="fa">Free agents</option></select>
         <select aria-label="GLDL team" value={owner} onChange={(e) => set('owner', e.target.value, 'all')}><option value="all">Any GLDL team</option>{cur?.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>
         <select aria-label="Tier" value={tier} onChange={(e) => set('tier', e.target.value, 'all')}><option value="all">Any tier</option>{TIER_LABELS.map((t) => <option key={t}>{t}</option>)}</select>
-        <select aria-label="Age" value={`${amin}-${amax}`} onChange={(e) => { const [a, b] = e.target.value.split('-'); const n = new URLSearchParams(sp); if (a === '0') n.delete('amin'); else n.set('amin', a); if (b === '99') n.delete('amax'); else n.set('amax', b); n.delete('page'); setSp(n, { replace: true }); }}>
+        <select aria-label="Age" value={`${amin}-${amax}`} onChange={(e) => { const [a, b] = e.target.value.split('-'); const n = liveParams(sp); if (a === '0') n.delete('amin'); else n.set('amin', a); if (b === '99') n.delete('amax'); else n.set('amax', b); n.delete('page'); setSp(n, { replace: true }); }}>
           <option value="0-99">Any age</option><option value="0-24">24 and under</option><option value="25-28">25–28</option><option value="29-99">29 and over</option>
         </select>
         <label className="chip" style={{ gap: 6 }}><input type="checkbox" checked={rookies} onChange={(e) => set('rookies', e.target.checked ? '1' : '0', '0')} /> Rookies</label>
@@ -76,10 +77,10 @@ export default function ValuesPage() {
           <DataTable rows={shown} rowKey={(x) => x.v.pid} cols={[
             { key: 'cmp', label: '', render: (x) => <input type="checkbox" aria-label={`Compare ${nm(x.v.pid)}`} checked={cmp.includes(x.v.pid)} onChange={() => toggleCmp(x.v.pid)} /> },
             { key: 'rk', label: '#', value: (x) => x.rank, render: (x) => <span className="rk">{x.rank}</span> },
-            { key: 'name', label: 'Player', value: (x) => nm(x.v.pid), render: (x) => <span><span className={`pos ${x.v.pos}`}>{x.v.pos}</span> <Link to={`/explore/player/${x.v.pid}`}>{nm(x.v.pid)}</Link>{x.v.rookie && <span className="tag rookie">ROOKIE</span>}{x.v.diag.status && <span className="tag tent" style={{ marginLeft: 4 }}>{x.v.diag.status}</span>} <span className="muted" style={{ fontSize: 12 }}>{x.v.team ?? 'FA'}</span><span className="sub" style={{ display: 'block' }}><TierBadge t={x.v.tier} /></span></span> },
+            { key: 'name', label: 'Player', value: (x) => nm(x.v.pid), render: (x) => <span><span className={`pos ${x.v.pos}`}>{x.v.pos}</span> <Link to={`/explore/player/${x.v.pid}`}>{nm(x.v.pid)}</Link>{x.v.rookie && <span className="tag rookie"> ROOKIE</span>}{x.v.diag.status && <span className="tag tent" style={{ marginLeft: 4 }}>{x.v.diag.status}</span>} <span className="muted" style={{ fontSize: 12 }}>{x.v.team ?? 'FA'}</span><span className="sub" style={{ display: 'block' }}><TierBadge t={x.v.tier} /></span></span> },
             { key: 'owner', label: 'GLDL team', value: (x) => team(ownerOf.get(x.v.pid))?.teamName ?? '', render: (x) => { const t = team(ownerOf.get(x.v.pid)); return t ? <span className="who"><TeamBadge people={t.people} size="sm" /><span className="hide-m">{teamPeopleLabel(t.people)}</span></span> : <span className="muted">Free agent</span>; }, hideMobile: true },
             { key: 'age', label: 'Age', num: true, value: (x) => x.v.age ?? null, render: (x) => x.v.age ?? '—', hideMobile: true },
-            { key: 'ppg', label: 'PPG', num: true, value: (x) => x.v.ppg, render: (x) => (x.v.games ? x.v.ppg.toFixed(dp()) : '—'), hideMobile: true, info: 'Production estimate in GLDL points per game: this season and the two before, weighted, plus recent GLDL weeks.' },
+            { key: 'ppg', label: 'PPG', num: true, value: (x) => x.v.ppg, render: (x) => (x.v.games ? num(x.v.ppg) : '—'), hideMobile: true, info: 'Production estimate in GLDL points per game: this season and the two before, weighted, plus recent GLDL weeks.' },
             { key: 'win', label: 'This season', num: true, value: (x) => x.v.win, render: (x) => <span className={rating === 'win' ? 'b' : ''}>{fmt(x.v.win)}</span>, hideMobile: rating !== 'win', info: 'Help to a contender this season (0–10,000).' },
             { key: 'dyn', label: 'Long term', num: true, value: (x) => x.v.dyn, render: (x) => <span className={rating === 'dyn' ? 'b' : ''}>{fmt(x.v.dyn)}</span>, hideMobile: rating !== 'dyn', info: 'Value over the next six seasons, weighted 100/90/80/65/50/35% (0–10,000).' },
             { key: 'trade', label: 'Value', num: true, value: (x) => x.v.trade, render: (x) => <span className={rating === 'trade' ? 'b' : ''}>{fmt(x.v.trade)}</span>, hideMobile: rating !== 'trade', info: 'What he’s worth in a GLDL trade: outside dynasty market blended with GLDL scoring.' },
@@ -160,17 +161,17 @@ function Diagnostics({ vals, nm, players }: { vals: Map<string, PVal>; nm: (p: s
         <tbody>{list.map((pid) => { const v = vals.get(pid)!; const d = v.diag; return (
           <tr key={pid}>
             <td className="mgr"><span className={`pos ${v.pos}`}>{v.pos}</span> {nm(pid)}<span className="sub">{v.conf}</span></td>
-            <td className="num small">{d.seasons.map((s) => `${s.season}: ${s.games}·${s.ppg != null ? s.ppg.toFixed(dp()) : '—'}`).join(' | ')}</td>
-            <td className="num">{d.blend != null ? d.blend.toFixed(dp()) : '—'}</td>
-            <td className="num">{d.recent ? `${d.recent.ppg.toFixed(dp())} (${d.recent.n})` : '—'}</td>
-            <td className="num">{d.ppg.toFixed(dp())}</td>
-            <td className="num">{d.waiver.ppg.toFixed(dp())}{d.waiver.fallback ? ' *' : ''}<span className="sub">pool {d.waiver.pool}{d.waiver.pid ? ` · ${nm(d.waiver.pid)}` : ''}</span></td>
-            <td className="num">{d.surplus.toFixed(dp())}</td>
+            <td className="num small">{d.seasons.map((s) => `${s.season}: ${s.games}·${s.ppg != null ? num(s.ppg) : '—'}`).join(' | ')}</td>
+            <td className="num">{d.blend != null ? num(d.blend) : '—'}</td>
+            <td className="num">{d.recent ? `${num(d.recent.ppg)} (${d.recent.n})` : '—'}</td>
+            <td className="num">{num(d.ppg)}</td>
+            <td className="num">{num(d.waiver.ppg)}{d.waiver.fallback ? ' *' : ''}<span className="sub">pool {d.waiver.pool}{d.waiver.pid ? ` · ${nm(d.waiver.pid)}` : ''}</span></td>
+            <td className="num">{num(d.surplus)}</td>
             <td className="num">{Math.round(d.availability * 100)}%{d.status ? ` ${d.status}` : ''}</td>
-            <td className="num small">{d.ageNow ?? '—'}: {d.ageMults.map((m) => m.toFixed(dp())).join(' ')}</td>
-            <td className="num">{d.dynSurplus.toFixed(dp())}</td>
+            <td className="num small">{d.ageNow ?? '—'}: {d.ageMults.map((m) => num(m)).join(' ')}</td>
+            <td className="num">{num(d.dynSurplus)}</td>
             <td className="num">{d.prospectShare > 0 ? `${Math.round(d.prospectShare * 100)}%${d.prospectSurplus != null ? ` · ${d.prospectSurplus.toFixed(0)}` : ''}` : '—'}</td>
-            <td className="num">{d.keeperScore.toFixed(dp())}</td>
+            <td className="num">{num(d.keeperScore)}</td>
             <td className="num"><b>{fmt(v.win)} / {fmt(v.dyn)} / {fmt(v.trade)}</b></td>
           </tr>); })}</tbody>
       </table></div>

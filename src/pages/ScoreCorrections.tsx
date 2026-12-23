@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // Score corrections: what changed after a week's games were over (stat corrections), from GLDL LIVE's
 // saved score snapshots and Sleeper's current numbers; close games a small correction could flip; how it works.
 import { useMemo, useState } from 'react';
@@ -5,7 +6,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useAll, usePlayers } from './exploreData';
 import { useLeague } from '../lib/context';
 import { useAsync } from '../lib/hooks';
-import { sb } from '../lib/backend';
+import { backendReady, db } from '../lib/backend';
 import { playerName, playerPositions, type AllData } from '../lib/allData';
 import { shortTeam, teamPeopleLabel, type Game, type SeasonData } from '../lib/model';
 import { corrections, cutoffAfter, likelyStat, statLine, type Corrections, type Final, type MChange, type PChange } from '../lib/corrections';
@@ -13,7 +14,7 @@ import { units, countFor } from '../lib/needToWin';
 import type { Snap } from '../lib/live';
 import { sleeper, type SMatchup } from '../lib/sleeper';
 import { gameHref } from '../lib/gameLink';
-import { usePageTab } from '../components/nav';
+import { usePageTab, useResetParams } from '../components/nav';
 import { DataStatus, matchupLink } from '../components/ui';
 import { Skeleton } from '../components/kit';
 import { margin, vsScore } from '../lib/format';
@@ -27,7 +28,8 @@ const fromRow = (x: Row): Snap => ({ ts: Date.parse(x.taken_at), teams: x.body.m
 
 /** Only the snapshots the comparison needs: the last one before the Tuesday cutoff and everything after it. */
 async function loadWeek(leagueId: string, week: number): Promise<Snap[]> {
-  if (!sb) throw new Error('offline');
+  if (!backendReady) throw new Error('offline');
+  const sb = await db();
   const t = await sb.from('live_snapshots').select('taken_at').eq('league_id', leagueId).eq('week', week).order('taken_at').limit(5000);
   if (t.error) throw t.error;
   const times = (t.data as { taken_at: string }[]).map((x) => x.taken_at);
@@ -67,7 +69,9 @@ export default function ScoreCorrections() {
   const { current, week: nowWeek } = useLeague();
   const [sp, setSp] = useSearchParams();
   const [tab, bar] = usePageTab([{ key: 'log', label: 'Change log' }, { key: 'close', label: 'Close games' }, { key: 'how', label: 'How it works' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  // a new season starts this part's filters over; on the Scores page the other parts keep their place
+  const reset = useResetParams();
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   const demo = sp.get('demo') === '1';
   const cur = current.data;
   const seasons = all.data?.seasons ?? [];
@@ -91,7 +95,7 @@ export default function ScoreCorrections() {
       <DataStatus states={[all, players]} />
       {bar}
       {tab !== 'how' && <div className="pp-sel">
-        <select aria-label="Season" value={season} onChange={(e) => setSp({ season: e.target.value, tab, ...(demo ? { demo: '1' } : {}) }, { replace: true })}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
+        <select aria-label="Season" value={season} onChange={(e) => reset({ season: e.target.value, tab, demo: demo ? '1' : null, week: null, team: null, pos: null, under: null })}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
         {tab === 'log' && <select aria-label="Week" value={week} onChange={(e) => set('week', e.target.value)}>{[...doneWeeks].reverse().map((w) => <option key={w} value={w}>Week {w}</option>)}</select>}
         <select aria-label="Team" value={sp.get('team') ?? ''} onChange={(e) => set('team', e.target.value || null)}><option value="">All teams</option>{sd.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>
         {tab === 'log' && <select aria-label="Position" value={sp.get('pos') ?? ''} onChange={(e) => set('pos', e.target.value || null)}><option value="">All positions</option>{['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map((p) => <option key={p}>{p}</option>)}</select>}
@@ -143,7 +147,7 @@ function MCard({ m, stats, name, short, players, sd, week, keep, open: start }: 
   const sc = sd.league.scoring_settings ?? {};
   return (
     <div className={`card ${open ? 'open' : ''}`}>
-      <button className="sob-mh" onClick={() => setOpen(!open)} aria-expanded={open}><b>{first(A)} vs {first(B)}</b>{m.flipped ? <span className="tag sc-flip">Result flipped</span> : <span className="small">{ch.length} change{ch.length === 1 ? '' : 's'}</span>}<em>{open ? '▲' : '▼'}</em></button>
+      <button className="sob-mh" onClick={() => setOpen(!open)} aria-expanded={open}><b>{first(A)} vs {first(B)}</b>{m.flipped ? <span className="tag sc-flip"> Result flipped</span> : <span className="small">{ch.length} change{ch.length === 1 ? '' : 's'}</span>}<em>{open ? '▲' : '▼'}</em></button>
       {open && <div className="sob-mb">
         <div className="sc-tbl"><span className="hd">Manager</span><span className="hd">Monday</span><span className="hd">Final</span>
           {[[A, 0], [B, 1]].map(([n, i]) => { const k = i as 0 | 1, o = (1 - k) as 0 | 1; const won = m.final[k] > m.final[o]; return <span key={k} className="sc-r"><b>{n}</b><span>{vsScore(m.base[k], m.base[o])}</span><b className={won ? 'win' : ''}>{vsScore(m.final[k], m.final[o])}</b></span>; })}

@@ -55,9 +55,10 @@ export function seasonAwards({ season, sd, prev, games, regW, wr, events, hasPP,
 
   const until = { season, leg: regW, ts: 0 };
   const adds = events.filter((e) => e.season === season && (e.kind === 'waiver' || e.kind === 'free_agent') && e.leg <= regW).flatMap((e) => e.legs.filter((l) => l.to != null && l.from == null && l.asset.startsWith('player:')).map((l) => ({ e, pid: l.asset.slice(7), team: l.to! })));
-  const freeAgent = hasPP ? ranked(adds.map((x) => ({ ...x, pts: production(wr, x.pid, x.team, x.e, until).total })), (x) => x.pts, n) : [];
+  // league formula (Dec 2026): starting-lineup points through the regular season
+  const freeAgent = hasPP ? ranked(adds.map((x) => ({ ...x, pts: production(wr, x.pid, x.team, x.e, until).started })), (x) => x.pts, n) : [];
   const rookiePicks = events.filter((e) => e.kind === 'draft' && e.season === season && e.legs[0]?.to != null && isRookie(e.legs[0].asset.slice(7)));
-  const rookie = hasPP ? ranked(rookiePicks.map((e) => ({ e, pid: e.legs[0].asset.slice(7), team: e.legs[0].to!, pts: production(wr, e.legs[0].asset.slice(7), e.legs[0].to!, e, until).total })), (x) => x.pts, n) : [];
+  const rookie = hasPP ? ranked(rookiePicks.map((e) => ({ e, pid: e.legs[0].asset.slice(7), team: e.legs[0].to!, pts: production(wr, e.legs[0].asset.slice(7), e.legs[0].to!, e, until).started })), (x) => x.pts, n) : [];
 
   return { mvp, playoffMvp, moty, unlucky, improved, tradeMaker, freeAgent, rookie, rookiePicks: rookiePicks.length, reg };
 }

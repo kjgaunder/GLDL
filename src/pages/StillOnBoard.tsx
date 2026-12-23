@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // Still on the board: for every GLDL draft pick, the players taken right after it and how they turned out,
 // by today's value, GLDL points since the draft, or weeks started. Then by drafter, and by round.
 import { useMemo, useState } from 'react';
@@ -7,7 +8,7 @@ import { useMyPerson } from '../lib/gameday';
 import { playerName, playerPositions } from '../lib/allData';
 import { teamPeopleLabel } from '../lib/model';
 import { byManager, metricOf, redraftRound, review, type BoardPick, type Metric, type Window } from '../lib/stillOnBoard';
-import { usePageTab, PLink } from '../components/nav';
+import { usePageTab, PLink, useParamKey, useResetParams } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
 import { whole } from '../lib/format';
@@ -33,9 +34,12 @@ export default function StillOnBoard() {
   const [sp, setSp] = useSearchParams();
   const [me] = useMyPerson();
   const [tab, bar] = usePageTab([{ key: 'review', label: 'Pick review' }, { key: 'manager', label: 'By manager' }, { key: 'round', label: 'By round' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
-  const metric = (sp.get('by') as Metric) || 'value';
-  const win = (sp.get('win') as Window) || '3';
+  // its filters get their own names on the Draft history page, which also hosts the Pick trail (same filter names)
+  const K = useParamKey();
+  const reset = useResetParams(K);
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(K(k)); else n.set(K(k), v); return n; }, { replace: true });
+  const metric = (sp.get(K('by')) as Metric) || 'value';
+  const win = (sp.get(K('win')) as Window) || '3';
   const wr = V.moves.data?.wr;
   const draftSeasons = useMemo(() => [...new Set(V.rows.map((r) => r.season))], [V.rows]);
   const rookieStats = useAsync(() => (metric === 'rookie' ? Promise.all(draftSeasons.map((s) => sleeper.seasonStats(s).then((r) => [s, r.data ?? []] as const).catch(() => [s, null] as const))) : Promise.resolve([])), [metric, draftSeasons.join(',')]);
@@ -60,12 +64,12 @@ export default function StillOnBoard() {
   if (!V.all.data || !wr) return <><Head /><DataStatus states={[V.all, V.moves]} /><Skeleton rows={4} h={60} /></>;
   const drafts = [...new Set(picks.map((r) => r.season))].sort().reverse();
   if (!drafts.length) return <><Head />{bar}<div className="card empty">No draft picks recorded from Sleeper yet.</div></>;
-  const season = sp.get('draft') ?? drafts[0];
+  const season = sp.get(K('draft')) ?? drafts[0];
   const draft = picks.filter((r) => r.season === season);
   const rounds = [...new Set(draft.map((r) => r.round))].sort((a, b) => a - b);
-  const round = Number(sp.get('round') ?? rounds[0]);
+  const round = Number(sp.get(K('round')) ?? rounds[0]);
   const inRound = draft.filter((r) => r.round === round).sort((a, b) => a.slot - b.slot);
-  const pick = inRound.find((r) => pl(r) === sp.get('pick')) ?? inRound.find((r) => me && r.people.includes(me)) ?? inRound[0];
+  const pick = inRound.find((r) => pl(r) === sp.get(K('pick'))) ?? inRound.find((r) => me && r.people.includes(me)) ?? inRound[0];
   const players = V.players.data;
   return (
     <>
@@ -73,7 +77,7 @@ export default function StillOnBoard() {
       <DataStatus states={[V.all, V.moves]} />
       {bar}
       <div className="pp-sel">
-        <select aria-label="Draft" value={season} onChange={(e) => setSp({ draft: e.target.value, tab, by: metric, win }, { replace: true })}>{drafts.map((d) => <option key={d} value={d}>Draft {d}</option>)}</select>
+        <select aria-label="Draft" value={season} onChange={(e) => reset({ draft: e.target.value, tab, by: metric, win, round: null, pick: null })}>{drafts.map((d) => <option key={d} value={d}>Draft {d}</option>)}</select>
         {tab !== 'manager' && <select aria-label="Round" value={round} onChange={(e) => { set('round', e.target.value); set('pick', null); }}>{rounds.map((r) => <option key={r} value={r}>Round {r}</option>)}</select>}
         {tab === 'review' && pick && <select aria-label="Pick" value={pl(pick)} onChange={(e) => set('pick', e.target.value)}>{inRound.map((r) => <option key={r.id} value={pl(r)}>Pick {pl(r)} · {playerName(players, r.pid)}</option>)}</select>}
         {tab !== 'round' && <select aria-label="Compare with" value={win} onChange={(e) => set('win', e.target.value)}>{WINDOWS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}
@@ -92,6 +96,9 @@ type Pl = Record<string, import('../lib/sleeper').SPlayer> | undefined;
 const Pos = ({ players, pid }: { players: Pl; pid: string }) => { const p = playerPositions(players, pid)[0] ?? (/^[A-Z]{2,3}$/.test(pid) ? 'DEF' : '?'); return <span className={`pos ${p}`}>{p}</span>; };
 
 function PickReview({ draft, pick, m, w, players }: { draft: BoardPick[]; pick: BoardPick; m: Metric; w: Window; players: Pl }) {
+  const [sp] = useSearchParams();
+  // the Pick trail is another part of Draft history: open its draft board there, keeping this part's own filters
+  const trailHref = (p: BoardPick) => { const n = new URLSearchParams(sp); n.set('draft', p.season); n.set('round', String(p.round)); n.set('trail-tab', 'results'); n.set('tab', 'history'); n.set('part', 'trail'); return `/draft?${n.toString()}`; };
   const [sort, setSort] = useState<'pick' | 'metric'>('pick');
   const [open, setOpen] = useState<string | null>(null);
   const r = review(draft, pick, m, w);
@@ -117,10 +124,10 @@ function PickReview({ draft, pick, m, w, players }: { draft: BoardPick[]; pick: 
           <h3><PLink pid={show.pid} players={players} /> <Pos players={players} pid={show.pid} /></h3>
           <p>Drafted by {teamPeopleLabel(show.people)} at {pl(show)}</p>
           <p>{show.pickNo - pick.pickNo === 1 ? 'One pick' : `${show.pickNo - pick.pickNo} picks`} later{sv != null && mine != null && mine > 0 ? ` · ${Math.abs(Math.round(((sv - mine) / mine) * 100))}% ${sv >= mine ? 'more' : 'less'} ${m === 'value' ? 'value today' : m === 'starts' ? 'starts' : UNIT[m].replace('pts', 'points')}` : ''}</p>
-          <p><Link to={`/players/compare?p=${pick.pid},${show.pid}`}>Compare the two players ›</Link></p>
+          <p><Link to={`/compare?tab=players&p=${pick.pid},${show.pid}`}>Compare the two players ›</Link></p>
         </div>}
       </>}
-      <p><Link to={`/explore/picks?draft=${pick.season}&round=${pick.round}&tab=results`}>View the full draft board ›</Link></p>
+      <p><Link to={trailHref(pick)}>View the full draft board ›</Link></p>
     </>
   );
 }
@@ -141,8 +148,8 @@ function ByManager({ draft, m, w, players, me }: { draft: BoardPick[]; m: Metric
             </button>
             {open === x.key && <div className="sob-mb">
               <p>{x.picks} pick{x.picks === 1 ? '' : 's'} · {x.compared ? <>{x.kept} held up, {x.beaten} had someone better still there</> : 'nothing to compare yet'}</p>
-              {x.worst && <p><span className="tag">Biggest miss</span> {pl(x.worst.pick)} {playerName(players, x.worst.pick.pid)} — {playerName(players, x.worst.best!.pid)} went {pl(x.worst.best!)} ({signed(m, x.worst.gap)})</p>}
-              {x.bestCall && <p><span className="tag">Best call</span> {pl(x.bestCall.pick)} {playerName(players, x.bestCall.pick.pid)}, ahead of everyone in the window by {fmt(m, -(x.bestCall.gap ?? 0))}</p>}
+              {x.worst && <p><span className="tag"> Biggest miss</span> {pl(x.worst.pick)} {playerName(players, x.worst.pick.pid)} — {playerName(players, x.worst.best!.pid)} went {pl(x.worst.best!)} ({signed(m, x.worst.gap)})</p>}
+              {x.bestCall && <p><span className="tag"> Best call</span> {pl(x.bestCall.pick)} {playerName(players, x.bestCall.pick.pid)}, ahead of everyone in the window by {fmt(m, -(x.bestCall.gap ?? 0))}</p>}
             </div>}
           </div>
         ))}

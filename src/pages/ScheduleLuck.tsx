@@ -1,26 +1,18 @@
 // Schedule luck: actual vs expected wins, record with every other manager's schedule, the toughest break,
 // a week-by-week breakdown, league ranks and how it's worked out.
 import { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useAll } from './exploreData';
 import { useMyPerson } from '../lib/gameday';
-import { teamPeopleLabel } from '../lib/model';
+import { shortTeam, teamPeopleLabel } from '../lib/model';
 import { luckRows, recordWithSchedule, type ExpMode, type LuckRow } from '../lib/luck';
-import { usePageTab } from '../components/nav';
+import { usePageTab, useScopedParams } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { DataTable, Skeleton } from '../components/kit';
-import { dp, vsScore } from '../lib/format';
+import { need, vsScore } from '../lib/format';
 import { matchupLink } from '../components/ui';
 
-/** Decimals to show: the site setting, plus one more only when whole numbers would hide a difference
- *  (a non-zero value showing as 0, or two different values showing the same). */
-export function need(xs: number[]): number {
-  if (dp() > 0) return dp();
-  const r = xs.map((x) => Math.round(x));
-  if (xs.some((x, i) => Math.abs(x) >= 0.05 && r[i] === 0)) return 1;
-  for (let i = 0; i < xs.length; i++) for (let j = i + 1; j < xs.length; j++) if (Math.abs(xs[i] - xs[j]) >= 0.05 && r[i] === r[j]) return 1;
-  return 0;
-}
+export { need } from '../lib/format';
 const fx = (x: number, d: number) => (Math.round(x * 10 ** d) / 10 ** d).toFixed(d);
 const sgd = (x: number, d: number) => `${x > 0.05 ? '+' : x < -0.05 ? '−' : ''}${fx(Math.abs(x), d)}`;
 const rec = (r: { w: number; l: number; t: number }) => `${r.w}–${r.l}${r.t ? `–${r.t}` : ''}`;
@@ -29,12 +21,13 @@ const midOf = (id?: string) => (id ? id.split('-w')[1]?.split('-')[1] : undefine
 
 export default function ScheduleLuck() {
   const all = useAll();
-  const [sp, setSp] = useSearchParams();
+  const S = useScopedParams(); const sp = S.P, set = S.set;
   const [me] = useMyPerson();
-  const [tab, bar] = usePageTab([{ key: 'mine', label: 'My team' }, { key: 'ranks', label: 'League ranks' }, { key: 'how', label: 'How it works' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const [, bar, panel, besides, on] = usePageTab([{ key: 'mine', label: 'My team' }, { key: 'ranks', label: 'League ranks' }, { key: 'how', label: 'How it works' }]);
   const seasons = (all.data?.seasons ?? []).filter((s) => all.data!.games.some((g) => g.season === s.season && g.type === 'regular' && g.final));
-  const season = sp.get('season') ?? seasons[0]?.season ?? '';
+  // season and team are shared with the rest of the page; a season with no finished games falls back to the newest
+  const sw = sp.get('season');
+  const season = (sw && seasons.some((s) => s.season === sw) ? sw : null) ?? seasons[0]?.season ?? '';
   const sd = seasons.find((s) => s.season === season);
   const games = useMemo(() => (all.data ? all.data.games.filter((g) => g.season === season && g.type === 'regular' && g.final) : []), [all.data, season]);
   const lastWeek = Math.max(0, ...games.map((g) => g.weeks[0]));
@@ -45,34 +38,36 @@ export default function ScheduleLuck() {
   if (!all.data || !sd) return <><Head />{all.data ? <div className="card empty">No finished games yet.</div> : <Skeleton rows={4} h={60} />}</>;
   const tm = (k: string) => sd.teams.find((t) => t.key === k)!;
   const nm = (k: string) => teamPeopleLabel(tm(k).people);
-  const focus = sp.get('team') ?? sd.teams.find((t) => me && t.people.includes(me))?.key ?? keys[0];
+  const tw = sp.get('team');
+  const focus = (tw && keys.includes(tw) ? tw : null) ?? sd.teams.find((t) => me && t.people.includes(me))?.key ?? keys[0];
   return (
     <>
-      <Head><select aria-label="Season" value={season} onChange={(e) => setSp({ season: e.target.value, tab }, { replace: true })}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select></Head>
+      <Head><select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value)}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select></Head>
       <DataStatus states={[all]} />
       {bar}
-      {tab === 'how' ? <How mode={mode} /> : <>
+      {besides('how') && <>
         <div className="pp-sel">
-          {tab === 'mine' && <select aria-label="Manager" value={focus} onChange={(e) => set('team', e.target.value)}>{keys.map((k) => <option key={k} value={k}>{nm(k)}</option>)}</select>}
+          {on('mine') && <select aria-label="Manager" value={focus} onChange={(e) => set('team', e.target.value)}>{keys.map((k) => <option key={k} value={k}>{nm(k)}</option>)}</select>}
           <select aria-label="Weeks" value={upTo} onChange={(e) => set('upto', e.target.value)}>{Array.from({ length: lastWeek }, (_, i) => lastWeek - i).map((w) => <option key={w} value={w}>Weeks 1–{w}</option>)}</select>
           <select aria-label="Expected wins from" value={mode} onChange={(e) => set('exp', e.target.value === 'median' ? 'median' : null)}><option value="allplay">Expected: all-play</option><option value="median">Expected: vs median</option></select>
         </div>
-        {tab === 'mine' ? <Mine rows={rows} focus={focus} nm={nm} games={games} upTo={upTo} season={season} mode={mode} set={set} />
-          : <Ranks rows={rows} nm={nm} games={games} upTo={upTo} keys={keys} set={set} />}
+        {panel('mine', <Mine rows={rows} focus={focus} nm={nm} short={(k) => shortTeam(tm(k).people)} games={games} upTo={upTo} season={season} mode={mode} set={set} />, false, `${nm(focus)}’s schedule luck`)}
+        {panel('ranks', <Ranks rows={rows} nm={nm} games={games} upTo={upTo} keys={keys} open={(k) => S.show({ team: k }, 'mine')} />)}
       </>}
+      {panel('how', <How mode={mode} />, true)}
     </>
   );
 }
 
 function Head({ children }: { children?: React.ReactNode }) {
-  return <div className="pagehead"><div><div className="eyebrow"><Link to="/explore/power">League analytics</Link></div><h1>Schedule luck</h1></div>{children}</div>;
+  return <div className="pagehead"><div><div className="eyebrow"><Link to="/teams?tab=power">League analytics</Link></div><h1>Schedule luck</h1></div>{children}</div>;
 }
 
-function Mine({ rows, focus, nm, games, upTo, season, mode, set }: { rows: LuckRow[]; focus: string; nm: (k: string) => string; games: Parameters<typeof recordWithSchedule>[0]; upTo: number; season: string; mode: ExpMode; set: (k: string, v: string | null) => void }) {
+function Mine({ rows, focus, nm, short, games, upTo, season, mode, set }: { rows: LuckRow[]; focus: string; nm: (k: string) => string; short: (k: string) => string; games: Parameters<typeof recordWithSchedule>[0]; upTo: number; season: string; mode: ExpMode; set: (k: string, v: string | null) => void }) {
   const [allSched, setAllSched] = useState(false);
   const r = rows.find((x) => x.key === focus);
   if (!r || !r.weeks.length) return <div className="card empty">No finished games for this manager yet.</div>;
-  const first = nm(focus).split(' ')[0];
+  const first = short(focus);
   const d = need([r.wins + r.ties / 2, r.exp, r.luck]);
   const one = (x: number) => fx(x, d), sg = (x: number) => sgd(x, d);
   const sched = rows.map((o) => ({ k: o.key, rec: o.key === focus ? { w: r.wins, l: r.losses, t: r.ties } : recordWithSchedule(games, focus, o.key, upTo) })).sort((a, b) => (b.rec.w + b.rec.t / 2) - (a.rec.w + a.rec.t / 2) || (a.k === focus ? -1 : 1));
@@ -97,7 +92,7 @@ function Mine({ rows, focus, nm, games, upTo, season, mode, set }: { rows: LuckR
       <div className="card lk-sched">
         {shown.map((s) => { const v = s.rec.w + s.rec.t / 2; return (
           <button key={s.k} className={`lk-bar ${s.k === focus ? 'me' : ''}`} onClick={() => set('team', s.k)} title={`Open ${nm(s.k)}’s luck`}>
-            <span>{s.k === focus ? `${first}’s schedule` : `${nm(s.k).split(' ')[0]}’s schedule`}</span><i style={{ width: `${(v / maxV) * 100}%` }} /><b>{rec(s.rec)}</b>
+            <span>{s.k === focus ? `${first}’s schedule` : `${short(s.k)}’s schedule`}</span><i style={{ width: `${(v / maxV) * 100}%` }} /><b>{rec(s.rec)}</b>
           </button>); })}
         <div className="lk-note">Same weekly scores, different opponents.{!allSched && rows.length > shown.length && <> <button className="linkbtn" onClick={() => setAllSched(true)}>See all {rows.length} schedules ›</button></>}</div>
       </div>
@@ -106,14 +101,14 @@ function Mine({ rows, focus, nm, games, upTo, season, mode, set }: { rows: LuckR
       <div className="card pad lk-how"><b>How luck is calculated</b><p>{r.wins + r.ties / 2} actual wins − {one(r.exp)} expected wins = {sg(r.luck)}</p></div>
       <details className="card lk-weeks"><summary><b>Full weekly breakdown</b></summary>
         <div className="lk-wk head"><span>Wk</span><span>Score</span><span>Rank</span><span>All-play</span><span>Exp.</span></div>
-        {r.weeks.map((w) => <div key={w.week} className={`lk-wk r-${w.result}`}><span>{w.week}</span><span><b>{w.result}</b> {vsScore(w.pts, w.oppPts)}–{vsScore(w.oppPts, w.pts)} <small>vs {nm(w.opp).split(' ')[0]}</small></span><span>{ord(w.rank)}</span><span>{w.apW}–{w.apL}</span><span>{w.exp.toFixed(2)}</span></div>)}
+        {r.weeks.map((w) => <div key={w.week} className={`lk-wk r-${w.result}`}><span>{w.week}</span><span><b>{w.result}</b> {vsScore(w.pts, w.oppPts)}–{vsScore(w.oppPts, w.pts)} <small>vs {short(w.opp)}</small></span><span>{ord(w.rank)}</span><span>{w.apW}–{w.apL}</span><span>{w.exp.toFixed(2)}</span></div>)}
       </details>
       <p className="muted small center">Expected wins use your weekly {mode === 'allplay' ? 'all-play results' : 'results against the league median'}. Weeks 1–{upTo}, regular season only.</p>
     </>
   );
 }
 
-function Ranks({ rows, nm, games, upTo, keys, set }: { rows: LuckRow[]; nm: (k: string) => string; games: Parameters<typeof recordWithSchedule>[0]; upTo: number; keys: string[]; set: (k: string, v: string | null) => void }) {
+function Ranks({ rows, nm, games, upTo, keys, open }: { rows: LuckRow[]; nm: (k: string) => string; games: Parameters<typeof recordWithSchedule>[0]; upTo: number; keys: string[]; open: (key: string) => void }) {
   const data = rows.map((r) => {
     const sch = keys.filter((k) => k !== r.key).map((k) => recordWithSchedule(games, r.key, k, upTo)).map((x) => x.w + x.t / 2);
     return { r, best: Math.max(r.wins, ...sch), worst: Math.min(r.wins, ...sch) };
@@ -123,7 +118,7 @@ function Ranks({ rows, nm, games, upTo, keys, set }: { rows: LuckRow[]; nm: (k: 
   return (
     <>
       <DataTable rows={data} rowKey={(x) => x.r.key} initial={{ key: 'luck', dir: 'desc' }} cols={[
-        { key: 'mgr', label: 'Manager', value: (x) => nm(x.r.key), render: (x) => <button className="linklike" onClick={() => { set('team', x.r.key); set('tab', 'mine'); }}>{nm(x.r.key)}</button> },
+        { key: 'mgr', label: 'Manager', value: (x) => nm(x.r.key), render: (x) => <button className="linklike" onClick={() => open(x.r.key)}>{nm(x.r.key)}</button> },
         { key: 'w', label: 'Actual', num: true, value: (x) => x.r.wins + x.r.ties / 2, render: (x) => `${x.r.wins}–${x.r.losses}${x.r.ties ? `–${x.r.ties}` : ''}` },
         { key: 'exp', label: 'Expected', num: true, value: (x) => x.r.exp, render: (x) => fx(x.r.exp, de) },
         { key: 'luck', label: 'Luck', num: true, value: (x) => x.r.luck, render: (x) => <b className={x.r.luck > 0.05 ? 'up' : x.r.luck < -0.05 ? 'down' : ''}>{sgd(x.r.luck, dl)}</b> },
@@ -140,7 +135,7 @@ function How({ mode }: { mode: ExpMode }) {
     <div className="card pad lk-explain">
       <h3>Expected wins</h3>
       <p><b>All-play</b> (default): each week, your score is compared with every other manager’s. Outscore 8 of 9 and that week is worth 0.89 expected wins. Add up the weeks.</p>
-      <p><b>Vs median</b>: each week you get 1 expected win for beating the league median score (the middle of all ten), ½ for matching it, 0 below it. The Power rankings use this one.</p>
+      <p><b>Vs median</b>: each week you get 1 expected win for beating the league median score (the middle of all ten), ½ for matching it, 0 below it. It’s here for comparison; every other luck number on the site uses all-play.</p>
       <h3>Luck</h3>
       <p>Actual wins minus expected wins. +2.0 means two more wins than your scores earned, because you kept drawing opponents on bad weeks.</p>
       <h3>Wins by schedule</h3>

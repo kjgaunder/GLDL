@@ -115,7 +115,7 @@ function Intro({ team, S, season }: { team?: Team; S: ReturnType<typeof useStori
         {rank != null && <div><b>{ordinal(rank)}</b><span>of {S.sd.teams.length}</span></div>}
         <div><b>{whole(team.pf)}</b><span>points · {ordinal(pfRank)}</span></div>
       </div>
-      <p className="wr2-lede">{S.partial ? 'The season so far, card by card.' : 'Your season, card by card.'}</p>
+      <p className="wr2-lede">{S.partial ? 'The season so far, card by card.' : 'Your season, card by card.'} Made to look back on and share; the full numbers are in the <Link to={`/team/${season}/${team.rosterId}?tab=report`}>season report</Link> on the team page.</p>
     </>
   );
 }

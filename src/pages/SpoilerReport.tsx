@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // Spoiler report: wins by teams already mathematically eliminated, and what each one changed. Every game is
 // replayed with only that result reversed (the winner keeps his score; the loser gets it plus 0.01).
 import { useMemo, useState } from 'react';
@@ -6,7 +7,7 @@ import { useAll } from './exploreData';
 import { personName, teamPeopleLabel, type Game, shortTeam } from '../lib/model';
 import { ctxFor, eliminationWeeks, field, ifReversed, type Change } from '../lib/replay';
 import { gameHref } from '../lib/gameLink';
-import { usePageTab } from '../components/nav';
+import { usePageTab, useParamKey } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
 import { margin, vsScore } from '../lib/format';
@@ -18,7 +19,9 @@ export default function SpoilerReport() {
   const all = useAll();
   const [sp, setSp] = useSearchParams();
   const [tab, bar] = usePageTab([{ key: 'upsets', label: 'Upsets' }, { key: 'manager', label: 'By manager' }, { key: 'seeds', label: 'Seed changes' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  // on Close games & villains its own filters get its prefix; season and the manager (who) follow the whole page
+  const K = useParamKey();
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(K(k)); else n.set(K(k), v); return n; }, { replace: true });
   const list = useMemo(() => {
     if (!all.data) return null;
     const out: Spoil[] = [];
@@ -39,7 +42,7 @@ export default function SpoilerReport() {
   }, [all.data]);
   if (!all.data || !list) return <><Head /><DataStatus states={[all]} /><Skeleton rows={4} h={60} /></>;
   const seasons = [...new Set(list.map((x) => x.season))].sort().reverse();
-  const season = sp.get('season') ?? 'all', win = Number(sp.get('last') ?? 3), team = sp.get('team') ?? '';
+  const season = sp.get('season') ?? 'all', win = Number(sp.get(K('last')) ?? 3), team = sp.get('who') ?? '';
   const people = [...new Set(list.flatMap((x) => [...x.winner.people, ...x.loser.people]))].sort((a, b) => personName(a).localeCompare(personName(b)));
   const rows = list.filter((x) => (season === 'all' || x.season === season) && (win === 0 || x.week > x.regW - win) && (!team || x.winner.people.includes(team) || x.loser.people.includes(team) || x.changes.some((c) => all.data!.seasons.find((s) => s.season === x.season)?.teams.find((t) => t.key === c.key)?.people.includes(team))));
   const nm = (season: string, k: string, short = false) => (short ? shortTeam : teamPeopleLabel)(all.data!.seasons.find((s) => s.season === season)?.teams.find((t) => t.key === k)?.people ?? []);
@@ -51,7 +54,7 @@ export default function SpoilerReport() {
       <div className="pp-sel">
         <select aria-label="Seasons" value={season} onChange={(e) => set('season', e.target.value === 'all' ? null : e.target.value)}><option value="all">{seasons.length > 1 ? `${seasons[seasons.length - 1]}–${seasons[0]}` : 'All seasons'}</option>{seasons.map((s) => <option key={s} value={s}>{s}</option>)}</select>
         <select aria-label="Weeks" value={win} onChange={(e) => set('last', e.target.value === '3' ? null : e.target.value)}><option value={1}>Final week</option><option value={2}>Final 2 weeks</option><option value={3}>Final 3 weeks</option><option value={0}>Whole season</option></select>
-        <select aria-label="Team" value={team} onChange={(e) => set('team', e.target.value || null)}><option value="">All teams</option>{people.map((p) => <option key={p} value={p}>{personName(p)}</option>)}</select>
+        <select aria-label="Manager" value={team} onChange={(e) => set('who', e.target.value || null)}><option value="">All managers</option>{people.map((p) => <option key={p} value={p}>{personName(p)}</option>)}</select>
       </div>
       {tab === 'upsets' && <Upsets rows={rows} nm={nm} raw={all.data.raw} />}
       {tab === 'manager' && <ByManager rows={rows} people={people} nm={nm} />}
@@ -102,7 +105,7 @@ function SpoilCard({ x, nm, raw }: { x: Spoil; nm: Nm; raw: Record<string, { raw
         {gained && <p className="sob-say">{f(w)}’s {margin(x.winner.points - x.loser.points)}-point win put {nm(x.season, gained.key, true)} in the playoffs.</p>}
         {!gained && lostBye && <p className="sob-say">{f(w)}’s win gave {nm(x.season, lostBye.key, true)} the bye.</p>}
       </> : <p className="small">Reversing it wouldn’t have changed any seed.</p>}
-      <div className="sob-h"><Link to={gameHref(x.g, raw[x.season]?.raw)}>View box score ›</Link><Link to={`/playoffs?season=${x.season}&tab=stand`}>See tiebreakers ›</Link></div>
+      <div className="sob-h"><Link to={gameHref(x.g, raw[x.season]?.raw)}>View box score ›</Link><Link to={`/league?tab=picture&pic-tab=stand&season=${x.season}`}>See tiebreakers ›</Link></div>
     </div>
   );
 }

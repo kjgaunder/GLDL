@@ -1,9 +1,13 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { PREFACE, rulebookByVersion, type Block, type Rule } from '../data/rulebook';
 import { asset } from '../components/ui';
 import { RuleVisual } from './RuleVisuals';
 import { KEYWORDS, PLAIN, QUICK } from '../data/ruleGuide';
+import { Embedded, usePageTab } from '../components/nav';
+import { Skeleton } from '../components/kit';
+// the scoring sandbox (fourth round of combining): test a scoring rule change on past games, next to the rules
+const ScoringSandbox = lazy(() => import('./ScoringSandbox'));
 
 function hl(text: string, q: string): ReactNode {
   if (!q) return text;
@@ -52,6 +56,15 @@ export default function Rules() {
     return new Set(rb.sections.flatMap((s) => s.rules).filter((r) => (ruleText(r) + ' ' + (ver === '2027' ? `${KEYWORDS[r.id] ?? ''} ${PLAIN[r.id] ?? ''}` : '')).toLowerCase().includes(ql)).map((r) => r.id));
   }, [q, rb, ver]);
   const qq = q.trim().length >= 2 ? q.trim() : '';
+  const [tab, tabBar] = usePageTab([{ key: 'book', label: 'Rulebook' }, { key: 'sandbox', label: 'Scoring sandbox' }]);
+  if (tab === 'sandbox' && !id) return (
+    <>
+      <div className="pagehead"><div><div className="eyebrow">League office</div><h1>Rules</h1></div></div>
+      {tabBar}
+      <p className="muted small" style={{ margin: '0 0 8px' }}>Change one scoring rule and see which past games and standings would change. A preview only: official scores never change.</p>
+      <Embedded name="sbx" tabs><Suspense fallback={<Skeleton rows={6} />}><ScoringSandbox /></Suspense></Embedded>
+    </>
+  );
 
   return (
     <>
@@ -63,6 +76,7 @@ export default function Rules() {
           <button role="tab" aria-selected={ver === '2024'} className={`chip ${ver === '2024' ? 'on' : ''}`} onClick={() => setSp({ v: '2024' }, { replace: true })}>2024 archive</button>
         </div>
       </div>
+      {!id && tabBar}
       {ver === '2026' && (
         <details className="notice" style={{ marginBottom: 12 }}>
           <summary style={{ cursor: 'pointer' }}><b>Archived: 2026–27 Pre-Draft Edition.</b> The league follows the current rulebook, 2026 included. This edition is kept for reference and supplies the 2026 calendar dates. Where it differs from the current rules ›</summary>

@@ -4,7 +4,7 @@
 //    visible (kept in memory only, labeled as such);
 // 3) Demo Mode: simulated snapshots, in memory only.
 import { useEffect, useRef, useState } from 'react';
-import { sb } from './backend';
+import { backendReady, db, loadedDb } from './backend';
 import { sleeper } from './sleeper';
 import { snapFrom, type LTeam, type Snap } from './live';
 import type { Replay } from './liveReplay';
@@ -35,8 +35,10 @@ export function useLiveSnaps(leagueId: string | undefined, week: number, live: b
       try { const r = await sleeper.matchups(leagueId, week, 0, true); push(snapFrom(r.data ?? [], Date.now())); setError(null); } catch (e) { setError(String((e as Error).message ?? e)); }
     };
     const startBrowser = () => { setSource('browser'); void poll(); if (live) timer = setInterval(poll, 30_000); };
-    let channel: ReturnType<NonNullable<typeof sb>['channel']> | undefined;
+    let channel: ReturnType<Awaited<ReturnType<typeof db>>['channel']> | undefined;
     (async () => {
+      const sb = backendReady ? await db().catch(() => null) : null;
+      if (stop) return;
       if (sb) {
         const { data, error: err } = await sb.from('live_snapshots').select('taken_at, body').eq('league_id', leagueId).eq('week', week).order('taken_at').limit(3000);
         if (stop) return;
@@ -57,7 +59,7 @@ export function useLiveSnaps(leagueId: string | undefined, week: number, live: b
       }
       startBrowser();
     })();
-    return () => { stop = true; if (timer) clearInterval(timer); if (channel) void sb?.removeChannel(channel); };
+    return () => { stop = true; if (timer) clearInterval(timer); if (channel) void loadedDb()?.removeChannel(channel); };
   }, [leagueId, week, live, enabled, useReplay, replay]); // a new replay builder (e.g. once player teams load) rebuilds
   return { snaps, source, error, updated, labels };
 }

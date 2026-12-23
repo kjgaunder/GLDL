@@ -1,4 +1,5 @@
-import { dp } from '../lib/format';
+import { useTabParam, type Params } from '../components/nav';
+import { num } from '../lib/format';
 import { Link } from 'react-router-dom';
 import { useMemo } from 'react';
 import { useAll, usePlayers, useSeasonParam } from './exploreData';
@@ -18,7 +19,8 @@ const rec = (w: number, l: number, t = 0) => `${w}–${l}${t ? `–${t}` : ''}`;
 export default function WhatIfPage() {
   const all = useAll(); const players = usePlayers();
   const { season, sp, set } = useSeasonParam(all.data);
-  const tab = (sp.get('tab') ?? 'swap') as Tab;
+  const tabKey = useTabParam(); // its own key when the What if page hosts it alongside the other what-ifs
+  const tab = (sp.get(tabKey) ?? 'swap') as Tab;
   const format = (sp.get('format') ?? 'actual') as Format;
   const sd = all.data?.seasons.find((s) => s.season === season);
   const sg = all.data?.raw[season];
@@ -50,7 +52,7 @@ export default function WhatIfPage() {
 
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow">What If</div><h1>What If</h1></div><DataStatus states={[all]} /></div>
+      <div className="pagehead"><div><div className="eyebrow">{season ? `${season} season` : "History"}</div><h1>What If</h1></div><DataStatus states={[all]} /></div>
       <div className="chips" style={{ alignItems: 'center' }}>
         <select aria-label="Season" value={season} onChange={(e) => setP('season', e.target.value)}>{all.data?.seasons.map((s) => <option key={s.season}>{s.season}</option>)}</select>
         {tab !== 'schedules' && tab !== 'swap' && <select aria-label="Playoff format" value={format} onChange={(e) => setP('format', e.target.value === 'actual' ? null : e.target.value)}>
@@ -58,7 +60,7 @@ export default function WhatIfPage() {
         </select>}
       </div>
       <div className="chips" role="tablist" aria-label="Scenario" style={{ marginTop: 6 }}>
-        {TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => setP('tab', k === 'swap' ? null : k)}>{l}</button>)}
+        {TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => setP(tabKey, k === 'swap' ? null : k)}>{l}</button>)}
       </div>
       <div style={{ height: 8 }} />
       {tab === 'schedules' ? <WhatIf embedded /> : !base ? <Skeleton rows={8} /> : !base.games.length ? <div className="card empty">No completed regular-season weeks in {season}.</div> : (
@@ -97,8 +99,8 @@ function Compare({ base, scenario, extra, format, divisional, h2h, nm, team, lab
         { key: 'scen', label: label, num: true, value: (r) => r.S.wins + r.S.ties / 2, render: (r) => <b>{rec(r.S.wins, r.S.losses, r.S.ties)}</b> },
         { key: 'dw', label: 'Change', num: true, value: (r) => r.dw, render: (r) => (r.dw > 0 ? `+${r.dw}` : r.dw || '—') },
         { key: 'seedS', label: 'Seed', num: true, value: (r) => r.seedS, desc: false, render: (r) => <span>{r.seedS}{r.seedS !== r.seedA && <span className="muted"> (was {r.seedA})</span>}</span>, info: format === 'actual' && divisional ? 'Division seed.' : 'Overall rank.' },
-        { key: 'po', label: 'Playoffs', value: (r) => Number(r.inS), render: (r) => (r.inS ? <span className="tag conf">in{!r.inA ? ' · new' : ''}</span> : r.inA ? <span className="tag live">out</span> : <span className="muted">—</span>), info: 'Under the playoff format chosen above. “New” means the team didn’t make it in real life.' },
-        { key: 'pf', label: 'PF', num: true, value: (r) => r.S.pf, render: (r) => r.S.pf.toFixed(dp()), hideMobile: true },
+        { key: 'po', label: 'Playoffs', value: (r) => Number(r.inS), render: (r) => (r.inS ? <span className="tag conf"> in{!r.inA ? ' · new' : ''}</span> : r.inA ? <span className="tag live"> out</span> : <span className="muted">—</span>), info: 'Under the playoff format chosen above. “New” means the team didn’t make it in real life.' },
+        { key: 'pf', label: 'PF', num: true, value: (r) => r.S.pf, render: (r) => num(r.S.pf), hideMobile: true },
         ...(extraCols ?? []).map((c) => ({ key: c.key, label: c.label, value: (r: typeof rows[number]) => c.value(r.k), info: c.info, hideMobile: true })),
       ]} />
     </>
@@ -124,7 +126,7 @@ function SwapGrid({ games, keys, nm, team }: { games: WGame[]; keys: string[]; n
   );
 }
 
-function OptimalView(p: VProps & { optimal: Map<string, number>; sp: URLSearchParams; setP: (k: string, v: string | null) => void }) {
+function OptimalView(p: VProps & { optimal: Map<string, number>; sp: Params; setP: (k: string, v: string | null) => void }) {
   const who = p.sp.get('who') ?? 'all';
   const scen = withOptimal(p.base.games, p.optimal, who);
   const missing = p.base.games.filter((g) => !p.optimal.has(`${g.week}|${g.a}`) || !p.optimal.has(`${g.week}|${g.b}`)).length;
@@ -155,7 +157,7 @@ function MedianView(p: VProps) {
   );
 }
 
-function FlipView(p: VProps & { sp: URLSearchParams; setP: (k: string, v: string | null) => void }) {
+function FlipView(p: VProps & { sp: Params; setP: (k: string, v: string | null) => void }) {
   const weeks = [...new Set(p.base.games.map((g) => g.week))].sort((a, b) => a - b);
   const week = Number(p.sp.get('fw') ?? weeks[weeks.length - 1]);
   const wk = p.base.games.filter((g) => g.week === week);
@@ -167,7 +169,7 @@ function FlipView(p: VProps & { sp: URLSearchParams; setP: (k: string, v: string
     <>
       <div className="chips" style={{ alignItems: 'center' }}>
         <select aria-label="Week" value={week} onChange={(e) => { p.setP('fw', e.target.value); p.setP('fg', null); }}>{weeks.map((w) => <option key={w} value={w}>Week {w}</option>)}</select>
-        <select aria-label="Game" value={g?.a ?? ''} onChange={(e) => p.setP('fg', e.target.value)}>{wk.map((x) => <option key={x.a} value={x.a}>{p.nm(x.a)} {x.aPts.toFixed(dp())} – {x.bPts.toFixed(dp())} {p.nm(x.b)}</option>)}</select>
+        <select aria-label="Game" value={g?.a ?? ''} onChange={(e) => p.setP('fg', e.target.value)}>{wk.map((x) => <option key={x.a} value={x.a}>{p.nm(x.a)} {num(x.aPts)} – {num(x.bPts)} {p.nm(x.b)}</option>)}</select>
       </div>
       {g && <p className="muted" style={{ fontSize: 13 }}>What if <b>{p.nm(winner === g.a ? g.b : g.a)}</b> had won instead of {p.nm(winner)}? Points stay as scored; only the win and loss change hands. Seeds and playoff spots below are re-worked from there.</p>}
       <Compare {...p} scenario={scen} label="Flipped" />

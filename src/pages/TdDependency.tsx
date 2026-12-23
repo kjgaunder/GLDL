@@ -1,3 +1,4 @@
+import { liveParams } from '../lib/query';
 // Touchdown Dependency: how much each team and player leaned on touchdowns, which wins came from them, who
 // might be due for touchdown regression, and a simulator that removes or re-values touchdowns league-wide.
 import { useMemo, useState } from 'react';
@@ -10,10 +11,10 @@ import { shortTeam, teamPeopleLabel, type Game } from '../lib/model';
 import { fantasyPoints } from '../lib/scoring';
 import { playerTd, simulate, tdKeys, teamTd, TD_GROUP_LABEL, type Change, type TdGroup, type TeamTd } from '../lib/td';
 import { ctxFor, field } from '../lib/replay';
-import { usePageTab } from '../components/nav';
+import { usePageTab, useResetParams } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
-import { margin, rate, whole, pct, plural } from '../lib/format';
+import { margin, rate, whole, pct, plural, scorePair } from '../lib/format';
 
 type Pl = Record<string, import('../lib/sleeper').SPlayer> | undefined;
 const GROUPS: TdGroup[] = ['pass', 'rush', 'rec', 'def'];
@@ -25,9 +26,11 @@ export default function TdDependency() {
   const [me] = useMyPerson();
   const [sp, setSp] = useSearchParams();
   const [tab, bar] = usePageTab([{ key: 'teams', label: 'Teams' }, { key: 'players', label: 'Players' }, { key: 'sim', label: 'Simulator' }, { key: 'how', label: 'How it works' }]);
-  const set = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const reset = useResetParams();
+  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   const seasons = (all.data?.seasons ?? []).filter((s) => all.data!.games.some((g) => g.season === s.season && g.final));
-  const season = sp.get('season') ?? seasons[0]?.season ?? '';
+  // another part of How points were scored can pick All seasons; this part shows one season, so it falls back to the latest
+  const want = sp.get('season'); const season = want && seasons.some((s) => s.season === want) ? want : seasons[0]?.season ?? '';
   const sd = seasons.find((s) => s.season === season);
   const games = useMemo(() => (all.data ? all.data.games.filter((g) => g.season === season && g.final && g.weeks.length === 1) : []), [all.data, season]);
   const weeksAll = [...new Set(games.map((g) => g.weeks[0]))].sort((a, b) => a - b);
@@ -48,7 +51,7 @@ export default function TdDependency() {
       <DataStatus states={[all, players, S]} />
       {bar}
       {tab !== 'how' && <div className="pp-sel">
-        <select aria-label="Season" value={season} onChange={(e) => setSp({ season: e.target.value, tab }, { replace: true })}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
+        <select aria-label="Season" value={season} onChange={(e) => reset({ season: e.target.value, tab })}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
         <select aria-label="From week" value={from} onChange={(e) => set('from', e.target.value)}>{weeksAll.map((w) => <option key={w} value={w}>From week {w}</option>)}</select>
         <select aria-label="To week" value={to} onChange={(e) => set('to', e.target.value)}>{weeksAll.filter((w) => w >= from).map((w) => <option key={w} value={w}>To week {w}</option>)}</select>
         {tab === 'players' && <select aria-label="Position" value={sp.get('pos') ?? ''} onChange={(e) => set('pos', e.target.value || null)}><option value="">All positions</option>{['QB', 'RB', 'WR', 'TE', 'DEF'].map((p) => <option key={p}>{p}</option>)}</select>}
@@ -65,7 +68,7 @@ export default function TdDependency() {
   );
 }
 
-function Head() { return <div className="pagehead"><div><div className="eyebrow"><Link to="/explore/power">League analytics</Link></div><h1>Touchdown dependency</h1></div></div>; }
+function Head() { return <div className="pagehead"><div><div className="eyebrow"><Link to="/teams?tab=power">League analytics</Link></div><h1>Touchdown dependency</h1></div></div>; }
 
 function Teams({ rows, sd, me, sel, setSel }: { rows: TeamTd[]; sd: import('../lib/model').SeasonData; me: string | null; sel: string | null; setSel: (v: string) => void }) {
   const [sort, setSort] = useState<'share' | 'td' | 'count' | 'without' | 'wins'>('share');
@@ -74,7 +77,6 @@ function Teams({ rows, sd, me, sel, setSel }: { rows: TeamTd[]; sd: import('../l
   const sorted = [...rows].sort((a, b) => (asc ? -1 : 1) * (v(b) - v(a)));
   const t = rows.find((r) => String(r.rosterId) === sel) ?? rows.find((r) => me && r.people.includes(me)) ?? sorted[0];
   if (!rows.length) return <div className="card empty">No lineups with stats in these weeks.</div>;
-  const maxShare = Math.max(...t.weeks.map((w) => (w.pts ? w.td.pts / w.pts : 0)), 0.01);
   return (
     <>
       <div className="sob-h"><h2 className="ww-h">League ranking</h2><span><select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as 'share')}><option value="share">% of points from TDs</option><option value="td">TD points</option><option value="count">Touchdowns</option><option value="without">Average without TDs</option><option value="wins">Wins from TDs</option></select> <button className="chip" onClick={() => setAsc(!asc)} aria-label="Reverse order">{asc ? '▲' : '▼'}</button></span></div>
@@ -82,18 +84,27 @@ function Teams({ rows, sd, me, sel, setSel }: { rows: TeamTd[]; sd: import('../l
         <div className="sob-row hd td5" role="row"><span>Team</span><span>TDs</span><span>TD pts</span><span>Share</span></div>
         {sorted.map((r) => <button key={r.rosterId} role="row" className={`sob-row td5 ${t === r ? 'sel' : ''}`} onClick={() => setSel(String(r.rosterId))}><span><b>{teamPeopleLabel(r.people)}</b><small>No. {r.rank} most dependent</small></span><span>{r.td.count}</span><span>{whole(r.td.pts)}</span><span>{pct(r.share)}</span></button>)}
       </div>
-      <div className="card sob-detail">
-        <h3>{teamPeopleLabel(t.people)}</h3>
-        <div className="lk-cards"><div><b>{whole(t.avgWith)}</b><span>avg a week</span></div><div><b>{whole(t.avgWithout)}</b><span>without TDs</span></div><div><b>{rate(t.tdPerWeek)}</b><span>TDs a week</span></div></div>
-        <div className="dna-bar">{GROUPS.filter((g) => t.td.by[g].pts > 0).map((g) => <i key={g} className={`td-${g}`} style={{ width: `${(t.td.by[g].pts / t.td.pts) * 100}%` }} title={TD_GROUP_LABEL[g]} />)}</div>
-        <div className="dna-key">{GROUPS.filter((g) => t.td.by[g].count > 0).map((g) => <span key={g}><i className={`td-${g}`} />{TD_GROUP_LABEL[g]} <b>{t.td.by[g].count}</b> ({whole(t.td.by[g].pts)} pts)</span>)}</div>
-        <p className="sob-say">{t.tdWins ? `${t.tdWins} win${t.tdWins === 1 ? '' : 's'} came from touchdowns: take every touchdown away from both lineups and ${t.tdWins === 1 ? 'it becomes a loss' : 'they become losses'}.` : 'No win depended on touchdowns.'}</p>
-        <h4>Week by week: share of points from TDs</h4>
-        <div className="rc-chart" role="img" aria-label="Share of points from touchdowns each week">{t.weeks.map((w) => <div key={w.week} title={`Week ${w.week}: ${pct(w.pts ? w.td.pts / w.pts : 0)} (${whole(w.td.pts)} of ${whole(w.pts)})`}><span style={{ height: `${((w.pts ? w.td.pts / w.pts : 0) / maxShare) * 100}%` }} className={w.won ? 'new' : ''} /><small>{w.week}</small></div>)}</div>
-        <div className="dna-key"><span><i className="o-trade" />Win</span><span><i className="o-draft" />Loss</span></div>
-      </div>
+      <TdTeamDetail t={t} />
       <p className="small muted">Starters only, regular season and playoffs. Weeks in {sd.season} without Sleeper stats are left out.</p>
     </>
+  );
+}
+
+/** One team's touchdown dependence: averages with and without TDs, where the TDs came from, wins that depended on
+ *  them, and the share week by week (also shown on the team page). */
+export function TdTeamDetail({ t, head = true }: { t: TeamTd; head?: boolean }) {
+  const maxShare = Math.max(...t.weeks.map((w) => (w.pts ? w.td.pts / w.pts : 0)), 0.01);
+  return (
+    <div className="card sob-detail">
+      {head && <h3>{teamPeopleLabel(t.people)}</h3>}
+      <div className="lk-cards"><div><b>{whole(t.avgWith)}</b><span>avg a week</span></div><div><b>{whole(t.avgWithout)}</b><span>without TDs</span></div><div><b>{rate(t.tdPerWeek)}</b><span>TDs a week</span></div></div>
+      <div className="dna-bar">{GROUPS.filter((g) => t.td.by[g].pts > 0).map((g) => <i key={g} className={`td-${g}`} style={{ width: `${(t.td.by[g].pts / t.td.pts) * 100}%` }} title={TD_GROUP_LABEL[g]} />)}</div>
+      <div className="dna-key">{GROUPS.filter((g) => t.td.by[g].count > 0).map((g) => <span key={g}><i className={`td-${g}`} />{TD_GROUP_LABEL[g]} <b>{t.td.by[g].count}</b> ({whole(t.td.by[g].pts)} pts)</span>)}</div>
+      <p className="sob-say">{t.tdWins ? `${t.tdWins} win${t.tdWins === 1 ? '' : 's'} came from touchdowns: take every touchdown away from both lineups and ${t.tdWins === 1 ? 'it becomes a loss' : 'they become losses'}.` : 'No win depended on touchdowns.'}</p>
+      <h4>Week by week: share of points from TDs</h4>
+      <div className="rc-chart" role="img" aria-label="Share of points from touchdowns each week">{t.weeks.map((w) => <div key={w.week} title={`Week ${w.week}: ${pct(w.pts ? w.td.pts / w.pts : 0)} (${whole(w.td.pts)} of ${whole(w.pts)})`}><span style={{ height: `${((w.pts ? w.td.pts / w.pts : 0) / maxShare) * 100}%` }} className={w.won ? 'new' : ''} /><small>{w.week}</small></div>)}</div>
+      <div className="dna-key"><span><i className="o-trade" />Win</span><span><i className="o-draft" />Loss</span></div>
+    </div>
   );
 }
 
@@ -164,9 +175,9 @@ function Sim({ games, raw, stats, scoring, keys, sd, allGames, players, weeks }:
         </div>
         {fields ? (() => { const ins = [...fields.b.inKeys].filter((k) => !fields.a.inKeys.has(k)), outs = [...fields.a.inKeys].filter((k) => !fields.b.inKeys.has(k)); return <p className="sob-say">{ins.length ? `Playoffs: ${ins.map((k) => shortTeam(sd.teams.find((t) => t.key === k)!.people)).join(', ')} in; ${outs.map((k) => shortTeam(sd.teams.find((t) => t.key === k)!.people)).join(', ')} out.` : 'Same playoff teams.'}</p>; })() : <p className="small muted">Playoff spots are checked when the range covers the whole finished regular season (weeks 1–{regW}).</p>}
         <h3 className="ci-bh">Games that flip</h3>
-        {!flips.length ? <div className="card empty">No winner changes.</div> : <div className="card nm-lgl">{flips.map((g) => <div key={g.id} className="nm-lg"><span><b>Week {g.week}: {shortTeam(sd.teams.find((t) => t.rosterId === g.a)!.people)} vs {shortTeam(sd.teams.find((t) => t.rosterId === g.b)!.people)}</b><small>{whole(g.cur[0])}–{whole(g.cur[1])} → {margin(g.test[0])}–{margin(g.test[1])}</small></span><span /><em>{nm(g.test[0] > g.test[1] ? g.a : g.b).split(' ')[0]}</em></div>)}</div>}
+        {!flips.length ? <div className="card empty">No winner changes.</div> : <div className="card nm-lgl">{flips.map((g) => <div key={g.id} className="nm-lg"><span><b>Week {g.week}: {shortTeam(sd.teams.find((t) => t.rosterId === g.a)!.people)} vs {shortTeam(sd.teams.find((t) => t.rosterId === g.b)!.people)}</b><small>{scorePair(g.cur[0], g.cur[1])} → {scorePair(g.test[0], g.test[1])}</small></span><span /><em>{nm(g.test[0] > g.test[1] ? g.a : g.b).split(' ')[0]}</em></div>)}</div>}
       </>}
-      <p className="small muted">Want to test any other rule? <Link to="/sandbox">Scoring sandbox ›</Link></p>
+      <p className="small muted">Want to test any other rule? <Link to="/rules?tab=sandbox">Scoring sandbox ›</Link></p>
     </>
   );
 }

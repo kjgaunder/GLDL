@@ -1,3 +1,4 @@
+import { HISTORY } from '../data/history';
 // One row per team per season, used by Championship DNA, Championship Graveyard, Carry Index, Heartbreak
 // and Villains, so the same record, seed, scoring and playoff result appear everywhere.
 import { optimalLineup } from './analytics';
@@ -56,7 +57,7 @@ export function teamSeasons(seasons: SeasonData[], games: Game[], raw: Record<st
       const lost = myRace.find((g) => g.final && g.winner && g.winner !== 'tie' && (g.winner === 'a' ? g.b : g.a).key === t.key) ?? null;
       let finish: Finish;
       if (!playoffKeys.has(t.key)) finish = complete || race.length ? 'missed' : 'inprogress';
-      else if (title?.final && (title.winner === 'a' ? title.a : title.b).key === t.key) finish = 'champion';
+      else if (title?.final && ((title.winner === 'a' ? title.a : title.b).key === t.key || coChampion(sd.season, t.people))) finish = 'champion';
       else if (lost) finish = isTitleGame(lost) ? 'runnerup' : /semifinal|final round/i.test(lost.label ?? '') && !/quarter/i.test(lost.label ?? '') ? 'semifinal' : 'firstround';
       else finish = 'inprogress';
       const s = seedOf.get(t.key);
@@ -98,8 +99,12 @@ export function strength(rows: TeamSeason[]) {
   return out;
 }
 
-export interface TitleRun { season: string; game: Game; champ: Game['a']; runner: Game['a']; starters: { pid: string; pts: number }[]; runnerStarters: { pid: string; pts: number }[] }
+export interface TitleRun { co?: boolean; season: string; game: Game; champ: Game['a']; runner: Game['a']; starters: { pid: string; pts: number }[]; runnerStarters: { pid: string; pts: number }[] }
 /** Every finished title game with the starters (and points) of both teams, summed over two-week finals. */
+/** True when the league's history recognizes this losing finalist as a champion too (2022). */
+export function coChampion(season: string, people: string[]) {
+  return (HISTORY.find((h) => h.season === season)?.champions.length ?? 0) > 1 && !!HISTORY.find((h) => h.season === season)?.champions.some((c) => c.people.some((p) => people.includes(p)));
+}
 export function titleRuns(games: Game[], raw: Record<string, { raw: Record<number, SMatchup[]> }>): TitleRun[] {
   return games.filter((g) => isTitleGame(g) && g.final && g.winner && g.winner !== 'tie').map((g) => {
     const champ = g.winner === 'a' ? g.a : g.b, runner = g.winner === 'a' ? g.b : g.a;
@@ -108,8 +113,10 @@ export function titleRuns(games: Game[], raw: Record<string, { raw: Record<numbe
       for (const w of g.weeks) { const x = raw[g.season]?.raw[w]?.find((y) => y.roster_id === rid); for (const p of x?.starters ?? []) if (p && p !== '0') m.set(p, (m.get(p) ?? 0) + (x?.players_points?.[p] ?? 0)); }
       return [...m].map(([pid, pts]) => ({ pid, pts })).sort((a, b) => b.pts - a.pts);
     };
-    return { season: g.season, game: g, champ, runner, starters: lineup(champ.rosterId), runnerStarters: lineup(runner.rosterId) };
-  }).sort((a, b) => b.season.localeCompare(a.season));
+    const run: TitleRun = { season: g.season, game: g, champ, runner, starters: lineup(champ.rosterId), runnerStarters: lineup(runner.rosterId) };
+    // a recognized co-champion (2022: Damar Hamlin designation) gets a title run of its own
+    return coChampion(g.season, runner.people) ? [run, { ...run, co: true, champ: runner, runner: champ, starters: run.runnerStarters, runnerStarters: run.starters }] : [run];
+  }).flat().sort((a, b) => b.season.localeCompare(a.season));
 }
 
 export interface Ring { pid: string; titles: { season: string; people: string[]; pts: number; finalWeeks: number[] }[]; managers: number; finals: number }
