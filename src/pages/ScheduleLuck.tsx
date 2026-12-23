@@ -1,5 +1,6 @@
 // Schedule luck: actual vs expected wins, record with every other manager's schedule, the toughest break,
 // a week-by-week breakdown, league ranks and how it's worked out.
+import { ScheduleNote } from '../components/SeasonAgain';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAll } from './exploreData';
@@ -49,8 +50,9 @@ export default function ScheduleLuck() {
         <div className="pp-sel">
           {on('mine') && <select aria-label="Manager" value={focus} onChange={(e) => set('team', e.target.value)}>{keys.map((k) => <option key={k} value={k}>{nm(k)}</option>)}</select>}
           <select aria-label="Weeks" value={upTo} onChange={(e) => set('upto', e.target.value)}>{Array.from({ length: lastWeek }, (_, i) => lastWeek - i).map((w) => <option key={w} value={w}>Weeks 1–{w}</option>)}</select>
-          <select aria-label="Expected wins from" value={mode} onChange={(e) => set('exp', e.target.value === 'median' ? 'median' : null)}><option value="allplay">Expected: all-play</option><option value="median">Expected: vs median</option></select>
+          <select aria-label="Expected wins from" value={mode} onChange={(e) => set('exp', e.target.value === 'median' ? 'median' : null)}><option value="allplay">vs everyone</option><option value="median">vs the median</option></select>
         </div>
+        <ScheduleNote season={season} rid={on('mine') ? tm(focus).rosterId : undefined} />
         {panel('mine', <Mine rows={rows} focus={focus} nm={nm} short={(k) => shortTeam(tm(k).people)} games={games} upTo={upTo} season={season} mode={mode} set={set} />, false, `${nm(focus)}’s schedule luck`)}
         {panel('ranks', <Ranks rows={rows} nm={nm} games={games} upTo={upTo} keys={keys} open={(k) => S.show({ team: k }, 'mine')} />)}
       </>}
@@ -88,11 +90,11 @@ function Mine({ rows, focus, nm, short, games, upTo, season, mode, set }: { rows
     <>
       <div className="lk-cards"><div><span>Actual wins</span><b>{r.wins + r.ties / 2}</b></div><div><span>Expected</span><b>{one(r.exp)}</b></div><div className={r.luck > 0.05 ? 'up' : r.luck < -0.05 ? 'dn' : ''}><span>Luck</span><b>{sg(r.luck)}</b></div></div>
       <p className="small">{Math.abs(r.luck) < 0.5 ? `${first}’s record is about what the scores earned.` : r.luck > 0 ? `${first} has ${one(r.luck)} more wins than the scores earned: good schedule luck.` : `${first} has ${one(-r.luck)} fewer wins than the scores earned: bad schedule luck.`} {better === 0 ? 'No other schedule would have done better.' : `${better} of the other ${rows.length - 1} schedules would have given a better record.`}</p>
-      <h2 className="ww-h">Wins by schedule</h2>
+      <h2 className="ww-h">With each team’s schedule</h2>
       <div className="card lk-sched">
         {shown.map((s) => { const v = s.rec.w + s.rec.t / 2; return (
           <button key={s.k} className={`lk-bar ${s.k === focus ? 'me' : ''}`} onClick={() => set('team', s.k)} title={`Open ${nm(s.k)}’s luck`}>
-            <span>{s.k === focus ? `${first}’s schedule` : `${short(s.k)}’s schedule`}</span><i style={{ width: `${(v / maxV) * 100}%` }} /><b>{rec(s.rec)}</b>
+            <span>{s.k === focus ? 'The real one' : short(s.k)}</span><i style={{ width: `${(v / maxV) * 100}%` }} /><b>{rec(s.rec)}</b>
           </button>); })}
         <div className="lk-note">Same weekly scores, different opponents.{!allSched && rows.length > shown.length && <> <button className="linkbtn" onClick={() => setAllSched(true)}>See all {rows.length} schedules ›</button></>}</div>
       </div>
@@ -125,7 +127,7 @@ function Ranks({ rows, nm, games, upTo, keys, open }: { rows: LuckRow[]; nm: (k:
         { key: 'range', label: 'Wins, best–worst schedule', num: true, value: (x) => x.best - x.worst, render: (x) => `${x.best}–${x.worst}`, hideMobile: true, info: 'Most and fewest wins this team’s scores get across all ten schedules (its own included).' },
         { key: 'ppg', label: 'Avg rank', num: true, value: (x) => -(x.r.weeks.reduce((s, w) => s + w.rank, 0) / Math.max(1, x.r.weeks.length)), render: (x) => fx(avgRank(x.r), dr), hideMobile: true, info: 'Average weekly scoring rank (1 = top score that week).' },
       ]} />
-      <p className="muted small">Luck = actual wins − expected wins. Positive means the schedule helped. Tap a manager for their full breakdown.</p>
+      <p className="muted small">Luck = actual wins − expected wins. Positive means the schedule helped. Tap a manager for the full breakdown.</p>
     </>
   );
 }
@@ -138,7 +140,8 @@ function How({ mode }: { mode: ExpMode }) {
       <p><b>Vs median</b>: each week you get 1 expected win for beating the league median score (the middle of all ten), ½ for matching it, 0 below it. It’s here for comparison; every other luck number on the site uses all-play.</p>
       <h3>Luck</h3>
       <p>Actual wins minus expected wins. +2.0 means two more wins than your scores earned, because you kept drawing opponents on bad weeks.</p>
-      <h3>Wins by schedule</h3>
+      <p>This counts every team every week. The 10,000 schedules on team and season pages count only ones that could really have happened: Week 1’s rivalry games stay put and division opponents come up twice. The two can differ by about a win.</p>
+      <h3>With each team’s schedule</h3>
       <p>Your real weekly scores played against another manager’s opponents. In the week you two met, you play them instead. Your own row is your real record.</p>
       <h3>Toughest break</h3>
       <p>The loss where your score ranked highest in the league that week; the luckiest win is the win where it ranked lowest.</p>

@@ -11,17 +11,17 @@ import { sleeper } from '../lib/sleeper';
 import { backendReady, db, api } from '../lib/backend';
 import { useMyPerson } from '../lib/gameday';
 import { playerName, playerPositions } from '../lib/allData';
-import { DIVISIONAL_FROM, personName, shortTeam, standings, teamPeopleLabel, type SeasonData } from '../lib/model';
+import { DIVISIONAL_FROM, shortTeam, standingsAt, teamPeopleLabel, type SeasonData } from '../lib/model';
 import { isFuture, knownGames, knownMoves, leadersAt, picksAt, powerAt, recordsAt, rosterAt, weekForDate, type Point, type Src } from '../lib/timeMachine';
 import { teamSeasons, FINISH_LABEL } from '../lib/seasonTeams';
 import { rulesForSeason } from '../data/seasonRules';
 import { draftedMap } from '../lib/values';
 import { parsePick } from '../lib/moves';
-import { gameHref } from '../lib/gameLink';
+import { gameHref } from '../lib/games';
 import { usePageTab } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
-import { margin, vsScore, whole, scorePair, scoreLine } from '../lib/format';
+import { ordinal, margin, vsScore, whole, scorePair, scoreLine } from '../lib/format';
 
 type Pl = Record<string, import('../lib/sleeper').SPlayer> | undefined;
 const SRC_LABEL: Record<Src, string> = { verified: 'Verified', reconstructed: 'Reconstructed', estimated: 'Estimated', unavailable: 'Unavailable' };
@@ -52,11 +52,11 @@ export default function TimeMachine() {
   const team = sd.teams.find((t) => t.rosterId === Number(sp.get('team'))) ?? sd.teams.find((t) => me && t.people.includes(me)) ?? sd.teams[0];
   return (
     <>
-      <div className="tm-banner" role="status"><span>⏱ Time Machine · <b>{pName(P)}</b>{sp.get('date') ? ` · ${sp.get('date')}` : ''} · spoilers {spoil ? 'on' : 'off'}</span><Link to="/">Return to present</Link></div>
+      <div className="tm-banner" role="status"><span>⏱ <span className="tm-long">Time Machine · </span><b>{pName(P)}</b><span className="tm-long">{sp.get('date') ? ` · ${sp.get('date')}` : ''} · spoilers {spoil ? 'on' : 'off'}</span></span><Link to="/">Back to today</Link></div>
       <Head />
       <DataStatus states={[V.all, V.moves, V.players]} />
       <div className="tm-ctl">
-        <select aria-label="Season" value={season} onChange={(e) => setSp({ season: e.target.value, week: '0', tab }, { replace: true })}>{seasons.map((s) => <option key={s} value={s}>{s}</option>)}</select>
+        <select aria-label="Season" value={season} onChange={(e) => setSp({ season: e.target.value, week: '0', tab }, { replace: true })}>{[...seasons].reverse().map((s) => <option key={s} value={s}>{s}</option>)}</select>
         <select aria-label="Week" value={week} onChange={(e) => set('week', e.target.value)}><option value={0}>Before Week 1</option>{Array.from({ length: maxW }, (_, i) => i + 1).map((w) => <option key={w} value={w}>Week {w}</option>)}</select>
         <div className="seg"><button className={edge === 'start' ? 'on' : ''} onClick={() => set('edge', 'start')}>Start of week</button><button className={edge === 'end' ? 'on' : ''} onClick={() => set('edge', null)}>End of week</button></div>
         <input type="date" aria-label="Go to a date" value={sp.get('date') ?? ''} onChange={(e) => e.target.value && goDate(e.target.value)} />
@@ -78,7 +78,7 @@ function Head() { return <div className="pagehead"><div><div className="eyebrow"
 function LeagueTab({ sd, P, all, wr, players, spoil, sched }: { sd: SeasonData; P: Point; all: NonNullable<ReturnType<typeof useValues>['all']['data']>; wr: import('../lib/moves').WeekRoster[]; players: Pl; spoil: boolean; sched: import('../lib/sleeper').SGame[] | null }) {
   const games = knownGames(all.games, P);
   const reg = games.filter((g) => g.type === 'regular');
-  const st = standings(sd.teams, reg);
+  const st = standingsAt(sd.teams, reg);
   const div = Number(P.season) >= DIVISIONAL_FROM;
   const rec = (k: string) => { let w = 0, l = 0, t = 0, pf = 0; for (const g of reg) { const me = g.a.key === k ? g.a : g.b.key === k ? g.b : null; if (!me) continue; const op = me === g.a ? g.b : g.a; pf += me.points; if (me.points > op.points) w++; else if (me.points < op.points) l++; else t++; } return { w, l, t, pf }; };
   const thisWeek = all.games.filter((g) => g.season === P.season && g.weeks.includes(P.week));
@@ -86,7 +86,6 @@ function LeagueTab({ sd, P, all, wr, players, spoil, sched }: { sd: SeasonData; 
   const leaders = leadersAt(wr, P);
   const R = recordsAt(all.games, P);
   const champ = spoil ? memoOn([sd, all], 'tsNoPos', () => teamSeasons([sd], all.games, all.raw, () => [])).find((t) => t.finish === 'champion') : null;
-  const nm = (k: string) => teamPeopleLabel(sd.teams.find((t) => t.key === k)?.people ?? []);
   const posOf = (p: string) => (/^[A-Z]{2,3}$/.test(p) ? 'DEF' : playerPositions(players, p)[0] ?? '');
   const book = rulesForSeason(P.season).book;
   const playoffStart = sd.league.settings.playoff_week_start || 15;
@@ -98,18 +97,16 @@ function LeagueTab({ sd, P, all, wr, players, spoil, sched }: { sd: SeasonData; 
         <div key={i} className="card sob-table" role="table">
           {div && <div className="sob-row hd tm4"><span>Division {i + 1}</span><span /><span /><span /></div>}
           <div className="sob-row hd tm4" role="row"><span>Team</span><span>W–L</span><span>PF</span><span>All-play</span></div>
-          {rows.map((r) => { const x = rec(r.team.key); const p = pw.find((y) => y.t.key === r.team.key)!; return <div key={r.team.key} role="row" className="sob-row tm4"><span><b>{r.rank}. {teamPeopleLabel(r.team.people)}</b><small>{r.team.teamName}</small></span><span>{x.w}–{x.l}{x.t ? `–${x.t}` : ''}</span><span>{whole(x.pf)}</span><span>{Math.round(p.ap * 100)}%</span></div>; })}
+          {rows.map((r) => { const x = rec(r.team.key); const p = pw.find((y) => y.t.key === r.team.key)!; return <div key={r.team.key} role="row" className="sob-row tm4"><span><b>{r.rank}. {shortTeam(r.team.people)}</b><small>{r.team.teamName}</small></span><span>{x.w}–{x.l}{x.t ? `–${x.t}` : ''}</span><span>{whole(x.pf)}</span><span>{reg.length ? <>{Math.round(p.ap * 100)}%<small>{ordinal(pw.indexOf(p) + 1)}</small></> : '—'}</span></div>; })}
         </div>))}
+      {reg.length > 0 && <p className="small muted">All-play is the share of the league he’d outscored so far, and where that ranked: the power ranking at this point.</p>}
       {!reg.length && <p className="small muted">No games played yet at this point.</p>}
       <h2 className="ww-h">Week {P.week || 1} matchups {P.edge === 'end' && P.week ? <Badge s="verified" /> : null}</h2>
-      {!thisWeek.length ? <div className="card empty">No GLDL games that week.</div> : <div className="card nm-lgl">{thisWeek.map((g) => <Link key={g.id} to={gameHref(g, all.raw[P.season]?.raw)} className="nm-lg"><span><b>{shortTeam(g.a.people)} vs {shortTeam(g.b.people)}</b><small>{g.type === 'regular' ? 'Regular season' : g.label}</small></span><span /><em>{P.edge === 'end' && P.week && g.final ? `${vsScore(g.a.points, g.b.points)}–${vsScore(g.b.points, g.a.points)}` : 'Not played yet'}</em></Link>)}</div>}
+      {!thisWeek.length ? <div className="card empty">No GLDL games that week.</div> : <div className="card nm-lgl">{thisWeek.map((g) => <Link key={g.id} to={gameHref(g)} className="nm-lg"><span><b>{shortTeam(g.a.people)} vs {shortTeam(g.b.people)}</b><small>{g.type === 'regular' ? 'Regular season' : g.label}</small></span><span /><em>{P.edge === 'end' && P.week && g.final ? `${vsScore(g.a.points, g.b.points)}–${vsScore(g.b.points, g.a.points)}` : 'Not played yet'}</em></Link>)}</div>}
       {P.week >= playoffStart && <p className="small"><Link to={`/league?tab=bracket&season=${P.season}`}>Bracket ›</Link> (shows the finished bracket; results after this week are spoilers)</p>}
       {P.week > 0 && P.week < playoffStart && <p className="small"><Link to={`/league?tab=picture&season=${P.season}&week=${P.edge === 'end' ? P.week + 1 : P.week}`}>Playoff picture as of this week ›</Link> <Badge s="reconstructed" /></p>}
-      <h2 className="ww-h">Power ranking <Badge s="reconstructed" /></h2>
-      <div className="card nm-lgl">{pw.slice(0, 10).map((x, i) => <div key={x.t.key} className="nm-lg"><span><b>{i + 1}. {nm(x.t.key)}</b><small>{whole(x.ppg)} a week</small></span><span /><em>{Math.round(x.ap * 100)}%</em></div>)}</div>
-      <p className="small muted">By all-play record through this point, then points. No later games are used.</p>
       <h2 className="ww-h">Scoring leaders <Badge s="verified" /></h2>
-      {!leaders.length ? <div className="card empty">No games yet.</div> : <div className="grid g2">{['QB', 'RB', 'WR', 'TE'].map((pos) => <div key={pos}><h3 className="ci-bh">{pos}</h3><div className="card nm-lgl">{leaders.filter((x) => posOf(x.pid) === pos).slice(0, 3).map((x) => <div key={x.pid} className="nm-lg"><span><b>{playerName(players, x.pid)}</b><small>{shortTeam(sd.teams.find((t) => t.rosterId === x.roster)?.people ?? [])}</small></span><span /><em>{whole(x.pts)}</em></div>)}</div></div>)}</div>}
+      {!leaders.length ? <div className="card empty">No games yet.</div> : <ul className="vml">{['QB', 'RB', 'WR', 'TE'].flatMap((pos) => leaders.filter((x) => posOf(x.pid) === pos).slice(0, 2).map((x) => <li key={x.pid}><span className="who" style={{ textAlign: 'left' }}><span className={`pos ${pos}`}>{pos}</span><Link to={`/explore/player/${x.pid}`}>{playerName(players, x.pid)}</Link></span><span>{shortTeam(sd.teams.find((t) => t.rosterId === x.roster)?.people ?? [])}, <b>{whole(x.pts)}</b></span></li>))}</ul>}
       <h2 className="ww-h">League records by then <Badge s="verified" /></h2>
       <div className="nm-kv">
         {R.top && <><span>Highest score</span><b>{whole(R.top.s.points)} · {shortTeam(R.top.s.people)}, {R.top.g.season} Wk {R.top.g.weeks[0]}</b></>}
@@ -119,8 +116,7 @@ function LeagueTab({ sd, P, all, wr, players, spoil, sched }: { sd: SeasonData; 
       </div>
       <h2 className="ww-h">Rules and owners</h2>
       <div className="nm-kv"><span>Rulebook in force</span><b><Link to={`/rules?book=${book}`}>{book} rulebook</Link> <Badge s="verified" /></b><span>Teams</span><b>{sd.teams.length}, {sd.league.settings.playoff_teams ?? '—'} make the playoffs</b><span>NFL schedule</span><b>{sched ? 'Loaded' : 'Not loaded'}</b></div>
-      <div className="card nm-lgl">{sd.teams.map((t) => <div key={t.key} className="nm-lg"><span><b>{t.teamName}</b><small>{t.people.map(personName).join(' & ')}</small></span><span /><Badge s="verified" /></div>)}</div>
-      <p className="small muted">Team names are as Sleeper last recorded them for that season. Owners are that season’s managers.</p>
+      <p className="small muted">Team names above are as Sleeper last recorded them for that season.</p>
     </>
   );
 }
@@ -161,7 +157,7 @@ function TeamTab({ sd, P, all, M, players, spoil, rid, setTeam, date }: { sd: Se
         <span>Historical values</span><b>{date && date >= '2026-12-20' ? <button className="linkish" onClick={() => void loadVals()}>{vals ? 'Loaded' : 'Load values on this date'}</button> : <>Unavailable before Dec 20, 2026 <Badge s="unavailable" /></>}</b>
       </div>
       <h3 className="ci-bh">Results so far</h3>
-      <div className="card nm-lgl">{games.map((g) => { const me = g.a.rosterId === rid ? g.a : g.b, op = me === g.a ? g.b : g.a; return <Link key={g.id} to={gameHref(g, all.raw[P.season]?.raw)} className="nm-lg"><span><b>{g.type === 'regular' ? `Week ${g.weeks[0]}` : g.label} vs {shortTeam(op.people)}</b></span><span /><em className={me.points > op.points ? 'up' : 'down'}>{vsScore(me.points, op.points)}–{vsScore(op.points, me.points)}</em></Link>; })}{!games.length && <div className="nm-lg"><span>None yet</span></div>}</div>
+      <div className="card nm-lgl">{games.map((g) => { const me = g.a.rosterId === rid ? g.a : g.b, op = me === g.a ? g.b : g.a; return <Link key={g.id} to={gameHref(g)} className="nm-lg"><span><b>{g.type === 'regular' ? `Week ${g.weeks[0]}` : g.label} vs {shortTeam(op.people)}</b></span><span /><em className={me.points > op.points ? 'up' : 'down'}>{vsScore(me.points, op.points)}–{vsScore(op.points, me.points)}</em></Link>; })}{!games.length && <div className="nm-lg"><span>None yet</span></div>}</div>
       <h3 className="ci-bh">Coming up</h3>
       <div className="card nm-lgl">{upcoming.map((g) => <div key={g.id} className="nm-lg"><span><b>{g.type === 'regular' ? `Week ${g.weeks[0]}` : g.label} vs {shortTeam((g.a.rosterId === rid ? g.b : g.a).people)}</b></span><span /><em>{spoil && g.final ? `${scorePair((g.a.rosterId === rid ? g.a : g.b).points, (g.a.rosterId === rid ? g.b : g.a).points)}` : ''}</em></div>)}{!upcoming.length && <div className="nm-lg"><span>Nothing left this season</span></div>}</div>
       <h3 className="ci-bh">Moves so far this season</h3>
@@ -196,7 +192,7 @@ function MovesTab({ sd, P, M, players, spoil }: { sd: SeasonData; P: Point; M: N
 function Compare({ sd, P, all, M, players, b, setB, seasons }: { sd: SeasonData; P: Point; all: NonNullable<ReturnType<typeof useValues>['all']['data']>; M: NonNullable<ReturnType<typeof useValues>['moves']['data']>; players: Pl; b: Point; setB: (s: string, w: number) => void; seasons: string[] }) {
   const sdB = all.seasons.find((s) => s.season === b.season) ?? sd;
   const maxB = Math.max(0, ...all.games.filter((g) => g.season === b.season).flatMap((g) => g.weeks));
-  const rankOf = (p: Point, s: SeasonData) => { const st = standings(s.teams, knownGames(all.games, p).filter((g) => g.type === 'regular')); return new Map(st.overall.map((r) => [r.team.rosterId, r.rank])); };
+  const rankOf = (p: Point, s: SeasonData) => { const st = standingsAt(s.teams, knownGames(all.games, p).filter((g) => g.type === 'regular')); return new Map(st.overall.map((r) => [r.team.rosterId, r.rank])); };
   const rA = rankOf(P, sd), rB = rankOf(b, sdB);
   const between = M.events.filter((e) => !knownMoves([e], P).length && knownMoves([e], b).length);
   const pfOf = (p: Point, rid: number) => knownGames(all.games, p).filter((g) => g.type === 'regular').reduce((t, g) => t + (g.a.rosterId === rid ? g.a.points : g.b.rosterId === rid ? g.b.points : 0), 0);

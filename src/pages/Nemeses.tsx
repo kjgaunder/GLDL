@@ -8,11 +8,13 @@ import { useMyPerson } from '../lib/gameday';
 import { playerName, playerPositions } from '../lib/allData';
 import { personName, type Game, shortName } from '../lib/model';
 import { against, allStarts, forMe, leagueSplits, type Split, type Start } from '../lib/nemeses';
-import { gameHref } from '../lib/gameLink';
+import { gameHref } from '../lib/games';
 import { usePageTab, PartLink, useScopedParams } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
 import { margin, whole, plural } from '../lib/format';
+import { NemesisBoard } from '../components/Nemesis';
+import { mKey } from '../lib/gmData';
 
 type Sort = 'points' | 'ppg' | 'diff' | 'games';
 const SORTS: [Sort, string][] = [['points', 'Sort by points'], ['ppg', 'Sort by PPG'], ['diff', 'Sort by difference'], ['games', 'Sort by games']];
@@ -43,14 +45,14 @@ export default function Nemeses() {
       <DataStatus states={[all, players]} />
       {bar}
       <div className="pp-sel">
-        <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value === 'all' ? null : e.target.value)}><option value="all">All seasons</option>{seasons.map((s) => <option key={s} value={s}>{s}</option>)}</select>
+        <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value === 'all' ? null : e.target.value)}><option value="all">All years</option>{seasons.map((s) => <option key={s} value={s}>{s}</option>)}</select>
         <select aria-label="Games" value={type} onChange={(e) => set('type', e.target.value === 'regular' ? null : e.target.value)}><option value="regular">Regular season</option><option value="post">Playoffs & consolation</option><option value="all">All games</option></select>
         {besides('league') && <select aria-label="Manager" value={person} onChange={(e) => set('who', e.target.value)}>{people.map((p) => <option key={p} value={p}>{personName(p)}</option>)}</select>}
         <select aria-label="Position" value={pos} onChange={(e) => set('pos', e.target.value || null)}><option value="">All positions</option>{['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map((p) => <option key={p}>{p}</option>)}</select>
       </div>
       {!hasLineups && <div className="card empty">Sleeper hasn’t sent any lineups, so starts can’t be counted.</div>}
-      {hasLineups && panel('against', <Against rows={against(pool, person)} person={person} players={players.data} games={games} raw={all.data.raw} />, false, `Players who torch ${first(person)}`)}
-      {hasLineups && panel('mine', <Mine pool={pool} person={person} people={people} players={players.data} games={games} raw={all.data.raw} opp={sp.get('vs')} setOpp={(v) => set('vs', v)} />, false, `${first(person)}’s best players`)}
+      {hasLineups && panel('against', <><NemesisBoard m={mKey(all.data.seasons.flatMap((s) => s.teams).find((t) => t.people.includes(person))?.people ?? [person])} /><Against rows={against(pool, person)} person={person} players={players.data} games={games} /></>, false, `${first(person)}’s nemeses`)}
+      {hasLineups && panel('mine', <Mine pool={pool} person={person} people={people} players={players.data} games={games} opp={sp.get('vs')} setOpp={(v) => set('vs', v)} />, false, `${first(person)}’s best players`)}
       {hasLineups && panel('league', <League pool={pool} people={people} players={players.data} min={Number(sp.get('min') ?? 3)} setMin={(v) => set('min', String(v))} />)}
       <p className="small muted">Only starts count: a player on the bench never “hurts” anyone. {on('against') ? `Against ${first(person)}, “other matchups” are the same player’s starts against everyone else.` : ''}</p>
     </>
@@ -59,7 +61,6 @@ export default function Nemeses() {
 
 function Head() { return <div className="pagehead"><div><div className="eyebrow"><Link to="/explore/h2h">Opponent history</Link></div><h1>Fantasy nemeses</h1></div></div>; }
 type Pl = Record<string, import('../lib/sleeper').SPlayer> | undefined;
-type Raw = Parameters<typeof gameHref>[1] extends infer R ? Record<string, { raw: NonNullable<R> }> : never;
 
 function sortRows(rows: Split[], s: Sort) {
   const v = (x: Split) => (s === 'points' ? x.pts : s === 'ppg' ? x.ppg : s === 'games' ? x.games : x.diff ?? -Infinity);
@@ -82,13 +83,13 @@ function Table({ rows, sort, setSort, sel, setSel, players, title, count }: { ro
   );
 }
 
-function Detail({ x, players, label, otherLabel, games, raw, mode, person }: { x: Split; players: Pl; label: string; otherLabel: string; games: Map<string, Game>; raw: Raw; mode: 'against' | 'mine'; person: string }) {
+function Detail({ x, players, label, otherLabel, games, mode, person }: { x: Split; players: Pl; label: string; otherLabel: string; games: Map<string, Game>; mode: 'against' | 'mine'; person: string }) {
   const [all, setAll] = useState(false);
   const pos = playerPositions(players, x.pid)[0] ?? (/^[A-Z]{2,3}$/.test(x.pid) ? 'DEF' : '');
   const pick = mode === 'against' ? x.best : x.best;
   const g = pick ? games.get(pick.gameId) : undefined;
   const line = (s: Start) => { const gm = games.get(s.gameId); const res = mode === 'against' ? s.vsScore - s.byScore : s.byScore - s.vsScore; return (
-    <li key={s.gameId + s.week}><span>{s.season} · Week {s.week}</span><span>{mode === 'against' ? `by ${personName(s.byPeople[0])}` : `vs ${personName(s.vsPeople[0])}`}</span><b>{whole(s.pts)}</b>{gm ? <Link className={res > 0 ? 'up' : res < 0 ? 'down' : ''} to={gameHref(gm, raw[gm.season]?.raw)}>{res > 0 ? 'W' : res < 0 ? 'L' : 'T'}</Link> : null}</li>); };
+    <li key={s.gameId + s.week}><span>{s.season} · Week {s.week}</span><span>{mode === 'against' ? `by ${personName(s.byPeople[0])}` : `vs ${personName(s.vsPeople[0])}`}</span><b>{whole(s.pts)}</b>{gm ? <Link className={res > 0 ? 'up' : res < 0 ? 'down' : ''} to={gameHref(gm)}>{res > 0 ? 'W' : res < 0 ? 'L' : 'T'}</Link> : null}</li>); };
   return (
     <div className="card sob-detail nm-d">
       <h3><Link to={`/explore/player/${x.pid}`}>{playerName(players, x.pid)}</Link> {pos && <span className={`pos ${pos}`}>{pos}</span>}</h3>
@@ -102,14 +103,14 @@ function Detail({ x, players, label, otherLabel, games, raw, mode, person }: { x
           <span>{playerName(players, x.pid).split(' ').slice(-1)[0]}</span><b>{whole(pick.pts)} pts</b>
           <span>{mode === 'against' ? (pick.byScore > pick.vsScore ? `${first(person)} lost by` : `${first(person)} still won by`) : pick.byScore >= pick.vsScore ? `${first(person)} won by` : `${first(person)} lost by`}</span><b>{margin(Math.abs(pick.byScore - pick.vsScore))} pts</b>
         </div>
-        <div className="sob-h">{g ? <Link to={gameHref(g, raw[g.season]?.raw)}>View box score ›</Link> : <span />}{x.games > 1 && <button className="linkish" onClick={() => setAll(!all)}>{all ? 'Hide meetings' : `All ${x.games} meetings ›`}</button>}</div>
+        <div className="sob-h">{g ? <Link to={gameHref(g)}>View box score ›</Link> : <span />}{x.games > 1 && <button className="linkish" onClick={() => setAll(!all)}>{all ? 'Hide meetings' : `All ${x.games} meetings ›`}</button>}</div>
         {all && <ol className="nm-list">{[...x.starts].sort((a, b) => b.season.localeCompare(a.season) || b.week - a.week).map(line)}</ol>}
       </>}
     </div>
   );
 }
 
-function Against({ rows, person, players, games, raw }: { rows: Split[]; person: string; players: Pl; games: Map<string, Game>; raw: Raw }) {
+function Against({ rows, person, players, games }: { rows: Split[]; person: string; players: Pl; games: Map<string, Game> }) {
   const [sort, setSort] = useState<Sort>('points');
   const [count, setCount] = useState(10);
   const sorted = sortRows(rows, sort);
@@ -118,14 +119,14 @@ function Against({ rows, person, players, games, raw }: { rows: Split[]; person:
   if (!rows.length) return <div className="card empty">No opposing starts against {personName(person)} for these filters.</div>;
   return (
     <>
-      <Table rows={sorted} sort={sort} setSort={setSort} sel={x?.pid ?? null} setSel={setSel} players={players} title="Who hurts you most?" count={count} />
+      <Table rows={sorted} sort={sort} setSort={setSort} sel={x?.pid ?? null} setSel={setSel} players={players} title="Total damage" count={count} />
       {sorted.length > count && <button className="linkish" onClick={() => setCount(count + 25)}>All opposing starters ({sorted.length}) ›</button>}
-      {x && <Detail x={x} players={players} label={`Against ${first(person)}`} otherLabel="Other matchups" games={games} raw={raw} mode="against" person={person} />}
+      {x && <Detail x={x} players={players} label={`Against ${first(person)}`} otherLabel="Other matchups" games={games} mode="against" person={person} />}
     </>
   );
 }
 
-function Mine({ pool, person, people, players, games, raw, opp, setOpp }: { pool: Start[]; person: string; people: string[]; players: Pl; games: Map<string, Game>; raw: Raw; opp: string | null; setOpp: (v: string | null) => void }) {
+function Mine({ pool, person, people, players, games, opp, setOpp }: { pool: Start[]; person: string; people: string[]; players: Pl; games: Map<string, Game>; opp: string | null; setOpp: (v: string | null) => void }) {
   const [sort, setSort] = useState<Sort>('points');
   const [sel, setSel] = useState<string | null>(null);
   const [count, setCount] = useState(10);
@@ -137,7 +138,7 @@ function Mine({ pool, person, people, players, games, raw, opp, setOpp }: { pool
       {!rows.length ? <div className="card empty">No starts for {personName(person)}{opp ? ` against ${personName(opp)}` : ''} with these filters.</div> : <>
         <Table rows={rows} sort={sort} setSort={setSort} sel={x?.pid ?? null} setSel={setSel} players={players} title={opp ? `Who beats ${first(opp)} for you?` : 'Who carried you?'} count={count} />
         {rows.length > count && <button className="linkish" onClick={() => setCount(count + 25)}>All starters ({rows.length}) ›</button>}
-        {x && <Detail x={x} players={players} label={opp ? `Against ${first(opp)}` : 'Per game for you'} otherLabel={opp ? 'Against everyone else' : '—'} games={games} raw={raw} mode="mine" person={person} />}
+        {x && <Detail x={x} players={players} label={opp ? `Against ${first(opp)}` : 'Per game for you'} otherLabel={opp ? 'Against everyone else' : '—'} games={games} mode="mine" person={person} />}
       </>}
     </>
   );

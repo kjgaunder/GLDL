@@ -5,8 +5,9 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useTabParam } from '../components/nav';
 import { useAll, usePlayers } from './exploreData';
 import { useLeague } from '../lib/context';
+import { PlayerPicker } from '../components/PlayerPicker';
 import { useMyPerson } from '../lib/gameday';
-import { useAsync } from '../lib/hooks';
+import { arrived, useAfter, useAsync } from '../lib/hooks';
 import { sleeper } from '../lib/sleeper';
 import { fantasyPoints } from '../lib/scoring';
 import { playerName, playerPositions } from '../lib/allData';
@@ -18,14 +19,14 @@ import { distinct, whole } from '../lib/format';
 const FIRST_SEASON = 2012;
 type Range = 'gldl' | 'career' | 'last3';
 type Tab = 'time' | 'week' | 'opp';
-const COLORS = ['#1d5fe0', '#e0603a', '#1f8a57'];
+const COLORS = ['var(--c1)', 'var(--c2)', 'var(--c3)'];
 
 /** Every game a player actually played in the chosen seasons, scored with GLDL rules. */
 export function useSplitLines(pid: string | null, seasons: string[]) {
   const all = useAll();
   const { current } = useLeague();
   const cur = current.data;
-  return useAsync(async () => {
+  return useAfter(current, cur || !pid, async () => {
     if (!pid || !cur || !seasons.length) return null;
     const sc = (s: string) => (all.data?.seasons.find((x) => x.season === s) ?? cur).league.scoring_settings ?? {};
     const per = await Promise.all(seasons.map(async (s) => {
@@ -58,11 +59,6 @@ export default function Splits() {
   const ids = (sp.get('p') ?? '').split(',').filter(Boolean);
   const pids = (ids.length ? ids : [mine?.starters?.find((x) => x && x !== '0') ?? rostered[0]].filter(Boolean) as string[]).slice(0, 3);
   const setP = (i: number, v: string) => { const n = [...pids]; if (v) n[i] = v; else n.splice(i, 1); set('p', [...new Set(n.filter(Boolean))].join(',') || null); };
-  const names = useMemo(() => {
-    if (!players.data) return [] as { id: string; label: string }[];
-    const ros = new Set(rostered);
-    return Object.values(players.data).filter((p) => ros.has(p.player_id) || (p.team && ['QB', 'RB', 'WR', 'TE', 'K'].includes(p.position ?? ''))).map((p) => ({ id: p.player_id, label: `${playerName(players.data, p.player_id)} (${p.position ?? '?'}${p.team ? `, ${p.team}` : ''})` })).sort((a, b) => a.label.localeCompare(b.label));
-  }, [players.data, rostered]);
   const curSeason = Number(cur?.season ?? nfl.data?.season ?? new Date().getFullYear());
   const gldlFirst = Number(all.data?.seasons[all.data.seasons.length - 1]?.season ?? curSeason);
   const firstFor = (pid: string) => { const yx = players.data?.[pid]?.years_exp; return Math.max(FIRST_SEASON, yx != null ? curSeason - yx : FIRST_SEASON); };
@@ -74,9 +70,8 @@ export default function Splits() {
       <div className="pagehead"><div><div className="eyebrow"><Link to="/players/stats">Player stats</Link></div><h1>Player splits</h1></div></div>
       <DataStatus states={[players, current]} />
       <p className="muted small" style={{ marginTop: 0 }}>How a player scores at different times of the year, in each NFL week, and against each NFL team. Every game he played, scored with GLDL rules. Compare up to three players.</p>
-      <datalist id="split-players">{names.map((n) => <option key={n.id} value={n.label} />)}</datalist>
       <div className="sp-pick">
-        {[0, 1, 2].slice(0, Math.min(3, pids.length + 1)).map((i) => <PlayerBox key={`${i}-${pids[i] ?? ''}`} i={i} pid={pids[i]} names={names} onPick={(v) => setP(i, v)} label={players.data && pids[i] ? playerName(players.data, pids[i]) : ''} />)}
+        {[0, 1, 2].slice(0, Math.min(3, pids.length + 1)).map((i) => <PlayerPicker key={i} label={i === 0 ? 'Player' : 'Compare with'} placeholder="Add a player" none={i > 0 && pids[i] ? 'Remove' : undefined} color={COLORS[i]} pid={pids[i]} exclude={pids.filter((_, k) => k !== i)} onPick={(v) => setP(i, v)} />)}
       </div>
       <div className="chips" style={{ margin: '8px 0' }}>
         {([['gldl', `GLDL years (${gldlFirst}–${curSeason})`], ['last3', 'Last 3 seasons'], ['career', 'Whole career']] as [Range, string][]).map(([k, l]) => <button key={k} className={`chip ${range === k ? 'on' : ''}`} onClick={() => set('range', k === 'gldl' ? null : k)}>{l}</button>)}
@@ -84,22 +79,8 @@ export default function Splits() {
       <div className="page-tabs" role="tablist">
         {([['time', 'Time of year'], ['week', 'By week'], ['opp', 'Vs NFL teams']] as [Tab, string][]).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`pt-link ${tab === k ? 'on' : ''}`} onClick={() => set(tk, k === 'time' ? null : k)}>{l}</button>)}
       </div>
-      {!pids.length ? <div className="card empty">Pick a player.</div> : <SplitBody pids={pids} seasons={seasons} tab={tab} playoffStart={playoffStart} week={week} curSeason={String(curSeason)} />}
+      {!pids.length ? arrived(current) ? <div className="card empty">Pick a player.</div> : <Skeleton rows={3} h={60} /> : <SplitBody pids={pids} seasons={seasons} tab={tab} playoffStart={playoffStart} week={week} curSeason={String(curSeason)} />}
     </>
-  );
-}
-
-function PlayerBox({ i, pid, names, onPick, label }: { i: number; pid?: string; names: { id: string; label: string }[]; onPick: (v: string) => void; label: string }) {
-  const [q, setQ] = useState('');
-  const pick = (v: string) => { setQ(v); const hit = names.find((n) => n.label === v); if (hit) { onPick(hit.id); setQ(''); } };
-  return (
-    <label className="sp-box" style={{ borderColor: COLORS[i] }}>
-      <span className="small muted">{i === 0 ? 'Player' : 'Compare with'}</span>
-      <span style={{ display: 'flex', gap: 6 }}>
-        <input list="split-players" value={q} placeholder={label || 'Type a name…'} onChange={(e) => pick(e.target.value)} aria-label={`Player ${i + 1}`} />
-        {pid && i > 0 && <button type="button" className="chip" onClick={() => onPick('')} aria-label="Remove player">✕</button>}
-      </span>
-    </label>
   );
 }
 
@@ -140,7 +121,7 @@ function SplitBody({ pids, seasons, tab, playoffStart, week, curSeason }: { pids
 }
 
 const signed = (d: number) => (whole(d) === whole(0) ? '±0' : `${d > 0 ? '+' : ''}${whole(d)}`);
-const diffTxt = (d: number) => `${signed(d)} vs his usual`;
+const diffTxt = (d: number) => `${signed(d)} vs usual`;
 
 function SplitTable({ title, pids, buckets, names, min }: { title: string; pids: string[]; buckets: Bucket[][]; names: string[]; min: number }) {
   const [open, setOpen] = useState<string | null>(null);
@@ -154,7 +135,7 @@ function SplitTable({ title, pids, buckets, names, min }: { title: string; pids:
     <section className="card pad sp-tbl">
       <h3 style={{ marginTop: 0 }}>{title}</h3>
       <div className="tbl-wrap"><table className="tbl">
-        <thead><tr><th>{title === 'NFL week' ? 'Week' : title === 'Against each NFL team' ? 'Opponent' : 'Split'}</th>{pids.map((p, i) => <th key={p} className="num" style={{ color: COLORS[i] }}>{names[i]}</th>)}</tr></thead>
+        <thead><tr><th>{title === 'NFL week' ? 'Week' : title === 'Against each NFL team' ? 'Opponent' : 'Split'}</th>{pids.map((p, i) => <th key={p} className="num" style={{ boxShadow: `inset 0 -4px 0 ${COLORS[i]}` }}>{names[i]}</th>)}</tr></thead>
         <tbody>
           {keys.flatMap((k) => [
               <tr key={k} onClick={() => setOpen(open === k ? null : k)} style={{ cursor: 'pointer' }}>

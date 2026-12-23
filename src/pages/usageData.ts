@@ -12,10 +12,10 @@ export function useUsage(season: string, lastWeek: number, enabled = true) {
   const S = useWeekStats(season, weeks, enabled);
   const sd = all.data?.seasons.find((s) => s.season === season) ?? all.data?.seasons[0];
   const data = useMemo(() => {
-    if (!S.data || !players.data) return null;
+    if (!S.data || !players.data || !sd) return null; // points need the league's scoring, which can arrive after the stats do
     const sc = sd?.league.scoring_settings ?? {};
     const posOf = (p: string) => players.data![p]?.position; const pts = (st: Record<string, number>) => fantasyPoints(st, sc);
-    return memoOn([S.data, players.data], `usage:${season}`, () => ({ ...buildUsage(S.data!.stats, S.data!.meta, posOf, pts), allowed: allowedByPos(S.data!.stats, S.data!.meta, posOf, pts) }));
+    return memoOn([S.data, players.data, sd], `usage:${season}`, () => ({ ...buildUsage(S.data!.stats, S.data!.meta, posOf, pts), allowed: allowedByPos(S.data!.stats, S.data!.meta, posOf, pts) }));
   }, [S.data, players.data, sd, season]);
-  return { data, loading: S.loading || players.loading, error: S.error ?? players.error, missing: S.data?.missing ?? [], S, players };
+  return { data, loading: S.loading || players.loading || (!sd && all.loading), error: S.error ?? players.error ?? (sd ? undefined : all.error), missing: S.data?.missing ?? [], S, players };
 }

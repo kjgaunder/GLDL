@@ -69,7 +69,7 @@ export default function Rules() {
   return (
     <>
       <div className="pagehead">
-        <div><div className="eyebrow">Rules and guidelines · {rb.version} · effective {rb.firstSeason} season</div><h1>Rulebook</h1></div>
+        <div><div className="eyebrow keep">Rules and guidelines · {rb.version} · effective {rb.firstSeason} season</div><h1>Rulebook</h1></div>
         <div className="chips" role="tablist" aria-label="Rulebook version">
           <button role="tab" aria-selected={ver === '2027'} className={`chip ${ver === '2027' ? 'on' : ''}`} onClick={() => setSp({}, { replace: true })}>Current (2027–28)</button>
           <button role="tab" aria-selected={ver === '2026'} className={`chip ${ver === '2026' ? 'on' : ''}`} onClick={() => setSp({ v: '2026' }, { replace: true })}>2026–27 archive</button>
@@ -124,19 +124,19 @@ export default function Rules() {
           })}
         </div>
         <aside className="grid" style={{ alignContent: 'start' }}>
-          <div className="card pad">
+          <div className="card pad hide-m">
             <h3>Contents</h3>
             <div style={{ marginTop: 6 }}>
               {rb.sections.map((s) => (
                 <div key={s.letter} className="ev" style={{ gridTemplateColumns: '22px 1fr auto' }}>
-                  <b style={{ fontFamily: 'var(--head)', fontStyle: 'italic', color: 'var(--red-ink)' }}>{s.letter}</b>
+                  <b style={{ fontFamily: 'var(--head)', color: 'var(--red-ink)' }}>{s.letter}</b>
                   <span>{s.title}<br /><span className="mono" style={{ fontSize: 12 }}>{s.rules.map((r, i) => <Fragment key={r.id}>{i > 0 && ' · '}<Link to={`/rules/${r.id}${vq}`}>{r.id}</Link></Fragment>)}</span></span>
                   <span className="mono muted">{String(s.page).padStart(2, '0')}</span>
                 </div>
               ))}
             </div>
-            {rb.pdf && <p style={{ marginBottom: 0 }}><a href={asset(rb.pdf)} target="_blank" rel="noopener">Open the original PDF ›</a></p>}
           </div>
+          {rb.pdf && <p style={{ margin: 0 }}><a href={asset(rb.pdf)} target="_blank" rel="noopener">Open the original PDF ›</a></p>}
           <details className="card pad">
             <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Preface · Since 2021</summary>
             {PREFACE.map((p, i) => <p key={i} style={{ fontSize: 14 }}>{p}</p>)}

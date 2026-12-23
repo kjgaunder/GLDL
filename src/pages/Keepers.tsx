@@ -69,7 +69,7 @@ export default function Keepers() {
       <div className="pagehead"><div><div className="eyebrow">{season} keepers · <RuleLinks text="D2" /></div><h1>Keepers</h1></div><DataStatus states={[current, players]} /></div>
       <section className="hero rise">
         <div className="eyebrow">Cut-down deadline</div>
-        <div style={{ fontFamily: 'var(--head)', fontStyle: 'italic', fontWeight: 700, fontSize: 24 }}>{fmtDate(dl)} at 11:59 PM ET</div>
+        <div style={{ fontFamily: 'var(--head)', fontWeight: 700, fontSize: 24 }}>{fmtDate(dl)} at 11:59 PM ET</div>
         {Date.now() < dl.getTime() && <Countdown to={dl} />}
         <p style={{ margin: '8px 0 0', opacity: .85, fontSize: 14 }}>Bring IR players back, then cut down to {MAX_KEEPERS} in Sleeper (at most 5 QBs, 3 kickers, 3 defenses). This page helps you plan; it doesn't change Sleeper.</p>
       </section>
@@ -113,13 +113,13 @@ function KeeperPlanner({ cur, plans, players, pos, dyn }: { cur: SeasonData; pla
         {Object.keys(over).length > 0 && <button className="chip" onClick={() => save({})}>Reset to suggestion</button>}
       </div>
       <div className="stat">
-        <div><b>{plan.ids.length}</b><span>On roster now</span></div>
-        <div><b className={kept.length > MAX_KEEPERS ? 'down' : ''}>{kept.length}/{MAX_KEEPERS}</b><span>Keeping</span></div>
-        <div><b>{Math.max(0, plan.ids.length - kept.length)}</b><span>To cut</span></div>
-        <div><b>{whole(tot)}</b><span>{Object.keys(over).length ? `Kept value (suggested ${whole(sugTot)})` : 'Kept value'}</span></div>
+        <div><b>{plan.ids.length}</b><span>on the roster now</span></div>
+        <div><b className={kept.length > MAX_KEEPERS ? 'down' : ''}>{kept.length}/{MAX_KEEPERS}</b><span>keeping</span></div>
+        <div><b>{Math.max(0, plan.ids.length - kept.length)}</b><span>to cut</span></div>
       </div>
       {mix.length > 0 && <div className="kp-mix">{mix.map(([p, n]) => <span key={p} className={`pos ${p}`} style={{ flex: n }}>{p} {n}</span>)}</div>}
       {warn.length > 0 && <div className="notice" style={{ marginTop: 6 }}>{warn.join(' ')}</div>}
+      <p className="small">The keepers are worth <b>{whole(tot)}</b> together{Object.keys(over).length ? `, against ${whole(sugTot)} for the suggested list` : ''}.</p>
       {lastKeep && firstCut && <p className="small">Toughest call: <b><PLink pid={lastKeep} players={players} /></b> ({whole(dyn(lastKeep))}) is the last one kept and <b><PLink pid={firstCut} players={players} /></b> ({whole(dyn(firstCut))}) the first one out.</p>}
       {!plan.ranked.length ? <div className="card empty">Sleeper shows no players on this roster right now, so there is nothing to plan yet.</div> : <div className="kp-list card">
         {plan.ranked.map((id, i) => {

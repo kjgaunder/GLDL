@@ -1,19 +1,23 @@
+import { PlayerCell, usePageTab } from '../components/nav';
+import { MineTag, useMarks } from '../components/PlayersForYou';
 import { liveParams } from '../lib/query';
 import { useAssets } from './TradeLab';
-import { plural, num } from '../lib/format';
-import { useMemo, useState } from 'react';
+import { int, plural, num } from '../lib/format';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useValues } from './valueData';
 import { playerName } from '../lib/allData';
-import { teamPeopleLabel } from '../lib/model';
-import { DataTable, Skeleton, TeamBadge, Fold } from '../components/kit';
+import { shortTeam, teamPeopleLabel, type Team } from '../lib/model';
+import { useAllRatings } from './PlayerDynasty';
+import { useMyPerson } from '../lib/gameday';
+import { DataTable, Skeleton, Fold } from '../components/kit';
 import { DataStatus } from '../components/ui';
 import { VPOS, type PVal } from '../lib/values';
 import { MODEL, TIER_LABELS } from '../lib/valuation';
 import { useSnapshotSaver, useValueChanges } from '../lib/snapshots';
 import { useAuth } from '../lib/auth';
 
-const PAGE = 50;
+const PAGE = 25;
 type Rating = 'trade' | 'dyn' | 'win';
 const RLABEL: Record<Rating, string> = { trade: 'Value', dyn: 'Long term', win: 'This season' };
 const fmt = (n: number) => Math.round(n).toLocaleString();
@@ -22,6 +26,7 @@ export const TierBadge = ({ t }: { t: string }) => <span className={tierClass(t)
 
 /** Every player on the shared 0–10,000 scale: Trade by default, Win-Now and Dynasty one tap away. */
 export default function ValuesPage() {
+  const mark = useMarks();
   const { cur, players, vals, states, loading, statsMissing, market, marketLoading } = useValues();
   const { official } = useAuth();
   const [sp, setSp] = useSearchParams();
@@ -30,7 +35,7 @@ export default function ValuesPage() {
   const amin = Number(sp.get('amin') ?? 0), amax = Number(sp.get('amax') ?? 99);
   const page = Math.max(1, Number(sp.get('page') ?? 1));
   const [q, setQ] = useState('');
-  const [cmp, setCmp] = useState<string[]>([]);
+  const [cmp, setCmp] = useState<string[]>([]), [part, bar] = usePageTab([{ key: 'list', label: 'Every player' }, { key: 'teams', label: 'By team' }, { key: 'top', label: 'Top 25' }, { key: 'moves', label: 'Who to watch' }]);
   const set = (k: string, v: string, def: string) => setSp((prev) => { const n = liveParams(prev); if (v === def) n.delete(k); else n.set(k, v); if (k !== 'page') n.delete('page'); return n; }, { replace: true });
   const ownerOf = useMemo(() => { const m = new Map<string, number>(); for (const r of cur?.rosters ?? []) for (const id of new Set([...(r.players ?? []), ...(r.reserve ?? []), ...(r.taxi ?? [])])) m.set(id, r.roster_id); return m; }, [cur]);
   const rostered = useMemo(() => new Set(ownerOf.keys()), [ownerOf]);
@@ -47,6 +52,7 @@ export default function ValuesPage() {
       && (!ql || playerName(players.data, v.pid).toLowerCase().includes(ql)))
       .sort((a, b) => b[rating] - a[rating]);
   }, [vals, players.data, ownerOf, pos, who, rookies, hurt, owner, tier, amin, amax, rating, q]);
+  const filters = [pos !== 'ALL', who !== 'all', owner !== 'all', tier !== 'all', amin > 0 || amax < 99, rookies, hurt].filter(Boolean).length;
   const pages = Math.max(1, Math.ceil(rows.length / PAGE)), pg = Math.min(page, pages);
   const shown = rows.slice((pg - 1) * PAGE, pg * PAGE).map((v, i) => ({ v, rank: (pg - 1) * PAGE + i + 1 }));
   const team = (rid?: number) => cur?.teams.find((t) => t.rosterId === rid);
@@ -55,11 +61,12 @@ export default function ValuesPage() {
   return (
     <>
       <div className="pagehead"><div><div className="eyebrow">Values · model {MODEL.version}</div><h1>Player values</h1></div><DataStatus states={states} /></div>
-      <p className="muted" style={{ marginTop: 0, fontSize: 13.5 }}><b>Value</b> is what a player is worth in a GLDL trade (0–10,000). <b>This season</b> and <b>Long term</b> split it into now vs. the next six years. <MarketNote market={market} loading={marketLoading} /></p>
-      <TeamValues />
-      <div className="chips" role="tablist" aria-label="Rating">{(['trade', 'win', 'dyn'] as Rating[]).map((r) => <button key={r} role="tab" aria-selected={rating === r} className={`chip ${rating === r ? 'on' : ''}`} onClick={() => set('r', r, 'trade')}>{RLABEL[r]}</button>)}</div>
-      <div className="chips" style={{ alignItems: 'center', marginTop: 6 }}>
-        <input type="search" placeholder="Search any player" aria-label="Search players" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: '1 1 180px', fontSize: 15 }} />
+      {bar}
+      {part === 'list' && <><div className="vf">
+        <input type="search" placeholder="Search any player" aria-label="Search players" value={q} onChange={(e) => setQ(e.target.value)} />
+        <span className="seg" role="tablist" aria-label="Rating">{(['trade', 'win', 'dyn'] as Rating[]).map((r) => <button key={r} type="button" role="tab" aria-selected={rating === r} className={rating === r ? 'on' : ''} onClick={() => set('r', r, 'trade')}>{RLABEL[r]}</button>)}</span>
+      </div>
+      <details className="emb-how vf-more" open={filters > 0 || undefined}><summary>Filters{filters ? `, ${filters} on` : ''}</summary><div className="chips">
         <select aria-label="Position" value={pos} onChange={(e) => set('pos', e.target.value, 'ALL')}>{['ALL', ...VPOS].map((p) => <option key={p} value={p}>{p === 'ALL' ? 'QB, RB, WR, TE' : p === 'K' ? 'K (own scale)' : p === 'DEF' ? 'DEF (own scale)' : p}</option>)}</select>
         <select aria-label="Whose players" value={who} onChange={(e) => set('who', e.target.value, 'all')}><option value="all">Everyone</option><option value="rostered">On GLDL rosters</option><option value="fa">Free agents</option></select>
         <select aria-label="GLDL team" value={owner} onChange={(e) => set('owner', e.target.value, 'all')}><option value="all">Any GLDL team</option>{cur?.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>
@@ -69,35 +76,56 @@ export default function ValuesPage() {
         </select>
         <label className="chip" style={{ gap: 6 }}><input type="checkbox" checked={rookies} onChange={(e) => set('rookies', e.target.checked ? '1' : '0', '0')} /> Rookies</label>
         <label className="chip" style={{ gap: 6 }}><input type="checkbox" checked={hurt} onChange={(e) => set('hurt', e.target.checked ? '1' : '0', '0')} /> Injured</label>
-      </div>
-      {cmp.length > 0 && vals && <ComparePlayers pids={cmp} vals={vals} nm={nm} onRemove={toggleCmp} />}
+      </div></details></>}
+      {part === 'list' && cmp.length > 0 && vals && <ComparePlayers pids={cmp} vals={vals} nm={nm} onRemove={toggleCmp} />}
       {loading && !vals ? <Skeleton rows={10} /> : !vals ? <div className="card empty">{statsMissing ? 'Values need Sleeper’s season stats, which didn’t load. Try refreshing.' : 'Loading…'}</div> : (
         <>
-          <div className="status" style={{ margin: '8px 0' }}>{plural(rows.length, 'player')} · page {pg} of {pages} · sorted by {RLABEL[rating]}{delta.size ? '' : ' · 30-day change appears once a month of daily snapshots exists'}</div>
+          {part === 'list' && <><div className="status" style={{ margin: '8px 0' }}>{plural(rows.length, 'player')}, by {RLABEL[rating].toLowerCase()}. <MarketNote market={market} loading={marketLoading} /></div>
           <DataTable rows={shown} rowKey={(x) => x.v.pid} cols={[
-            { key: 'cmp', label: '', render: (x) => <input type="checkbox" aria-label={`Compare ${nm(x.v.pid)}`} checked={cmp.includes(x.v.pid)} onChange={() => toggleCmp(x.v.pid)} /> },
             { key: 'rk', label: '#', value: (x) => x.rank, render: (x) => <span className="rk">{x.rank}</span> },
-            { key: 'name', label: 'Player', value: (x) => nm(x.v.pid), render: (x) => <span><span className={`pos ${x.v.pos}`}>{x.v.pos}</span> <Link to={`/explore/player/${x.v.pid}`}>{nm(x.v.pid)}</Link>{x.v.rookie && <span className="tag rookie"> ROOKIE</span>}{x.v.diag.status && <span className="tag tent" style={{ marginLeft: 4 }}>{x.v.diag.status}</span>} <span className="muted" style={{ fontSize: 12 }}>{x.v.team ?? 'FA'}</span><span className="sub" style={{ display: 'block' }}><TierBadge t={x.v.tier} /></span></span> },
-            { key: 'owner', label: 'GLDL team', value: (x) => team(ownerOf.get(x.v.pid))?.teamName ?? '', render: (x) => { const t = team(ownerOf.get(x.v.pid)); return t ? <span className="who"><TeamBadge people={t.people} size="sm" /><span className="hide-m">{teamPeopleLabel(t.people)}</span></span> : <span className="muted">Free agent</span>; }, hideMobile: true },
+            { key: 'name', label: 'Player', value: (x) => nm(x.v.pid), render: (x) => { const t = team(ownerOf.get(x.v.pid)); return <PlayerCell pid={x.v.pid} name={nm(x.v.pid)} pos={x.v.pos} line={[x.v.team ?? 'no NFL team', t ? shortTeam(t.people) : 'free agent', x.v.rookie ? 'rookie' : ''].filter(Boolean).join(', ')} hurt={x.v.diag.status} tag={<MineTag m={mark(x.v.pid)} />} />; } },
+            { key: 'tier', label: 'Tier', value: (x) => x.v.tier, render: (x) => <TierBadge t={x.v.tier} />, hideMobile: true },
             { key: 'age', label: 'Age', num: true, value: (x) => x.v.age ?? null, render: (x) => x.v.age ?? '—', hideMobile: true },
             { key: 'ppg', label: 'PPG', num: true, value: (x) => x.v.ppg, render: (x) => (x.v.games ? num(x.v.ppg) : '—'), hideMobile: true, info: 'Production estimate in GLDL points per game: this season and the two before, weighted, plus recent GLDL weeks.' },
             { key: 'win', label: 'This season', num: true, value: (x) => x.v.win, render: (x) => <span className={rating === 'win' ? 'b' : ''}>{fmt(x.v.win)}</span>, hideMobile: rating !== 'win', info: 'Help to a contender this season (0–10,000).' },
             { key: 'dyn', label: 'Long term', num: true, value: (x) => x.v.dyn, render: (x) => <span className={rating === 'dyn' ? 'b' : ''}>{fmt(x.v.dyn)}</span>, hideMobile: rating !== 'dyn', info: 'Value over the next six seasons, weighted 100/90/80/65/50/35% (0–10,000).' },
             { key: 'trade', label: 'Value', num: true, value: (x) => x.v.trade, render: (x) => <span className={rating === 'trade' ? 'b' : ''}>{fmt(x.v.trade)}</span>, hideMobile: rating !== 'trade', info: 'What he’s worth in a GLDL trade: outside dynasty market blended with GLDL scoring.' },
-            { key: 'd30', label: '30D', num: true, value: (x) => delta.get(x.v.pid) ?? null, render: (x) => { const d = delta.get(x.v.pid); return d == null ? <span className="muted">—</span> : <span className={d > 0 ? 'up' : d < 0 ? 'down' : ''}>{d > 0 ? '↑' : d < 0 ? '↓' : ''} {fmt(Math.abs(d))}</span>; }, info: 'Change in Trade value over 30 days, from recorded daily snapshots of this model version only.' },
+            ...(delta.size ? [{ key: 'd30', label: '30D', num: true, value: (x: (typeof shown)[number]) => delta.get(x.v.pid) ?? null, render: (x: (typeof shown)[number]) => { const d = delta.get(x.v.pid); return d == null ? <span className="muted">—</span> : <span className={d > 0 ? 'up' : d < 0 ? 'down' : ''}>{d > 0 ? '↑' : d < 0 ? '↓' : ''} {fmt(Math.abs(d))}</span>; }, info: 'Change in Trade value over 30 days, from recorded daily snapshots of this model version only.' }] : []),
             { key: 'conf', label: 'Confidence', value: (x) => x.v.conf, render: (x) => <span className="muted small" title={x.v.confWhy}>{x.v.conf}</span>, hideMobile: true, info: 'How sure the estimate is, separate from how good the player is. Hover for the reason.' },
+            { key: 'cmp', label: 'Compare', sortable: false, render: (x) => <input type="checkbox" aria-label={`Compare ${nm(x.v.pid)}`} checked={cmp.includes(x.v.pid)} onChange={() => toggleCmp(x.v.pid)} />, hideMobile: true },
           ]} />
           <div className="chips" style={{ justifyContent: 'center', marginTop: 10 }}>
             <button className="chip" disabled={pg <= 1} onClick={() => set('page', String(pg - 1), '1')}>‹ Previous</button>
             <span className="mono" style={{ alignSelf: 'center' }}>{pg} / {pages}</span>
             <button className="chip" disabled={pg >= pages} onClick={() => set('page', String(pg + 1), '1')}>Next ›</button>
-          </div>
-          {rankAll.size > 0 && <Movers vals={vals} delta={delta} nm={nm} ownerOf={ownerOf} />}
-          {official && <Diagnostics vals={vals} nm={nm} players={players.data!} />}
+          </div></>}
+          {part === 'teams' && <TeamValues />}
+          {part === 'top' && <TopRatings nm={nm} team={(pid) => team(ownerOf.get(pid))} />}
+          {part === 'moves' && rankAll.size > 0 && <Movers vals={vals} delta={delta} nm={nm} ownerOf={ownerOf} />}
+          {part === 'list' && official && <Diagnostics vals={vals} nm={nm} players={players.data!} />}
         </>
       )}
       <Method />
     </>
+  );
+}
+
+/** The 25 highest Overall Dynasty Ratings, the same number each player page shows. */
+function TopRatings({ nm, team }: { nm: (p: string) => string; team: (pid: string) => Team | undefined }) {
+  const all = useAllRatings(); const [me] = useMyPerson();
+  if (!all?.size) return null;
+  const top = [...all.values()].sort((a, b) => a.rank - b.rank).slice(0, 25);
+  return (
+    <section id="ratings">
+      <h3 className="gm-h">Overall Dynasty Rating</h3>
+      <ol className="tr25">{top.map((r) => { const t = team(r.pid); return (
+        <li key={r.pid} className={t && me && t.people.includes(me as never) ? 'mine' : ''}>
+          <span className="tr-n">{r.rank}</span>
+          <span className="tr-who"><Link to={`/explore/player/${r.pid}`}>{nm(r.pid)}</Link><small>{r.v.pos}{r.posRank}{r.v.age ? `, ${r.v.age}` : ''}, {t ? shortTeam(t.people) : 'free agent'}</small></span>
+          <span className="rt-bar"><i style={{ width: `${r.overall}%` }} /></span><b>{r.overall}</b>
+        </li>); })}</ol>
+      <p className="small muted" style={{ marginBottom: 0 }}>Out of 100: production, long-term value and trade value count 30% each, consistency 10%, each as a percentile against other players. The same number each player’s page shows.</p>
+    </section>
   );
 }
 
@@ -111,7 +139,7 @@ function ComparePlayers({ pids, vals, nm, onRemove }: { pids: string[]; vals: Ma
         {list.map((v) => (
           <div key={v.pid} className="card pad">
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}><b><span className={`pos ${v.pos}`}>{v.pos}</span> {nm(v.pid)}</b><button className="linkbtn" onClick={() => onRemove(v.pid)} aria-label={`Remove ${nm(v.pid)}`}>×</button></div>
-            <div className="muted small">{v.team ?? 'FA'} · age {v.age ?? '—'} · {v.conf} confidence</div>
+            <div className="muted small">{v.team ?? 'no NFL team'}, age {v.age ?? 'unknown'}, {v.conf.toLowerCase()} confidence</div>
             {(['trade', 'win', 'dyn'] as Rating[]).map((k) => <div key={k} className="ev"><span className="small">{RLABEL[k]}</span><b className={`mono ${v[k] === best(k) && list.length > 1 ? 'up' : ''}`}>{fmt(v[k])}</b></div>)}
             <TierBadge t={v.tier} />
           </div>
@@ -127,18 +155,19 @@ function Movers({ vals, delta, nm, ownerOf }: { vals: Map<string, PVal>; delta: 
   const vetFade = all.filter((v) => (v.age ?? 0) >= 29 && v.win - v.dyn > 800).sort((a, b) => b.win - b.dyn - (a.win - a.dyn)).slice(0, 5);
   const fa = all.filter((v) => !ownerOf.has(v.pid) && v.trade > 0).sort((a, b) => b.trade - a.trade).slice(0, 5);
   const ups = [...delta.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5), downs = [...delta.entries()].sort((a, b) => a[1] - b[1]).slice(0, 5);
-  const l = (t: string, items: { pid: string; v: string }[]) => <section key={t} className="card pad"><h3>{t}</h3>{items.length ? items.map((x) => <div key={x.pid} className="ev"><Link to={`/explore/player/${x.pid}`}>{nm(x.pid)}</Link><span className="mono small">{x.v}</span></div>) : <p className="muted small">Not enough data yet.</p>}</section>;
+  // a player who's out for the season has no value left this season; say that instead of a zero
+  const now = (v: PVal) => (v.win > 0 ? `now ${fmt(v.win)}` : v.diag.status ? 'out now' : 'no value yet this season');
+  const l = (t: string, items: { pid: string; v: ReactNode }[], more?: ReactNode) => items.length > 0 && <section key={t}><h3 className="gm-h">{t}</h3><ul className="vml">{items.map((x) => <li key={x.pid}><Link to={`/explore/player/${x.pid}`}>{nm(x.pid)}</Link><span>{x.v}</span></li>)}</ul>{more}</section>;
   return (
     <>
-      <div className="sechead"><h2>Market movers</h2><span className="eyebrow">From the model’s inputs</span></div>
-      <div className="grid g3">
-        {l('Biggest risers (30 days)', ups.map(([pid, d]) => ({ pid, v: `+${fmt(d)}` })))}
-        {l('Biggest fallers (30 days)', downs.map(([pid, d]) => ({ pid, v: fmt(d) })))}
-        {l('Most valuable free agents', fa.map((v) => ({ pid: v.pid, v: fmt(v.trade) })))}
-        {l('Young, value still rising', youngRise.map((v) => ({ pid: v.pid, v: `Dyn ${fmt(v.dyn)} · Now ${fmt(v.win)}` })))}
-        {l('Productive veterans, shorter window', vetFade.map((v) => ({ pid: v.pid, v: `Now ${fmt(v.win)} · Dyn ${fmt(v.dyn)}` })))}
+      <div className="vmv">
+        {l('Biggest risers in 30 days', ups.filter(([, d]) => d > 0).map(([pid, d]) => ({ pid, v: `+${fmt(d)}` })))}
+        {l('Biggest fallers in 30 days', downs.filter(([, d]) => d < 0).map(([pid, d]) => ({ pid, v: fmt(d) })))}
+        {l('Productive veterans, shorter window', vetFade.map((v) => ({ pid: v.pid, v: `now ${fmt(v.win)}, long term ${fmt(v.dyn)}` })), <Link className="small" to="/players/values?tab=bombs">How long their fuses are ›</Link>)}
+        {l('Young, value still rising', youngRise.map((v) => ({ pid: v.pid, v: `${now(v)}, long term ${fmt(v.dyn)}` })))}
+        {l('Most valuable free agents', fa.map((v) => ({ pid: v.pid, v: fmt(v.trade) })), <Link className="small" to="/free-agents">The waiver wire ›</Link>)}
       </div>
-      <p className="muted small">Risers and fallers compare recorded daily snapshots of model {MODEL.version}; changes caused by a model update are never mixed in. The other lists come straight from today’s ratings.</p>
+      <p className="muted small">{!ups.length ? 'Risers and fallers show up once the site has saved a month of daily values. ' : 'Risers and fallers compare the site’s saved daily values. '}The rest comes straight from today’s ratings.</p>
     </>
   );
 }
@@ -187,8 +216,7 @@ export function MarketNote({ market, loading }: { market: { label: string; url: 
 
 function Method() {
   return (
-    <section className="card pad prose" style={{ marginTop: 14, fontSize: 13.5 }}>
-      <h3>How the ratings work</h3>
+    <details className="emb-how"><summary>How the ratings work</summary>
       <ol>
         <li><b>Production:</b> GLDL points per game from Sleeper’s stat lines for this season, last season and the one before (weighted 55/30/15, this season counting fully after 8 games), plus the last five GLDL weeks at 25% when known. Small samples are pulled toward a typical rostered player.</li>
         <li><b>Replacement:</b> value is what a player scores above the <b>best realistic free agent</b> at his position (the 3rd-best unrostered player with 4+ games, from actual GLDL ownership). Starting QBs are all rostered in a superflex league, so the free-agent QB line is low and good QBs carry big surplus. Kickers and defenses on waivers score close to most starters, so their edge is small.</li>
@@ -200,7 +228,7 @@ function Method() {
         <li><b>Confidence</b> reflects games played, injuries and missing age, not how good he is.</li>
       </ol>
       <p className="muted">Estimates for negotiating, not official rankings. Not yet included: snap share and usage, and remaining schedule.</p>
-    </section>
+    </details>
   );
 }
 
@@ -224,13 +252,13 @@ function TeamValues() {
   const ranks = Object.fromEntries(pos.map((p) => [p, rankIn(p)]));
   const COL: Record<string, string> = { QB: '#ef74a1', RB: '#8ff2ca', WR: '#56c9f8', TE: '#feae58', PK: '#c6c4ff' };
   return (
-    <section className="card pad" style={{ marginBottom: 12 }}>
-      <div className="sechead" style={{ marginTop: 0 }}><h3>Team values</h3><button className="chip" onClick={() => setOpen((x) => !x)}>{open ? 'Less' : 'By position'}</button></div>
+    <section>
+      <div className="mrs-t"><h3 className="gm-h">Every roster’s value</h3><button className="chip" onClick={() => setOpen((x) => !x)}>{open ? 'Less' : 'By position'}</button></div>
       {rows.map((r, i) => (
         <Link key={r.t.key} to={`/team/${cur.season}/${r.t.rosterId}?tab=roster`} className="tv-row">
           <span className="tc-rank" style={{ width: 20 }}>{i + 1}</span>
-          <span className="tv-name">{teamPeopleLabel(r.t.people)}</span>
-          <span className="tv-bar" style={{ width: `${(r.total / max) * 100}%` }}>{[...pos.map((p) => [p, r.by[p]] as const), ['PK', r.picks] as const].map(([k, v]) => <i key={k} style={{ flex: v, background: COL[k] }} title={`${k === 'PK' ? 'Picks' : k}: ${Math.round(v)}`} />)}</span>
+          <span className="tv-name">{r.t.people.length > 1 ? shortTeam(r.t.people) : teamPeopleLabel(r.t.people)}</span>
+          <span className="tv-bar" style={{ width: `${(r.total / max) * 100}%` }}>{[...pos.map((p) => [p, r.by[p]] as const), ['PK', r.picks] as const].map(([k, v]) => <i key={k} style={{ flex: v, background: COL[k] }} title={`${k === 'PK' ? 'Picks' : k}: ${int(v)}`} />)}</span>
           <span className="mono small">{Math.round(r.total / 1000)}k</span>
           {open && <span className="tv-pos small">{pos.map((p) => <span key={p}>{p} #{ranks[p].get(r.t.key)}</span>)}<span>Picks {Math.round(r.picks / 1000)}k</span></span>}
         </Link>

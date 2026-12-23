@@ -10,7 +10,6 @@ import { playerName } from '../lib/allData';
 import { teamPeopleLabel } from '../lib/model';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
-import { ShareButton } from '../components/ShareButton';
 import { useAuth } from '../lib/auth';
 import { api, backendReady, type TriviaBoard } from '../lib/backend';
 import { isFixtureMode } from '../lib/fixtures';
@@ -51,7 +50,7 @@ export default function Trivia() {
       {!quiz ? <Skeleton rows={3} h={70} /> : quiz.length < 4 ? <div className="card empty">Not enough league history loaded to write a quiz yet.</div>
         : <Quiz key={String(mode)} qs={quiz} daily={mode === 'daily'} done={playedToday} onFinish={(score) => {
           const s = load(); if (mode === 'daily' && s.days[day] == null) s.days[day] = score; s.best = Math.max(s.best, score); save(s); setSaved(s);
-        }} day={day} />}
+        }} />}
       {mode === 'daily' && <LeagueBoard day={day} mine={playedToday} />}
     </>
   );
@@ -97,7 +96,7 @@ function LeagueBoard({ day, mine }: { day: string; mine?: number }) {
   );
 }
 
-function Quiz({ qs, daily, done, onFinish, day }: { qs: Question[]; daily: boolean; done?: number; onFinish: (score: number) => void; day: string }) {
+function Quiz({ qs, daily, done, onFinish }: { qs: Question[]; daily: boolean; done?: number; onFinish: (score: number) => void }) {
   const [i, setI] = useState(0);
   const [picks, setPicks] = useState<number[]>([]);
   const q = qs[i];
@@ -123,7 +122,6 @@ function Quiz({ qs, daily, done, onFinish, day }: { qs: Question[]; daily: boole
       {finished && (
         <div className="tq-end">
           <div className="tq-score"><b>{score}/{qs.length}</b><span>{score === qs.length ? 'Perfect. League historian.' : score >= 6 ? 'You know this league.' : score >= 4 ? 'Not bad.' : 'Time to read the Hall of Fame.'}</span></div>
-          <ShareButton label="Share my score" make={() => ({ kicker: daily ? `GLDL trivia · ${day}` : 'GLDL trivia · practice', title: `${score} out of ${qs.length}`, stats: [{ value: `${score}/${qs.length}`, label: 'right' }, { value: `${Math.round((score / qs.length) * 100)}%`, label: 'score' }], note: daily ? 'Same questions for the whole league today.' : undefined, file: `GLDL trivia ${score} of ${qs.length}` })} />
         </div>
       )}
     </section>

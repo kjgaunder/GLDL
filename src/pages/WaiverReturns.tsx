@@ -1,4 +1,4 @@
-import { liveParams } from '../lib/query';
+import { known, liveParams } from '../lib/query';
 // Waiver returns: what each waiver claim and free-agent add produced in the claiming team's lineup, split
 // into the first four weeks and the rest; lost claims; managers compared. GLDL waivers use rolling
 // priority (E1), not FAAB dollars.
@@ -7,7 +7,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useAll, useMoves, usePlayers } from './exploreData';
 import { useMyPerson } from '../lib/gameday';
 import { playerName, playerPositions } from '../lib/allData';
-import { teamPeopleLabel } from '../lib/model';
+import { teamPeopleLabel, shortLabel } from '../lib/model';
 import type { MoveEvent, WeekRoster } from '../lib/moves';
 import { usePageTab, useResetParams } from '../components/nav';
 import { DataStatus, RuleLinks } from '../components/ui';
@@ -55,7 +55,7 @@ export default function WaiverReturns() {
   const reset = useResetParams();
   const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   const seasons = (all.data?.seasons ?? []).filter((s) => Object.keys(all.data!.raw[s.season]?.raw ?? {}).length);
-  const season = sp.get('season') ?? seasons[0]?.season ?? '';
+  const season = known(sp.get('season'), all.data ? seasons.map((s) => s.season) : undefined) ?? seasons[0]?.season ?? '';
   const sd = seasons.find((s) => s.season === season);
   const lastW = Math.max(0, ...Object.keys(all.data?.raw[season]?.raw ?? {}).map(Number));
   const upTo = Math.min(Number(sp.get('upto') ?? lastW), lastW);
@@ -77,7 +77,7 @@ export default function WaiverReturns() {
         <select aria-label="Weeks" value={upTo} onChange={(e) => set('upto', e.target.value)}>{Array.from({ length: lastW }, (_, i) => lastW - i).map((w) => <option key={w} value={w}>Weeks 1–{w}</option>)}</select>
       </div>
       {tab !== 'mgr' && <div className="pp-sel">
-        <select aria-label="Team" value={team} onChange={(e) => set('team', e.target.value || null)}><option value="">All teams</option>{sd.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>
+        <select aria-label="Team" value={team} onChange={(e) => set('team', e.target.value || null)}><option value="">Everyone</option>{sd.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>
         <select aria-label="Position" value={pos} onChange={(e) => set('pos', e.target.value || null)}><option value="">All positions</option>{[['QB', 'Quarterbacks'], ['RB', 'Running backs'], ['WR', 'Wide receivers'], ['TE', 'Tight ends'], ['K', 'Kickers'], ['DEF', 'Defenses']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
       </div>}
       {!moves.data ? (moves.error ? <div className="card empty">Transactions from Sleeper didn’t load.</div> : <Skeleton rows={4} h={60} />)
@@ -139,7 +139,7 @@ function ByManager({ claims, sd, nm, myRid, players }: { claims: { waiver: Claim
         {rows.map((r) => <div key={r.rid} className={`mr-row wm ${r.rid === myRid ? 'me' : ''}`}><span>{nm(r.rid)}</span><span>{r.w}</span><span>{r.f}</span><span>{r.lost}</span><span>{whole(r.pts)}</span></div>)}
       </div>
       <h2 className="ww-h">Best pickup by team</h2>
-      <div className="card mr-tbl">{rows.filter((r) => r.best && r.best.early.pts + r.best.rest.pts > 0).map((r) => <div key={r.rid} className="mr-row w"><span>{nm(r.rid).split(' ')[0]}</span><Link to={`/explore/player/${r.best!.pid}`}>{playerName(players, r.best!.pid)}</Link><span className="small">Wk {r.best!.e.leg}</span><span>{whole(r.best!.early.pts + r.best!.rest.pts)}</span></div>)}</div>
+      <div className="card mr-tbl">{rows.filter((r) => r.best && r.best.early.pts + r.best.rest.pts > 0).map((r) => <div key={r.rid} className="mr-row w"><span>{shortLabel(nm(r.rid))}</span><Link to={`/explore/player/${r.best!.pid}`}>{playerName(players, r.best!.pid)}</Link><span className="small">Wk {r.best!.e.leg}</span><span>{whole(r.best!.early.pts + r.best!.rest.pts)}</span></div>)}</div>
       <p className="muted small">Pts: starter points from every claim and free add, from the week of the move. Lost: failed waiver claims.</p>
     </>
   );

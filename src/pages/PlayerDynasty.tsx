@@ -1,5 +1,6 @@
 // Dynasty ratings (0–100) and a labeled three-year estimate, built only from real data:
 // GLDL-scored production, the site's RosterAudit-based values, his weekly scoring spread, age and NFL situation.
+import { Link } from 'react-router-dom';
 import { useLeague } from '../lib/context';
 import { useAsync } from '../lib/hooks';
 import { sleeper, type SPlayer } from '../lib/sleeper';
@@ -7,27 +8,21 @@ import { useValues } from './valueData';
 import { logRows } from './PlayerGameLog';
 import { whole, plural, rate } from '../lib/format';
 import { Skeleton } from '../components/kit';
-import type { PVal } from '../lib/values';
+import { useMemo } from 'react';
+import { useNfl } from '../lib/nfl';
+import { memoOn } from '../lib/memo';
+import { dynastyRatings, RATING_WEIGHTS, weeklyFrom, type Rating } from '../lib/ratings';
 
-const pctile = (xs: number[], v: number) => (xs.length ? Math.round((xs.filter((x) => x < v).length / xs.length) * 100) : 0);
 export const PEAK: Record<string, [number, number, number]> = { QB: [26, 33, 0.04], RB: [23, 26, 0.10], WR: [24, 28, 0.07], TE: [25, 29, 0.06] }; // peak start, peak end, yearly decline after
 
-export interface Ratings { production: number | null; upside: number; consistency: number | null; trade: number; overall: number; posRank: number; rank: number; v: PVal }
-
-export function useRatings(pid: string, weeklyPts?: number[] | null): Ratings | null | undefined {
-  const V = useValues();
-  if (!V.vals) return V.loading ? undefined : null;
-  const v = V.vals.get(pid); if (!v || v.pos === 'K' || v.pos === 'DEF' || !(v.trade > 0)) return null;
-  const pool = [...V.vals.values()].filter((x) => x.pos !== 'K' && x.pos !== 'DEF' && x.trade > 0);
-  const same = pool.filter((x) => x.pos === v.pos);
-  const production = v.games >= 4 ? pctile(same.filter((x) => x.games >= 4).map((x) => x.ppg), v.ppg) : null;
-  const upside = pctile(pool.map((x) => x.dyn), v.dyn), trade = pctile(pool.map((x) => x.trade), v.trade);
-  let consistency: number | null = null;
-  if (weeklyPts && weeklyPts.length >= 4) { const m = weeklyPts.reduce((a, b) => a + b, 0) / weeklyPts.length; const sd = Math.sqrt(weeklyPts.reduce((t, x) => t + (x - m) ** 2, 0) / weeklyPts.length); consistency = m > 0 ? Math.max(0, Math.min(100, Math.round(100 * (1 - sd / m)))) : 0; }
-  const parts = [production, upside, consistency, trade].filter((x): x is number => x != null);
-  const sorted = [...pool].sort((a, b) => b.trade - a.trade);
-  return { production, upside, consistency, trade, overall: Math.round(parts.reduce((a, b) => a + b, 0) / parts.length), rank: sorted.indexOf(v) + 1, posRank: sorted.filter((x) => x.pos === v.pos).indexOf(v) + 1, v };
+/** Every rated player's Overall Dynasty Rating and rank (one calculation, shared by the player pages and the Values page). */
+export function useAllRatings(): Map<string, Rating> | null | undefined {
+  const V = useValues(); const nfl = useNfl(V.cur?.season);
+  return useMemo(() => (!V.vals ? (V.loading ? undefined : null) : memoOn([V.vals, nfl], 'ratings', () => dynastyRatings(V.vals!, weeklyFrom(nfl)))), [V.vals, V.loading, nfl]);
 }
+export function useRatings(pid: string): Rating | null | undefined { const all = useAllRatings(); return all === undefined ? undefined : all?.get(pid) ?? null; }
+/** "RB1, #1 overall" */
+export const ratingRank = (r: Rating) => `${r.v.pos}${r.posRank}, #${r.rank} overall`;
 
 export interface OutlookYear { season: number; age: number | null; ppg: number }
 export interface Outlook { base: number; years: OutlookYear[]; factors: string[] }
@@ -65,18 +60,13 @@ function Ring({ n }: { n: number }) {
 }
 
 export function RatingsCard({ pid, compact }: { pid: string; compact?: boolean }) {
-  const { current } = useLeague();
-  const season = current.data?.season ?? '';
-  const sc = current.data?.league.scoring_settings ?? {};
-  const wk = useAsync(() => (season && !/^[A-Z]{2,3}$/.test(pid) ? sleeper.playerWeekly(pid, season).then((r) => r.data).catch(() => null) : Promise.resolve(null)), [pid, season]);
-  const pts = wk.data ? logRows(wk.data, null, sc).map((r) => r.pts) : null;
-  const R = useRatings(pid, pts);
+  const R = useRatings(pid);
   if (R === undefined) return <Skeleton rows={1} h={120} />;
   if (!R) return null;
   const bars: [string, number | null, string][] = [
     ['Production', R.production, `Points per game this season, against other ${R.v.pos}s with 4+ games`],
     ['Upside', R.upside, 'Long-term value from the site’s RosterAudit-based ratings'],
-    ['Consistency', R.consistency, 'How tightly his weekly scores cluster around his average'],
+    ['Consistency', R.consistency, `How steady the weekly scores are, against other ${R.v.pos}s who play`],
     ['Trade value', R.trade, 'Trade value against every rated player'],
   ];
   return (
@@ -87,7 +77,8 @@ export function RatingsCard({ pid, compact }: { pid: string; compact?: boolean }
         <div className="rt-bars">{bars.map(([l, n, help]) => <div key={l} className="rt-row" title={help}><b>{l}</b><span className="rt-bar"><i style={{ width: `${n ?? 0}%` }} /></span><em>{n ?? '—'}</em></div>)}</div>
       </div>
       {!compact && <ul className="small muted rt-help">{bars.map(([l, , h]) => <li key={l}><b>{l}:</b> {h}.</li>)}</ul>}
-      <div className="small muted" style={{ marginTop: 6 }}>Percentiles from real data, not official ratings. Values: RosterAudit-based, as on the Values page.</div>
+      <div className="rt-rank"><b>{ratingRank(R)}</b> <Link to="/players/values?val-tab=top" className="small">Top 25 ›</Link></div>
+      {compact ? <p className="small muted" style={{ margin: '6px 0 0' }}>Values: RosterAudit-based. <Link to={`/explore/player/${pid}?tab=dynasty`}>Outlook and how it’s worked out ›</Link></p> : <div className="small muted" style={{ marginTop: 6 }}>Production, upside and trade value count {Math.round(RATING_WEIGHTS.production * 100)}% each, consistency {Math.round(RATING_WEIGHTS.consistency * 100)}%. Percentiles from real data, not official ratings. Values: RosterAudit-based, as on the Values page.</div>}
     </section>
   );
 }
@@ -98,7 +89,7 @@ export function DynastyOutlook({ pid, p }: { pid: string; p?: SPlayer }) {
   const sc = current.data?.league.scoring_settings ?? {};
   const now = useAsync(() => (season && !/^[A-Z]{2,3}$/.test(pid) ? sleeper.playerWeekly(pid, String(season)).then((r) => r.data).catch(() => null) : Promise.resolve(null)), [pid, season]);
   const prev = useAsync(() => (season && !/^[A-Z]{2,3}$/.test(pid) ? sleeper.playerWeekly(pid, String(season - 1)).then((r) => r.data).catch(() => null) : Promise.resolve(null)), [pid, season]);
-  const R = useRatings(pid, now.data ? logRows(now.data, null, sc).map((r) => r.pts) : null);
+  const R = useRatings(pid);
   if (R === undefined || now.loading) return <Skeleton rows={2} h={100} />;
   const pos = p?.position ?? '';
   const rn = now.data ? logRows(now.data, null, sc) : [], rp = prev.data ? logRows(prev.data, null, sc) : [];
@@ -109,8 +100,8 @@ export function DynastyOutlook({ pid, p }: { pid: string; p?: SPlayer }) {
   const all = rn.reduce((t, r) => t + r.pts, 0);
   const shares = ([['Passing', tot('pass')], ['Rushing', tot('rush')], ['Receiving', tot('rec')]] as [string, number][]).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const drivers: [string, string][] = [];
-  if (all > 0 && shares.length) drivers.push([`${shares[0][0]} first`, `${Math.round((shares[0][1] / all) * 100)}% of his points this season came from ${shares[0][0].toLowerCase()}${shares[1] ? `, ${Math.round((shares[1][1] / all) * 100)}% from ${shares[1][0].toLowerCase()}` : ''}.`]);
-  if (R?.consistency != null) drivers.push([R.consistency >= 60 ? 'Steady weekly floor' : R.consistency >= 40 ? 'Some week-to-week swing' : 'Boom-or-bust', `Consistency ${R.consistency}/100 from ${plural(rn.length, 'game')} this season.`]);
+  if (all > 0 && shares.length) drivers.push([`${shares[0][0]} first`, `${Math.round((shares[0][1] / all) * 100)}% of this season’s points came from ${shares[0][0].toLowerCase()}${shares[1] ? `, ${Math.round((shares[1][1] / all) * 100)}% from ${shares[1][0].toLowerCase()}` : ''}.`]);
+  if (R?.consistency != null) drivers.push([R.consistency >= 60 ? 'Steady weekly floor' : R.consistency >= 40 ? 'Some week-to-week swing' : 'Boom-or-bust', `Steadier than ${R.consistency}% of ${pos}s who play, over ${plural(rn.length, 'game')} this season.`]);
   if (p?.age != null && PEAK[pos]) drivers.push(['Age', p.age < PEAK[pos][0] ? `${p.age}, before the usual ${pos} peak: value tends to hold or rise.` : p.age <= PEAK[pos][1] ? `${p.age}, in the usual ${pos} peak years.` : `${p.age}, past the usual ${pos} peak: value tends to drop each year.`]);
   if (p?.depth_chart_order) drivers.push(['Role', `${p.depth_chart_position ?? pos}${p.depth_chart_order} on the ${p.team ?? '—'} depth chart.`]);
   const fit = R ? (R.v.win > R.v.dyn + 5 ? ['Contender', 'Worth more to a team trying to win now than to a rebuild.'] : R.v.dyn > R.v.win + 5 ? ['Rebuilder', 'Worth more over the next few years than this season.'] : ['Either', 'About as useful now as later.']) : null;
@@ -130,8 +121,8 @@ export function DynastyOutlook({ pid, p }: { pid: string; p?: SPlayer }) {
           <details style={{ marginTop: 8 }}><summary className="small" style={{ cursor: 'pointer', fontWeight: 700 }}>How this estimate works</summary><ul className="small">{o.factors.map((f) => <li key={f}>{f}</li>)}</ul><p className="small muted">A rough guess from age, team situation and scoring trend. Contracts aren’t included. Not a projection from Sleeper or anyone else.</p></details>
         </>}
       </section>
-      {drivers.length > 0 && <section className="card pad"><h3 style={{ marginTop: 0 }}>What drives his value</h3>{drivers.map(([t, d]) => <div key={t} className="bd-row"><b>{t}</b><span>{d}</span></div>)}</section>}
-      {fit && <section className="card pad call"><h3>Best fit: {fit[0]}</h3><p>{fit[1]}</p><p className="small muted">From his this-season and long-term values.</p></section>}
+      {drivers.length > 0 && <section className="card pad"><h3 style={{ marginTop: 0 }}>What drives the value</h3>{drivers.map(([t, d]) => <div key={t} className="bd-row"><b>{t}</b><span>{d}</span></div>)}</section>}
+      {fit && <section className="card pad call"><h3>Best fit: {fit[0]}</h3><p>{fit[1]}</p><p className="small muted">From this-season and long-term values.</p></section>}
     </>
   );
 }

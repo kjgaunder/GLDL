@@ -4,14 +4,15 @@ import { Link } from 'react-router-dom';
 import { useAll, useMoves, usePlayers, useSeasonParam } from './exploreData';
 import { buildRecap, type MatchStory } from '../lib/recapStory';
 import { seasonAnalytics } from '../lib/analytics';
-import { DIVISIONAL_FROM, pairWeek, regularWeeks, teamPeopleLabel, type Game } from '../lib/model';
+import { DIVISIONAL_FROM, pairWeek, regularWeeks, shortTeam, teamPeopleLabel, type Game } from '../lib/model';
 import { proveStatus, type OTeam, type Played, type Remaining } from '../lib/odds';
 import { rivalries } from '../lib/rivalries';
 import { rulesForSeason } from '../data/seasonRules';
 import { isManagerMove } from '../lib/moves';
 import { playerName, playerPositions } from '../lib/allData';
-import { DataStatus, MatchCard, matchupLink, h2hLink } from '../components/ui';
-import { Skeleton, TeamBadge } from '../components/kit';
+import { DataStatus, MatchCard } from '../components/ui';
+import { gameHref } from '../lib/games';
+import { Skeleton, TeamBadge, teamColor } from '../components/kit';
 import { WeeklyAwards } from './HomeParts';
 import { LeagueWrap } from '../components/LeagueWrap';
 
@@ -26,7 +27,7 @@ export default function RecapPage() {
   const seasonGames = useMemo(() => all.data?.games.filter((g) => g.season === season) ?? [], [all.data, season]);
   const weeks = useMemo(() => [...new Set(seasonGames.filter((g) => g.final).map((g) => g.weeks[g.weeks.length - 1]))].sort((a, b) => a - b), [seasonGames]);
   const week = Math.min(Number(sp.get('week') ?? weeks[weeks.length - 1] ?? 1), weeks[weeks.length - 1] ?? 1);
-  const regW = sd ? regularWeeks(sd.league) : 14;
+  const regW = sd ? regularWeeks(sd.league) : 14, at = weeks.indexOf(week), before = at > 0 ? weeks[at - 1] : null, after = at >= 0 && at < weeks.length - 1 ? weeks[at + 1] : null; // two-week playoff rounds skip a week
 
   const view = useMemo(() => {
     if (!all.data || !sd || !sg) return null;
@@ -71,10 +72,10 @@ export default function RecapPage() {
   const card = (s: MatchStory, big = false) => (
     <div key={s.game.id} className={`card pad recap-story ${big ? 'gotw' : ''}`}>
       {big && <div className="eyebrow" style={{ color: 'var(--deadline-ink)' }}>Game of the Week</div>}
-      <MatchCard head={`${s.game.type === 'regular' ? `Week ${week}` : s.game.label ?? 'Playoffs'}${s.game.weeks.length > 1 ? ' · two-week total' : ''}`} status="final" a={s.game.a} b={s.game.b} winner={s.game.winner}
-        to={s.game.type === 'regular' ? matchupLink(season, week, s.game.id.split('-').pop()!) : h2hLink(s.game.a.people, s.game.b.people)} />
+      <MatchCard head={`${s.game.type === 'regular' ? `Week ${week}` : s.game.label ?? 'Playoffs'}${s.game.weeks.length > 1 ? ', two-week total' : ''}`.replace(' · ', ', ')} status="final" a={s.game.a} b={s.game.b} winner={s.game.winner}
+        to={gameHref(s.game)} />
       <p style={{ fontSize: big ? 15 : 14, margin: '8px 0 0' }}>{s.text}</p>
-      {s.tags.length > 0 && <div className="chips" style={{ marginTop: 6 }}>{s.tags.map((t) => <span key={t} className="tag">{t}</span>)}</div>}
+      {s.tags.length > 0 && <div className="chips" style={{ marginTop: 6 }}>{s.tags.filter((t) => t !== s.game.label).map((t) => <span key={t} className="tag">{t}</span>)}</div>}
     </div>
   );
 
@@ -84,8 +85,8 @@ export default function RecapPage() {
       <div className="chips" style={{ alignItems: 'center' }}>
         <select aria-label="Season" value={season} onChange={(e) => { set('season', e.target.value); set('week', null); }}>{all.data?.seasons.map((s) => <option key={s.season}>{s.season}</option>)}</select>
         <select aria-label="Week" value={week} onChange={(e) => set('week', e.target.value)}>{weeks.map((w) => <option key={w} value={w}>{w > regW ? `Week ${w} (playoffs)` : `Week ${w}`}</option>)}</select>
-        <button className="chip" disabled={!weeks.includes(week - 1)} onClick={() => set('week', String(week - 1))}>‹ Prev</button>
-        <button className="chip" disabled={!weeks.includes(week + 1)} onClick={() => set('week', String(week + 1))}>Next ›</button>
+        <button className="chip" disabled={before == null} onClick={() => set('week', String(before))}>‹ Prev</button>
+        <button className="chip" disabled={after == null} onClick={() => set('week', String(after))}>Next ›</button>
       </div>
       {!all.data ? <Skeleton rows={8} /> : !view?.recap ? <div className="card empty">No completed games for {season} Week {week}.</div> : (() => {
         const r = view.recap!;
@@ -133,7 +134,11 @@ export default function RecapPage() {
                 </section>}
                 {view.wkMoves.length > 0 && <section className="card pad">
                   <h3>Moves this week</h3>
-                  {view.wkMoves.slice(0, 8).map((e) => <div key={e.id} className="small" style={{ margin: '4px 0' }}>{e.kind === 'trade' ? <><b>Trade</b> · <Link to={`/explore/trade/${e.id}`}>see the deal</Link></> : <><b>{lbl(e.legs.find((l) => l.to != null)?.to ?? 0) || 'A team'}</b> added {e.legs.filter((l) => l.from == null && l.to != null && l.asset.startsWith('player:')).map((l) => playerName(players.data, l.asset.slice(7))).join(', ') || 'a player'}</>}</div>)}
+                  <ul className="mvs">{view.wkMoves.slice(0, 8).map((e) => {
+                    const who = (r: number | null) => shortTeam(sd!.teams.find((x) => x.rosterId === r)?.people ?? []), names = (l: typeof e.legs) => l.filter((x) => x.asset.startsWith('player:')).map((x) => playerName(players.data, x.asset.slice(7))).join(', ');
+                    if (e.kind === 'trade') return <li key={e.id}><Link to={`/explore/trade/${e.id}`}><b>Trade</b> {[...new Set(e.legs.map((l) => l.to).filter((r): r is number => r != null))].map(who).join(' and ')} ›</Link></li>;
+                    const got = names(e.legs.filter((l) => l.from == null && l.to != null)), cut = names(e.legs.filter((l) => l.from != null && l.to == null)), r = e.legs.find((l) => l.to != null)?.to ?? e.legs.find((l) => l.from != null)?.from ?? null;
+                    return !got && !cut ? null : <li key={e.id}><b>{who(r)}</b> {[got && `added ${got}`, cut && `cut ${cut}`].filter(Boolean).join(', ')}</li>; })}</ul>
                   <Link to={`/explore/trades?tab=moves&season=${season}`} className="eyebrow">All moves ›</Link>
                 </section>}
                 {view.next.length > 0 && <section className="card pad">
@@ -160,14 +165,14 @@ function ScoreBars({ games, median, label }: { games: Game[]; median: number; la
       <div className="sechead" style={{ marginTop: 0 }}><h3>The scoreboard</h3><span className="eyebrow">Dashed line: league median {num(median)}</span></div>
       <div className="sbars">
         {sides.map((x) => (
-          <Link key={x.s.rosterId} className="sbar-row" to={matchupLink(x.g.season, x.g.weeks[0], x.g.id.split('-').pop()!)} aria-label={`${label(x.s.rosterId)} ${num(x.s.points)}, open the matchup`}>
-            <span className="sbar-name">{label(x.s.rosterId)}</span>
-            <span className="sbar-track"><i className={x.won ? 'won' : ''} style={{ width: `${(x.s.points / max) * 100}%` }} /><em style={{ left: `${(median / max) * 100}%` }} /></span>
+          <Link key={x.s.rosterId} className="sbar-row" to={gameHref(x.g)} aria-label={`${label(x.s.rosterId)} ${num(x.s.points)}, open the matchup`}>
+            <span className="sbar-name">{shortTeam(x.s.people)}</span>
+            <span className="sbar-track"><i className={x.won ? 'won' : ''} style={{ width: `${(x.s.points / max) * 100}%`, background: teamColor(x.s.people) }} /><em style={{ left: `${(median / max) * 100}%` }} /></span>
             <b className="mono">{num(x.s.points)}</b>
           </Link>
         ))}
       </div>
-      <p className="muted small" style={{ margin: '6px 0 0' }}>Darker bars won their game.</p>
+      <p className="muted small" style={{ margin: '6px 0 0' }}>Faded bars lost their game.</p>
     </section>
   );
 }

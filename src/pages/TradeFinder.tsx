@@ -1,21 +1,24 @@
-import { liveParams } from '../lib/query';
-// Trade finder: pick a player you want or a position you need, and get fair packages from your own roster,
-// shaped around what the other team is short on. Everything is an estimate; trades still happen in Sleeper.
-import { useMemo, useState } from 'react';
+// Trade finder: say what you want, and get deals judged six ways by the shared trade engine (lib/tradeBrain). It would
+// rather say "hold" than show a trade that doesn't help. Everything is an estimate; trades still happen in Sleeper.
+import { TrioIdeas } from '../components/TrioCard';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useAssets, packageValue } from './TradeLab';
-import { FinderIdeas, IdeasHow, TeamTradeSnapshot } from './TradeCenter';
+import { liveParams } from '../lib/query';
+import { useAssets } from './TradeLab';
+import { savedDeals, toggleSaved } from './TradeCenter';
+import { TRADES_CLOSED, useBrain } from './brainData';
 import { useMyPerson } from '../lib/gameday';
 import { teamPeopleLabel } from '../lib/model';
-import { findPackages, needsOf, NEED_SLOTS, teamStrengths, startersOf, bestLineup, GLDL_SLOTS, slotName, type FAsset, type Package } from '../lib/tradeFinder';
-import { SLOT_ELIGIBLE } from '../lib/analytics';
+import { teamStrengths, GLDL_SLOTS, type FAsset } from '../lib/tradeFinder';
+import { DO, KIND, advise, findDeals, partnersFor, strategyFor, STRATEGY, type Aim, type Ask, type Lg, type TA } from '../lib/tradeBrain';
+import { DealCard, DealsHow } from '../components/DealCard';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
-import { whole } from '../lib/format';
+import { ordinal, rate } from '../lib/format';
 import { useOnBlock } from '../components/TradeBlockBits';
 import { useLeague } from '../lib/context';
-import { useParamKey } from '../components/nav';
-import { blockHref, calcHref, calcLink, finderHref } from '../lib/tradeLinks';
+import { Related, useParamKey } from '../components/nav';
+import { blockHref } from '../lib/tradeLinks';
 
 export function useFinder() {
   const A = useAssets();
@@ -29,139 +32,94 @@ export function useFinder() {
   const slots = useMemo(() => { const r = (A.cur?.league.roster_positions ?? []).filter((s) => !['BN', 'IR', 'TAXI'].includes(s)); return r.length ? r : GLDL_SLOTS; }, [A.cur]);
   return { A, teams, strengths, slots };
 }
-
 export { startersOf } from '../lib/tradeFinder';
 
+const MODES = [['need', 'Get better at a spot'], ['player', 'Get a player'], ['sell', 'Move someone'], ['partners', 'Best partners']] as const, POS = ['QB', 'RB', 'WR', 'TE'];
+const AIMS: [Aim, string][] = [['win', 'Win now'], ['between', 'A bit of both'], ['build', 'Build']];
 
 export default function TradeFinder() {
-  const { A, teams, strengths, slots } = useFinder();
-  const [sp0, setSp] = useSearchParams();
-  const [me, setMe] = useMyPerson();
-  const cur = A.cur;
+  const B = useBrain(), { L, name, F } = B, { A } = F, [sp0, setSp] = useSearchParams(), [me, setMe] = useMyPerson(), cur = A.cur;
   // on the Trade center its own filters get its prefix (the team whose roster the packages come from stays shared)
-  const K = useParamKey();
-  const sp = { get: (k: string) => sp0.get(K(k)) };
-  const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(K(k)); else n.set(K(k), v); return n; }, { replace: true });
-  const mode = sp.get('mode') ?? 'player';
-  if (!cur || !A.vals) return <><Head /><DataStatus states={A.states} />{A.loading ? <Skeleton rows={8} /> : <div className="card empty">The trade finder needs player values, which didn’t load.</div>}</>;
-  const mine = cur.teams.find((t) => me && t.people.includes(me as never));
-  const myRid = Number(sp.get('team') ?? mine?.rosterId ?? cur.teams[0].rosterId);
-  const name = (r: number) => teamPeopleLabel(cur.teams.find((t) => t.rosterId === r)?.people ?? []);
-  const myNeeds = needsOf(strengths.get(myRid), cur.teams.length);
+  const K = useParamKey(), get = (k: string) => sp0.get(K(k)), set = (u: Record<string, string | null>) => setSp((p) => { const n = liveParams(p); for (const [k, v] of Object.entries(u)) { if (v == null) n.delete(K(k)); else n.set(K(k), v); } return n; }, { replace: true });
+  if (!cur || !A.vals || !L) return <><Head /><DataStatus states={A.states} />{B.loading ? <Skeleton rows={8} /> : <div className="card empty">The trade finder needs player values, which didn’t load.</div>}</>;
+  const mine = cur.teams.find((t) => me && t.people.includes(me as never)), rid = L.teams.has(Number(get('team'))) ? Number(get('team')) : mine?.rosterId ?? cur.teams[0].rosterId, T = L.teams.get(rid) ?? [...L.teams.values()][0], mode = (get('mode') ?? (get('want') ? 'player' : 'need')) as (typeof MODES)[number][0], aim = (get('aim') as Aim | null) ?? STRATEGY[strategyFor(T.dir)].aim;
   return (
     <>
       <Head />
-      <div className="chips" style={{ alignItems: 'center', marginBottom: 6 }}>
-        <label className="small">My team <select aria-label="My team" value={myRid} onChange={(e) => { const r = Number(e.target.value); set('team', String(r)); const t = cur.teams.find((x) => x.rosterId === r); if (!me && t) setMe(t.people[0]); }}>{cur.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select></label>
-        {myNeeds.length > 0 && <span className="small muted">Your thinnest spots: {myNeeds.join(', ')}</span>}
+      <div className="tf-me">
+        <label>Trading as <select aria-label="My team" value={rid} onChange={(e) => { const r = Number(e.target.value); set({ team: String(r), want: null, sell: null }); const t = cur.teams.find((x) => x.rosterId === r); if (!me && t) setMe(t.people[0]); }}>{cur.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select></label>
+        <p><span className={`dtag ${T.dir.cls}`}>{T.dir.label}</span> {T.needs.length ? <>Thin at {T.needs.map((p) => `${p} (${ordinal(T.posRank[p])})`).join(', ')}.</> : 'No thin spots.'}{T.strong.length ? <> Strong at {T.strong.join(', ')}.</> : null}</p>
       </div>
-      <TeamTradeSnapshot rid={myRid} A={A} strengths={strengths} />
-      <FinderIdeas myRid={myRid} name={name} />
-      <div className="page-tabs" role="tablist">{[['player', 'Get a player'], ['need', 'Fill a need'], ['partners', 'Best partners']].map(([k, l]) => <button key={k} role="tab" aria-selected={mode === k} className={mode === k ? 'on' : ''} onClick={() => set('mode', k === 'player' ? null : k)}>{l}</button>)}</div>
-      {mode === 'player' && <GetPlayer myRid={myRid} teams={teams} strengths={strengths} n={cur.teams.length} name={name} slots={slots} sp={sp} set={set} />}
-      {mode === 'need' && <FillNeed myRid={myRid} teams={teams} strengths={strengths} n={cur.teams.length} name={name} slots={slots} pos={sp.get('pos') ?? myNeeds[0] ?? 'RB'} setPos={(p) => set('pos', p)} />}
-      {mode === 'partners' && <Partners myRid={myRid} strengths={strengths} n={cur.teams.length} name={name} />}
-      <p className="muted small">Packages come from today's trade values and are within about 10% of even. The other team's needs are their bottom-half positions by starting strength. Every trade still happens in Sleeper.</p>
-      {/* from the old Trade center hub (Dec 2026): one place to find a deal */}
-      <div className="tc-links"><Link to={blockHref()}>Trade block & Expendables</Link><Link to="/players/values?tab=monopoly">Positional monopoly</Link><Link to="/players/values">Market values</Link><Link to="/explore/trades">Trade history</Link><Link to={calcHref()}>Trade calculator</Link><Link to="/explore/trades?tab=partners">Trade partners</Link></div>
-      <IdeasHow />
+      {!L.open && <div className="notice">{TRADES_CLOSED}</div>}
+      <div className="page-tabs" role="tablist">{MODES.map(([k, l]) => <button key={k} role="tab" aria-selected={mode === k} className={mode === k ? 'on' : ''} onClick={() => set({ mode: k === 'need' ? null : k })}>{l}</button>)}</div>
+      {mode !== 'partners' && <div className="tf-aim" role="group" aria-label="What you’re trying to do"><span>Trying to</span>{AIMS.map(([k, l]) => <button key={k} type="button" className={`chip ${aim === k ? 'on' : ''}`} aria-pressed={aim === k} onClick={() => set({ aim: k })}>{l}</button>)}</div>}
+      {mode === 'need' && <Need L={L} rid={rid} aim={aim} name={name} pos={POS.find((p) => p === get('pos')) ?? T.needs[0] ?? 'RB'} setPos={(p) => set({ pos: p })} />}
+      {mode === 'player' && <GetPlayer L={L} rid={rid} aim={aim} name={name} want={get('want')} setWant={(id) => set({ want: id })} />}
+      {mode === 'sell' && <Sell L={L} rid={rid} aim={aim} name={name} sell={get('sell')} pos={get('pos')} setSell={(id) => set({ sell: id })} />}
+      {mode === 'partners' && <Partners L={L} rid={rid} name={name} go={(p) => set({ mode: null, pos: p })} />}
+      <Saved />
+      <DealsHow />
+      <Related items={[{ to: '/players/values', title: 'Player values' }, { to: '/explore/trades?tab=partners', title: 'Who trades with whom' }]} />
     </>
   );
 }
+function Head() { return <div className="pagehead"><div><div className="eyebrow">Front Office</div><h1>Trade finder</h1></div></div>; }
 
-function Head() {
-  return <div className="pagehead"><div><div className="eyebrow">Trades</div><h1>Trade finder</h1></div></div>;
-}
-
-type Common = { myRid: number; teams: Map<number, FAsset[]>; strengths: ReturnType<typeof teamStrengths>; n: number; name: (r: number) => string; slots: string[] };
-
-function PackageCard({ p, target, myRid, them, extra }: { p: Package; target: FAsset[]; myRid: number; them: number; extra?: string }) {
+/** Runs the search a moment after the page draws, so changing a setting never freezes the screen. */
+function useDeals(L: Lg, rid: number, ask: Ask, name: (r: number) => string) { const key = JSON.stringify([rid, ask.aim, ask.pos, ask.want, ask.sell, ask.back, ask.starters, [...(ask.keep ?? [])]]), later = useDeferredValue(key), found = useMemo(() => findDeals(L, rid, ask, name), [L, later]); /* eslint-disable-line react-hooks/exhaustive-deps */ return { found, busy: later !== key }; }
+function Results({ L, rid, ask, name }: { L: Lg; rid: number; ask: Ask; name: (r: number) => string }) {
+  const { found, busy } = useDeals(L, rid, ask, name), [n, setN] = useState(3);
   return (
-    <div className="tf-pkg card pad">
-      <div className="small muted">You send</div>
-      <div className="tf-assets">{p.assets.map((a) => <span key={a.id} className="tf-asset">{a.pos && <span className={`pos ${a.pos}`}>{a.pos}</span>}{a.label} <span className="mono muted">{whole(a.value)}</span></span>)}</div>
-      <div className="row-between small" style={{ marginTop: 6 }}>
-        <span>Package {whole(p.value)} · <span className={p.diff > 0 ? 'down' : 'up'}>{Math.abs(p.diff) < 1 ? 'even' : p.diff > 0 ? `you add ${whole(p.diff)}` : `${whole(-p.diff)} in your favor`}</span>{extra ? ` · ${extra}` : ''}</span>
-        <Link to={calcLink(myRid, them, target.map((t) => t.id), p.assets.map((a) => a.id))}>Open in calculator ›</Link>
-      </div>
+    <div className={busy ? 'busy' : ''} aria-busy={busy}>
+      {found.hold && <div className="hold"><b>{found.deals.length ? 'The advice: hold' : 'Nothing found'}</b><p>{found.hold}</p></div>}
+      {found.hold && <TrioIdeas L={L} rid={rid} ask={ask} name={name} auto />}
+      {found.hold && found.deals.length > 0 && <h3 className="gm-h">The closest two-team deals</h3>}
+      {found.deals.slice(0, n).map((e, i) => <DealCard key={e.deal.them + e.deal.get.map((a) => a.id).join() + e.deal.give.map((a) => a.id).join()} e={e} L={L} name={name} best={i === 0 && !found.hold} />)}
+      {found.deals.length > n && <button type="button" className="capped-btn" onClick={() => setN(n + 3)}>Show more ideas</button>}
+      {found.looked > 0 && <p className="small muted">{found.looked.toLocaleString('en-US')} packages looked at.</p>}
+      {!found.hold && <TrioIdeas L={L} rid={rid} ask={ask} name={name} auto={false} />}
     </div>
   );
 }
+function Guards({ firsts, setFirsts, starters, setStarters }: { firsts: boolean; setFirsts: (b: boolean) => void; starters: boolean; setStarters: (b: boolean) => void }) { return <div className="tf-g"><label><input type="checkbox" checked={firsts} onChange={(e) => setFirsts(e.target.checked)} /> Keep my first-round picks</label><label><input type="checkbox" checked={starters} onChange={(e) => setStarters(e.target.checked)} /> My starters can be offered</label></div>; }
+const firstsOf = (L: Lg, rid: number) => L.teams.get(rid)!.list.filter((a) => a.kind === 'pick' && a.id.split(':')[2] === '1').map((a) => a.id);
+interface P { L: Lg; rid: number; aim: Aim; name: (r: number) => string }
 
-function GetPlayer({ myRid, teams, strengths, n, name, slots, sp, set }: Common & { sp: { get: (k: string) => string | null }; set: (k: string, v: string | null) => void }) {
-  const [q, setQ] = useState('');
-  const [keep, setKeep] = useState(true);
-  const onBlock = useOnBlock(useLeague().current.data?.teams);
-  const all = [...teams].filter(([r]) => r !== myRid).flatMap(([r, l]) => l.filter((a) => a.kind === 'player').map((a) => ({ a, r })));
-  const hits = q.trim().length >= 2 ? all.filter((x) => x.a.label.toLowerCase().includes(q.trim().toLowerCase())).sort((x, y) => y.a.value - x.a.value).slice(0, 8) : [];
-  const tid = sp.get('want');
-  const target = all.find((x) => x.a.id === tid);
-  const my = teams.get(myRid) ?? [];
-  const theirNeeds = target ? needsOf(strengths.get(target.r), n) : [];
-  const pk = target ? findPackages(target.a.value, my, (v) => packageValue(v), { needs: theirNeeds, exclude: keep ? startersOf(my, slots) : undefined, max: 4 }) : [];
-  return (
-    <section>
-      <input type="search" className="rulesearch" placeholder="Search any player on another team…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search players" />
-      {hits.length > 0 && <div className="card" style={{ marginTop: 4 }}>{hits.map((x) => <button key={x.a.id} className="qa-hit" onClick={() => { set('want', x.a.id); setQ(''); }}><span className={`pos ${x.a.pos}`}>{x.a.pos}</span> <b>{x.a.label}</b> <span className="muted small">{name(x.r)}</span> <span className="mono">{whole(x.a.value)}</span></button>)}</div>}
-      {!target ? <div className="card empty" style={{ marginTop: 8 }}>Search for a player you want. The finder builds offers from your roster and picks.</div> : <>
-        <div className="card pad tf-target">
-          <span className={`pos ${target.a.pos}`}>{target.a.pos}</span>
-          <div><Link to={`/explore/player/${target.a.id.slice(7)}`}><b>{target.a.label}</b></Link>{onBlock(target.r, target.a.id.slice(7)) && <> <Link className="tag gold" to={blockHref()}>On the trade block</Link></>}<div className="small muted">On {name(target.r)} · value {whole(target.a.value)}{theirNeeds.length ? ` · they're thin at ${theirNeeds.join(', ')}` : ''}</div></div>
-        </div>
-        <label className="small"><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Keep my starters out of offers</label>
-        {pk.length ? pk.map((p, i) => <PackageCard key={i} p={p} target={[target.a]} myRid={myRid} them={target.r} extra={p.assets.some((a) => a.pos && theirNeeds.includes(a.pos)) ? 'fills a need for them' : undefined} />)
-          : <div className="card empty">No fair package of up to three pieces{keep ? ' without your starters' : ''}. {keep ? 'Try letting starters in.' : 'This player may be worth more than any three of your pieces.'}</div>}
-      </>}
-    </section>
-  );
+function Need({ L, rid, aim, name, pos, setPos }: P & { pos: string; setPos: (p: string) => void }) {
+  const [firsts, setFirsts] = useState(aim !== 'win'), [starters, setStarters] = useState(aim === 'build'), T = L.teams.get(rid)!, flex = ['RB', 'WR', 'TE'], low = T.best.spots.map((s) => ({ s, a: T.list.find((a) => a.id === s.id)! })).filter((x) => x.a?.pos === pos || (flex.includes(pos) && flex.includes(x.a?.pos ?? ''))).sort((a, b) => a.s.ppg - b.s.ppg)[0];
+  return <section><div className="chips" style={{ marginBottom: 6 }}>{POS.map((p) => <button key={p} type="button" className={`chip ${pos === p ? 'on' : ''}`} aria-pressed={pos === p} onClick={() => setPos(p)}>{p} <span className="muted">{ordinal(T.posRank[p])}</span></button>)}</div>
+    <p className="small">Your {pos}s rank <b>{ordinal(T.posRank[pos])} of {L.n}</b>{low ? `. A new ${pos} would take ${low.a.label}’s spot (${rate(low.s.ppg)} a game)` : ''}.</p>
+    <Guards firsts={firsts} setFirsts={setFirsts} starters={starters} setStarters={setStarters} /><Results L={L} rid={rid} name={name} ask={{ aim, pos: [pos], starters, keep: new Set(firsts ? firstsOf(L, rid) : []) }} /></section>;
 }
-
-function FillNeed({ myRid, teams, strengths, n, name, slots, pos, setPos }: Common & { pos: string; setPos: (p: string) => void }) {
-  const onBlock = useOnBlock(useLeague().current.data?.teams);
-  const my = teams.get(myRid) ?? [];
-  // the weakest starter a player at this position could replace: the lowest scorer in a lineup spot he's allowed in
-  const byId = new Map(my.filter((a) => a.kind === 'player').map((a) => [a.id, a]));
-  const lu = bestLineup([...byId.keys()], (id) => ({ pos: byId.get(id)!.pos, ppg: byId.get(id)!.ppg ?? 0 }), slots);
-  const weakest = lu.spots.filter((s) => (SLOT_ELIGIBLE[s.slot] ?? [s.slot]).includes(pos)).sort((a, b) => a.ppg - b.ppg)[0];
-  const bar = weakest?.ppg ?? 0;
-  const ex = lu.ids;
-  const options = [...teams].filter(([r]) => r !== myRid).flatMap(([r, l]) => l.filter((a) => a.kind === 'player' && a.pos === pos && (a.ppg ?? 0) > bar * 1.1 && a.value > 0).map((a) => ({ a, r })))
-    .sort((x, y) => (y.a.ppg ?? 0) - (x.a.ppg ?? 0)).slice(0, 14)
-    .map((x) => { const needs = needsOf(strengths.get(x.r), n); return { ...x, needs, pk: findPackages(x.a.value, my, (v) => packageValue(v), { needs, exclude: ex, max: 1 })[0] }; })
-    .filter((x) => x.pk).slice(0, 6);
-  const st = strengths.get(myRid)?.find((s) => s.pos === pos);
-  return (
-    <section>
-      <div className="chips" style={{ marginBottom: 6 }}>{Object.keys(NEED_SLOTS).map((p) => <button key={p} className={`chip ${pos === p ? 'on' : ''}`} onClick={() => setPos(p)}>{p}</button>)}</div>
-      {st && <p className="small" style={{ marginTop: 0 }}>Your {pos} group ranks <b>#{st.rank} of {n}</b>. Shown: {pos}s who score at least 10% more per game than the weakest starter they could replace{weakest ? ` (${byId.get(weakest.id)?.label}, ${weakest.ppg.toFixed(1)} a game at ${slotName(weakest.slot)})` : ''}, with an offer that leaves your starters alone.</p>}
-      {options.length ? options.map((x) => (
-        <div key={x.a.id}>
-          <div className="tf-target small"><span className={`pos ${x.a.pos}`}>{x.a.pos}</span><span><Link to={`/explore/player/${x.a.id.slice(7)}`}><b>{x.a.label}</b></Link>{onBlock(x.r, x.a.id.slice(7)) && <> <Link className="tag gold" to={blockHref()}>On the trade block</Link></>} <span className="muted">· {name(x.r)} · value {whole(x.a.value)}</span></span></div>
-          <PackageCard p={x.pk!} target={[x.a]} myRid={myRid} them={x.r} extra={x.pk!.assets.some((a) => a.pos && x.needs.includes(a.pos)) ? 'fills a need for them' : undefined} />
-        </div>
-      )) : <div className="card empty">No upgrades found that your bench and picks can pay for fairly.</div>}
-    </section>
-  );
+function GetPlayer({ L, rid, aim, name, want, setWant }: P & { want: string | null; setWant: (id: string | null) => void }) {
+  const [q, setQ] = useState(''), [firsts, setFirsts] = useState(false), [starters, setStarters] = useState(false), onBlock = useOnBlock(useLeague().current.data?.teams), all = [...L.teams.values()].filter((t) => t.rid !== rid).flatMap((t) => t.list.filter((a) => a.kind === 'player').map((a) => ({ a, r: t.rid }))), hits = q.trim().length >= 2 ? all.filter((x) => x.a.label.toLowerCase().includes(q.trim().toLowerCase())).sort((x, y) => y.a.value - x.a.value).slice(0, 8) : [], t = all.find((x) => x.a.id === want), O = t && L.teams.get(t.r);
+  return <section>
+    <input type="search" className="rulesearch" placeholder="Search any player on another team" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search players" />
+    {hits.length > 0 && <div className="card" style={{ marginTop: 4 }}>{hits.map((x) => <button key={x.a.id} type="button" className="qa-hit" onClick={() => { setWant(x.a.id); setQ(''); }}><span className={`pos ${x.a.pos}`}>{x.a.pos}</span> <b>{x.a.label}</b> <span className="muted small">{name(x.r)}</span> <span className="mono">{Math.round(x.a.value).toLocaleString('en-US')}</span></button>)}</div>}
+    {!t || !O ? <div className="card empty" style={{ marginTop: 8 }}>Search for a player you want, and the finder builds offers from your roster and picks.</div> : <>
+      <div className="card pad tf-target"><span className={`pos ${t.a.pos}`}>{t.a.pos}</span><div><Link to={`/explore/player/${t.a.id.slice(7)}`}><b>{t.a.label}</b></Link>{onBlock(t.r, t.a.id.slice(7)) && <> <Link className="tag gold" to={blockHref()}>On the trade block</Link></>}<div className="small muted">{name(t.r)}, {O.dir.label.toLowerCase()} · value {Math.round(t.a.value).toLocaleString('en-US')}{O.needs.length ? ` · thin at ${O.needs.join(', ')}` : ''}</div></div><button type="button" className="chip" onClick={() => setWant(null)}>Change</button></div>
+      <Guards firsts={firsts} setFirsts={setFirsts} starters={starters} setStarters={setStarters} /><Results L={L} rid={rid} name={name} ask={{ aim, want: t.a.id, starters, keep: new Set(firsts ? firstsOf(L, rid) : []) }} /></>}
+  </section>;
 }
-
-function Partners({ myRid, strengths, n, name }: Omit<Common, 'teams' | 'slots'>) {
-  const mine = strengths.get(myRid) ?? [];
-  const myNeeds = needsOf(mine, n); const myStrong = mine.filter((s) => s.rank <= 3).map((s) => s.pos);
-  const rows = [...strengths].filter(([r]) => r !== myRid).map(([r, s]) => {
-    const theirNeeds = needsOf(s, n); const theirStrong = s.filter((x) => x.rank <= 3).map((x) => x.pos);
-    const iHelp = myStrong.filter((p) => theirNeeds.includes(p)); const theyHelp = theirStrong.filter((p) => myNeeds.includes(p));
-    return { r, iHelp, theyHelp, score: iHelp.length + theyHelp.length + (iHelp.length && theyHelp.length ? 1 : 0) };
-  }).sort((a, b) => b.score - a.score);
-  return (
-    <section>
-      <p className="small" style={{ marginTop: 0 }}>The best partners are strong where you're thin and thin where you're strong. Your strong spots (top 3): {myStrong.join(', ') || 'none'}. Thin spots: {myNeeds.join(', ') || 'none'}.</p>
-      <div className="card pad">{rows.map((x) => (
-        <div key={x.r} className="ev">
-          <div><div className="what">{name(x.r)} {x.score >= 3 && <span className="tag ok-tag"> great fit</span>}</div>
-            <div className="small muted">{x.theyHelp.length ? `They can spare ${x.theyHelp.join(', ')}` : 'Nothing you need in surplus'} · {x.iHelp.length ? `they need your ${x.iHelp.join(', ')}` : 'no clear need you fill'}</div></div>
-          {x.theyHelp[0] && <Link className="small" to={finderHref({ mode: 'need', pos: x.theyHelp[0], team: myRid })}>Find a {x.theyHelp[0]} ›</Link>}
-        </div>
-      ))}</div>
-    </section>
-  );
+/** Everyone on the roster with what to do about him; tap one to see who'd want him and what he could bring. */
+function Sell({ L, rid, aim, name, sell, pos, setSell }: P & { sell: string | null; pos: string | null; setSell: (id: string | null) => void }) {
+  const T = L.teams.get(rid)!, a = T.list.find((x) => x.id === sell), [back, setBack] = useState<NonNullable<Ask['back']>>(aim === 'build' ? 'both' : 'any'), [all, setAll] = useState(false), years = STRATEGY[strategyFor(T.dir)].years, list = T.list.filter((x) => x.value >= 150 && x.pos !== 'K' && x.pos !== 'DEF').map((x) => advise(L, rid, x, aim, years)).sort((x, y) => Number(y.a.pos === pos) - Number(x.a.pos === pos) || Number(y.act === 'sell') - Number(x.act === 'sell') || Number(y.act === 'package' || y.act === 'use') - Number(x.act === 'package' || x.act === 'use') || y.a.value - x.a.value);
+  if (!a) return <section><p className="small">Tap anyone to see who would want him and what he could bring back. The ones worth moving are first.</p><div className="adv">{list.slice(0, all ? 99 : 12).map((x) => <button key={x.a.id} type="button" onClick={() => setSell(x.a.id)}><span className={`pos ${x.a.pos ?? 'pick'}`}>{x.a.pos ?? 'Pick'}</span><span><b>{x.a.label}</b><small>{KIND[x.kind].label}. {x.why}</small></span><em className={`do ${x.act}`}>{DO[x.act]}</em></button>)}</div>{list.length > 12 && !all && <button type="button" className="capped-btn" onClick={() => setAll(true)}>Show all {list.length}</button>}</section>;
+  const v = advise(L, rid, a, aim, years), ps = partnersFor(L, rid, a).slice(0, 3);
+  return <section>
+    <div className="card pad tf-target"><span className={`pos ${a.pos ?? 'pick'}`}>{a.pos ?? 'Pick'}</span><div><b>{a.label}</b><div className="small muted">{KIND[v.kind].label} · value {Math.round(a.value).toLocaleString('en-US')}</div></div><button type="button" className="chip" onClick={() => setSell(null)}>Change</button></div>
+    <p>{v.why} {v.how}</p>
+    <h3 className="gm-h">Who should want {a.kind === 'pick' ? 'it' : 'him'}</h3><ol className="ptn">{ps.map((p) => <li key={p.rid}><b>{name(p.rid)}:</b> {[...p.why, ...p.not].slice(0, 3).join(' ')}</li>)}</ol>
+    <div className="tf-aim"><span>Want back</span>{([['any', 'Anything'], ['both', 'Picks & youth'], ['picks', 'Picks'], ['youth', 'Young players']] as const).map(([k, l]) => <button key={k} type="button" className={`chip ${back === k ? 'on' : ''}`} aria-pressed={back === k} onClick={() => setBack(k)}>{l}</button>)}</div>
+    <Results L={L} rid={rid} name={name} ask={{ aim, sell: [a.id], back, keep: new Set() }} />
+  </section>;
 }
+function Partners({ L, rid, name, go }: Omit<P, 'aim'> & { go: (pos: string) => void }) {
+  const M = L.teams.get(rid)!, rows = [...L.teams.values()].filter((t) => t.rid !== rid).map((T) => { const give = M.strong.filter((p) => T.needs.includes(p)), get = T.strong.filter((p) => M.needs.includes(p)), h = L.tend.get(T.rid), n = h?.with.get(rid) ?? 0, op = (M.dir.side === 'win' && T.dir.side === 'build') || (M.dir.side === 'build' && T.dir.side === 'win'), s = give.length + get.length * 1.2 + (op ? 1.4 : 0) + Math.min(0.8, n * 0.2) + (h && h.seasons ? Math.min(0.8, h.trades / h.seasons / 6) : 0); return { T, give, get, n, h, op, s }; }).sort((a, b) => b.s - a.s);
+  return <section><p className="small">Best first: teams with what you’re short on, short on what you have, or headed the opposite way.</p>{rows.map(({ T, give, get, n, h, op }) => <article key={T.rid} className="card pad ptn-c"><header><b>{name(T.rid)}</b><span className={`dtag ${T.dir.cls}`}>{T.dir.label}</span></header><p>{get.length ? `Deep at ${get.join(', ')}, where you’re thin. ` : ''}{give.length ? `Thin at ${give.join(', ')}, where you’re deep. ` : ''}{op ? (M.dir.side === 'win' ? 'Building, so your picks and youth buy their veterans. ' : 'Contending, so your veterans are worth most here. ') : ''}{!get.length && !give.length && !op ? 'No obvious match. ' : ''}{h && h.seasons ? `${(h.trades / h.seasons).toFixed(1)} trades a season` : ''}{n ? `, ${n} of them with you all time` : ''}.</p>{get[0] && <button type="button" className="chip" onClick={() => go(get[0])}>Find a {get[0]}</button>}</article>)}</section>;
+}
+function Saved() {
+  const [l, setL] = useState(savedDeals); if (!l.length) return null;
+  return <section id="saved"><h3 className="gm-h">Saved deals</h3><div className="card pad">{l.map((d) => <div key={d.link} className="ev"><Link to={d.link}>{d.title}</Link><button type="button" className="chip" onClick={() => { toggleSaved(d); setL(savedDeals()); }} aria-label="Remove saved deal">✕</button></div>)}</div></section>;
+}
+export type { TA };

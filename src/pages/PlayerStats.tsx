@@ -1,8 +1,10 @@
+import { PlayerCell } from '../components/nav';
 // Stats only, no values: every player's GLDL points over his last N games, with the key box-score numbers.
+import { MineTag, useMarks } from '../components/PlayersForYou';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLeague } from '../lib/context';
-import { useAsync, usePref } from '../lib/hooks';
+import { useAfter, usePref } from '../lib/hooks';
 import { sleeper, type SStatLine } from '../lib/sleeper';
 import { fantasyPoints } from '../lib/scoring';
 import { playerName } from '../lib/allData';
@@ -20,6 +22,7 @@ const WINDOWS = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 0]; // 0 = whole season
 interface Row { pid: string; pos: string; team: string; games: { w: number; pts: number; st: Record<string, number> }[] }
 
 export default function PlayerStats() {
+  const mark = useMarks();
   const { current, week } = useLeague();
   const cur = current.data;
   const players = usePlayers();
@@ -30,8 +33,7 @@ export default function PlayerStats() {
   const [who, setWho] = usePref<'all' | 'rostered' | 'free'>('stats.who', 'all');
   const [q, setQ] = useState('');
   const [perG, setPerG] = usePref('stats.perG', false);
-  const weeks = useAsync(async () => {
-    if (!season) return [] as SStatLine[][];
+  const weeks = useAfter(current, season, async () => {
     return Promise.all(Array.from({ length: lastWeek }, (_, i) => sleeper.weekStats(season, i + 1).then((r) => r.data).catch(() => [] as SStatLine[])));
   }, [season, lastWeek]);
   const sc = cur?.league.scoring_settings ?? {};
@@ -79,8 +81,8 @@ export default function PlayerStats() {
         </div>
       </div>
       {weeks.loading && !weeks.data ? <Skeleton rows={8} /> : (
-        <DataTable rows={list} rowKey={(r) => r.pid} initial={{ key: 'win', dir: 'desc' }} cols={[
-          { key: 'name', label: 'Player', value: (r) => playerName(players.data, r.pid), render: (r) => <span><span className={`pos ${r.pos}`}>{r.pos}</span> <Link to={`/explore/player/${r.pid}`}>{playerName(players.data, r.pid)}</Link> <span className="muted small">{r.team}</span></span> },
+        <DataTable rows={list} rowKey={(r) => r.pid} initial={{ key: 'win', dir: 'desc' }} limit={25} cols={[
+          { key: 'name', label: 'Player', className: 'namecol', value: (r) => playerName(players.data, r.pid), render: (r) => <PlayerCell pid={r.pid} name={playerName(players.data, r.pid)} pos={r.pos} line={r.team} tag={<MineTag m={mark(r.pid)} />} /> },
           { key: 'gldl', label: 'GLDL', value: (r) => (owner.has(r.pid) ? 1 : 0), render: (r) => { const o = owner.get(r.pid); return o ? <Link to={`/team/${season}/${o.rid}`}><TeamBadge people={o.people} size="sm" /></Link> : <span className="muted small">FA</span>; }, hideMobile: true },
           { key: 'win', label: `${label} pts`, num: true, value: (r) => win(r).reduce((s, g) => s + g.pts, 0), render: (r) => <b>{num(win(r).reduce((s, g) => s + g.pts, 0))}</b>, info: 'GLDL points over the chosen window of games he actually played.' },
           { key: 'avg', label: 'Avg', num: true, value: (r) => win(r).length ? win(r).reduce((s, g) => s + g.pts, 0) / win(r).length : null, render: (r) => win(r).length ? num((win(r).reduce((s, g) => s + g.pts, 0) / win(r).length)) : '—' },

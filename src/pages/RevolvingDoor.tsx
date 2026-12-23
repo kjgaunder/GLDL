@@ -1,11 +1,12 @@
 // The Revolving Door: the players who moved around GLDL the most. Leaderboards, each player's full journey
 // (every franchise, how he arrived and left, starts and points), and the players two franchises swap most.
+import { pickLabel } from '../lib/moves';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useStints } from './stintData';
 import { useMyPerson } from '../lib/gameday';
 import { playerName } from '../lib/allData';
-import { personName, shortName } from '../lib/model';
+import { personName, shortName, shortLabel } from '../lib/model';
 import { howJoined, howLeft, journey, wk, type Journey } from '../lib/stints';
 import { usePageTab, PartLink, useScopedParams } from '../components/nav';
 import { DataStatus } from '../components/ui';
@@ -58,7 +59,7 @@ function Boards({ J, D, players, vals, nFr, board, setBoard, pos, setPos }: { J:
       <div className="pp-sel"><select aria-label="Leaderboard" value={board} onChange={(e) => setBoard(e.target.value as Board)}>{BOARDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select><select aria-label="Position" value={pos} onChange={(e) => setPos(e.target.value)}><option value="">All positions</option>{['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map((p) => <option key={p}>{p}</option>)}</select><button className="chip" onClick={() => setAsc(!asc)} aria-label="Reverse order">{asc ? 'Lowest first ▲' : 'Highest first ▼'}</button></div>
       <h2 className="ww-h">{BOARDS.find(([k]) => k === board)![1]}</h2>
       {!rows.length ? <div className="card empty">Nobody qualifies yet{board === 'valuable' ? ' (three or more franchises and a current value)' : ''}.</div> :
-        <div className="card nm-lgl">{rows.map((j, i) => <PartLink key={j.pid} u={{ p: j.pid }} part="journey" className="nm-lg"><span><b>{i + 1}. {playerName(players, j.pid)}</b><small>{j.franchises} franchise{j.franchises === 1 ? '' : 's'} · {j.trades} trade{j.trades === 1 ? '' : 's'} · {j.releases} release{j.releases === 1 ? '' : 's'}</small></span><span className="small">{D.ownerOf(j.stints[j.stints.length - 1].roster, j.stints[j.stints.length - 1].from.season).split(' ')[0]}{j.stints[j.stints.length - 1].current ? ' now' : ' last'}</span><em>{label(j)}</em></PartLink>)}</div>}
+        <div className="card nm-lgl">{rows.map((j, i) => <PartLink key={j.pid} u={{ p: j.pid }} part="journey" className="nm-lg"><span><b>{i + 1}. {playerName(players, j.pid)}</b><small>{j.franchises} franchise{j.franchises === 1 ? '' : 's'} · {j.trades} trade{j.trades === 1 ? '' : 's'} · {j.releases} release{j.releases === 1 ? '' : 's'}</small></span><span className="small">{shortLabel(D.ownerOf(j.stints[j.stints.length - 1].roster, j.stints[j.stints.length - 1].from.season))}{j.stints[j.stints.length - 1].current ? ' now' : ' last'}</span><em>{label(j)}</em></PartLink>)}</div>}
       <p className="small muted">{board === 'share' ? `Share of the ${nFr} franchises in GLDL’s Sleeper history.` : board === 'reunions' ? 'Returns to a franchise he had left, plus times released and picked back up by the same team.' : board === 'valuable' ? 'Three or more franchises, ranked by today’s value (the site’s RosterAudit-based ratings).' : ''}</p>
     </>
   );
@@ -85,7 +86,7 @@ function JourneyTab({ J, D, players, pid, setPid }: { J: Journey[]; D: ReturnTyp
       </div>
       <h2 className="ww-h">Journey</h2>
       <ol className="sc-tl rd-tl">{j.stints.map((s, i) => (
-        <li key={i}><b>{D.ownerOf(s.roster, s.from.season)}</b><span>{howJoined(s.acq)}{s.acq?.draft ? ` (${s.acq.draft.round}.${String(s.acq.draft.slot).padStart(2, '0')})` : ''} · {wk(s.from)}{s.acq?.kind === 'trade' && assets(s.acq, s.roster, false) ? ` · for ${assets(s.acq, s.roster, false)}` : ''}</span>
+        <li key={i}><b>{D.ownerOf(s.roster, s.from.season)}</b><span>{howJoined(s.acq)}{s.acq?.draft ? ` (${pickLabel(s.acq.draft)})` : ''} · {wk(s.from)}{s.acq?.kind === 'trade' && assets(s.acq, s.roster, false) ? ` · for ${assets(s.acq, s.roster, false)}` : ''}</span>
           <span>{s.weeks} week{s.weeks === 1 ? '' : 's'} · {s.starts} start{s.starts === 1 ? '' : 's'} · {whole(s.startPts)} starter pts</span>
           <span className="small">{howLeft(s.left, s.current)}{s.current ? '' : ` after ${wk(s.to)}`}{s.left?.kind === 'trade' && assets(s.left, s.roster, true) ? ` · for ${assets(s.left, s.roster, true)}` : ''}</span></li>))}
       </ol>

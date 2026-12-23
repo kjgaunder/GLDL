@@ -8,7 +8,8 @@ import { useAll, usePlayers } from './exploreData';
 import { benchFor, gamesInRange, scoreRecords, type Range, type RecCategory, type RecRow } from '../lib/scoreRecords';
 import { peopleSorted } from '../lib/history';
 import { teamPeopleLabel } from '../lib/model';
-import { DataStatus, matchupLink } from '../components/ui';
+import { DataStatus } from '../components/ui';
+import { gameHref, gameWhen } from '../lib/games';
 import { Skeleton, TeamBadge } from '../components/kit';
 import { PEOPLE } from '../data/league';
 
@@ -53,16 +54,16 @@ export default function ScoreRecords() {
           <li><b>Filter it:</b> all-time, one season, one week, a range of weeks, regular season or playoffs, or just one manager.</li>
           <li><b>Tap any game</b> to open the full matchup.</li>
         </ul>
-        <Fold>Rebuilt from every individual Sleeper matchup since 2022, compared to the hundredth of a point before anything is rounded. Two-week finals count as two separate weeks here. 2021 isn’t included because its scores weren’t recorded.</Fold>
+        <Fold>Rebuilt from every individual Sleeper matchup since 2022, compared to the hundredth of a point before anything is rounded. The 2022–2025 playoffs had two-week rounds: each week counts on its own for high, low and combined scores, and the two-week totals have their own list. 2021 isn’t included because its scores weren’t recorded.</Fold>
       </div>
       <div className="chips" style={{ alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <select aria-label="Time period" value={range} onChange={(e) => set('range', e.target.value)}>{RANGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
         {range !== 'all' && <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value)}>{seasons.map((s) => <option key={s}>{s}</option>)}</select>}
         {range === 'week' && <select aria-label="Week" value={week} onChange={(e) => set('week', e.target.value)}>{Array.from({ length: maxWeek }, (_, i) => i + 1).map((w) => <option key={w} value={w}>Week {w}</option>)}</select>}
         {range === 'custom' && <><label className="muted" style={{ fontSize: 13 }}>Weeks <input type="number" min={1} max={maxWeek} value={from} onChange={(e) => set('from', e.target.value)} style={{ width: 60 }} aria-label="From week" /></label><label className="muted" style={{ fontSize: 13 }}>to <input type="number" min={1} max={maxWeek} value={to} onChange={(e) => set('to', e.target.value)} style={{ width: 60 }} aria-label="To week" /></label></>}
-        <select aria-label="Owner" value={owner} onChange={(e) => set('owner', e.target.value)}><option value="all">Every owner</option>{peopleSorted().map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}</select>
+        <select aria-label="Owner" value={owner} onChange={(e) => set('owner', e.target.value)}><option value="all">Everyone</option>{peopleSorted().map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}</select>
       </div>
-      <div className="status" style={{ margin: '8px 0' }}>{plural(n, 'game')}{owner !== 'all' ? ` involving ${PEOPLE.find((p) => p.id === owner)?.name}` : ''} · {range === 'last7' && season ? `regular season was ${regOf(season)} weeks` : ''}</div>
+      {all.data && <div className="status" style={{ margin: '8px 0' }}>{plural(n, 'game')}{owner !== 'all' ? ` involving ${PEOPLE.find((p) => p.id === owner)?.name}` : ''}{range === 'last7' && season ? ` · the regular season was ${regOf(season)} weeks` : ''}</div>}
       {!all.data ? <Skeleton rows={8} /> : !n ? <div className="card empty">No finished games in that period.</div> : (
         <div className="grid g2e">{cats.map((c) => <Category key={c.key} c={c} />)}</div>
       )}
@@ -85,7 +86,7 @@ function Category({ c }: { c: RecCategory }) {
 
 function Row({ r, i }: { r: RecRow; i: number }) {
   const g = r.game;
-  const to = g ? (g.type === 'regular' ? matchupLink(g.season, g.weeks[0], g.id.split('-').pop()!) : undefined) : `/team/${r.season}/${r.first.rosterId}`;
+  const to = g ? gameHref(g) : `/team/${r.season}/${r.first.rosterId}`;
   // two scores shown with a margin agree with it (decimals only when rounding would make them disagree)
   const L = r.second ? scoreLine(r.first.points, r.second.points) : null;
   const body = (
@@ -94,7 +95,7 @@ function Row({ r, i }: { r: RecRow; i: number }) {
       <span style={{ flex: 1, minWidth: 0 }}>
         <span className="rec-side"><TeamBadge people={r.first.people} size="sm" /><b>{teamPeopleLabel(r.first.people)}</b> <span className="muted">{r.firstRole}</span> <span className="mono">{L ? L.a : num(r.first.points)}</span></span>
         {r.second && <span className="rec-side"><TeamBadge people={r.second.people} size="sm" />{teamPeopleLabel(r.second.people)} <span className="muted">{r.secondRole}</span> <span className="mono">{L!.b}</span></span>}
-        <span className="muted" style={{ fontSize: 12 }}>{g ? `${g.season} · Week ${g.weeks[0]}${g.type !== 'regular' ? ` · ${g.label ?? 'Playoffs'}` : ''}` : `${r.season} · Week ${r.week} · no game`}{r.note ? ` · ${r.note}` : ''}</span>
+        <span className="muted" style={{ fontSize: 12 }}>{g ? `${g.season} · ${gameWhen(g)}` : `${r.season} · Week ${r.week} · no game`}{r.note ? ` · ${r.note}` : ''}</span>
       </span>
       <span className="mono" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{r.value}</span>
     </>

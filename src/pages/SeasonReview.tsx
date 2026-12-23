@@ -1,4 +1,4 @@
-import { plural, num, scorePair } from '../lib/format';
+import { int, plural, num, scorePair } from '../lib/format';
 import { useMemo, useState } from 'react';
 import type { SMatchup } from '../lib/sleeper';
 import { benchFor } from '../lib/scoreRecords';
@@ -7,12 +7,12 @@ import { useAll, useMoves, usePlayers } from './exploreData';
 import { playerName } from '../lib/allData';
 import { seasonAnalytics } from '../lib/analytics';
 import { gameWeeks, usage } from '../lib/usage';
-import { isManagerMove } from '../lib/moves';
+import { isManagerMove, pickLabel } from '../lib/moves';
 import { playerPositions } from '../lib/allData';
 import { HISTORY } from '../data/history';
-import { teamPeopleLabel, type Game, type SeasonData } from '../lib/model';
-import { matchupLink } from '../components/ui';
-import { TeamBadge } from '../components/kit';
+import { shortTeam, teamPeopleLabel, type Game, type SeasonData } from '../lib/model';
+import { gameHref } from '../lib/games';
+import { TeamBadge, TeamPick } from '../components/kit';
 import { usePickRows } from './DraftHindsight';
 
 interface Fact { label: string; big: string; who?: string[]; text: string; to?: string }
@@ -41,7 +41,7 @@ export function SeasonReview({ season }: { season: string }) {
     out.push({ label: 'Most points', big: num(topPF.pf), who: topPF.people, text: `${topPF.teamName}, ${topPF.wins}–${topPF.losses}`, to: `/team/${season}/${topPF.rosterId}` });
     const sides = reg.flatMap((g) => [{ g, s: g.a, o: g.b }, { g, s: g.b, o: g.a }]);
     const hi = [...sides].sort((a, b) => b.s.points - a.s.points)[0];
-    if (hi) out.push({ label: 'Week’s best, all year', big: num(hi.s.points), who: hi.s.people, text: `Week ${hi.g.weeks[0]} vs ${teamPeopleLabel(hi.o.people)}`, to: matchupLink(season, hi.g.weeks[0], hi.g.id.split('-').pop()!) });
+    if (hi) out.push({ label: 'Week’s best, all year', big: num(hi.s.points), who: hi.s.people, text: `Week ${hi.g.weeks[0]} vs ${teamPeopleLabel(hi.o.people)}`, to: gameHref(hi.g) });
     if (lucky && lucky.luck > 0.5) out.push({ label: 'Luckiest schedule', big: `+${lucky.luck.toFixed(1)} W`, who: team(lucky.key).people, text: `${plural(lucky.wins, 'win')} on scores worth about ${lucky.expectedWins.toFixed(1)}` });
     if (unlucky && unlucky.luck < -0.5) out.push({ label: 'Toughest schedule', big: `${unlucky.luck.toFixed(1)} W`, who: team(unlucky.key).people, text: `${plural(unlucky.wins, 'win')} on scores worth about ${unlucky.expectedWins.toFixed(1)}` });
     if (moves.data && players.data) {
@@ -68,12 +68,11 @@ export function SeasonReview({ season }: { season: string }) {
       if (bestT && bestT.pts > 0) {
         const b = bestT; const t = tn(b.rid);
         const partners = [...new Set(b.e.legs.filter((l) => l.to === b.rid && l.from != null).map((l) => l.from!))];
-        const gave = b.e.legs.filter((l) => l.from === b.rid).map((l) => (l.asset.startsWith('player:') ? playerName(players.data, l.asset.slice(7)) : l.asset.replace(/^pick:(\d+):(\d+):\d+$/, '$1 round $2 pick')));
         const otherBack = partners.map((pr) => { const got = b.e.legs.filter((l) => l.to === pr && l.from === b.rid && l.asset.startsWith('player:')).map((l) => l.asset.slice(7)); return { pr, pts: lineupPts(pr, b.e.leg, got).total }; });
         const gotTxt = [...b.per.entries()].sort((x, y) => y[1] - x[1]).map(([p, v]) => `${playerName(players.data, p)} ${num(v)}`).join(', ');
         const picksGot = b.e.legs.filter((l) => l.to === b.rid && l.from != null && !l.asset.startsWith('player:')).length;
         out.push({ label: 'Trade that paid off most', big: num(b.pts), who: t?.people,
-          text: `Week ${b.e.leg} trade with ${partners.map((pr) => (tn(pr) ? teamPeopleLabel(tn(pr)!.people) : 'another team')).join(' & ')}. Lineup points from what ${t ? teamPeopleLabel(t.people) : 'they'} got: ${gotTxt}${picksGot ? ` (+${picksGot} pick${picksGot > 1 ? 's' : ''})` : ''}. Gave ${gave.join(', ') || 'nothing listed'}; that returned ${otherBack.map((o) => num(o.pts)).join(' and ')} lineup points the rest of the season. Same weeks for both sides.`,
+          text: `Week ${b.e.leg}, from ${partners.map((pr) => (tn(pr) ? shortTeam(tn(pr)!.people) : 'another team')).join(' and ')}: ${gotTxt}${picksGot ? `, plus ${plural(picksGot, 'pick')}` : ''}. What went the other way returned ${otherBack.map((o) => num(o.pts)).join(' and ')}.`,
           to: `/explore/trade/${b.e.id}` });
       }
       out.push({ label: 'Moves', big: String(moves.data.events.filter((e) => e.season === season && isManagerMove(e)).length), text: `${plural(trades.length, 'trade')}, ${moves.data.events.filter((e) => e.season === season && e.kind === 'waiver').length} waiver claims, ${moves.data.events.filter((e) => e.season === season && e.kind === 'free_agent').length} free-agent adds` });
@@ -82,8 +81,8 @@ export function SeasonReview({ season }: { season: string }) {
     if (dr.length) {
       const steal = [...dr].sort((a, b) => b.over - a.over)[0];
       const miss = [...dr].filter((r) => r.round === 1).sort((a, b) => a.over - b.over)[0];
-      out.push({ label: 'Draft steal', big: `${steal.round}.${String(steal.slot).padStart(2, '0')}`, who: steal.people, text: `${playerName(players.data, steal.pid)}, now worth ${Math.round(steal.value)}`, to: `/explore/player/${steal.pid}` });
-      if (miss && miss.e.id !== steal.e.id) out.push({ label: 'First-round miss', big: `${miss.round}.${String(miss.slot).padStart(2, '0')}`, who: miss.people, text: `${playerName(players.data, miss.pid)}, ${Math.round(miss.over)} vs the slot so far`, to: `/explore/player/${miss.pid}` });
+      out.push({ label: 'Draft steal', big: `${pickLabel(steal)}`, who: steal.people, text: `${playerName(players.data, steal.pid)}, now worth ${Math.round(steal.value).toLocaleString('en-US')}`, to: `/explore/player/${steal.pid}` });
+      if (miss && miss.e.id !== steal.e.id) out.push({ label: 'First-round miss', big: `${pickLabel(miss)}`, who: miss.people, text: `${playerName(players.data, miss.pid)}, ${Math.round(Math.abs(miss.over)).toLocaleString('en-US')} below what the spot usually returns`, to: `/explore/player/${miss.pid}` });
     }
     const pun = HISTORY.find((h) => h.season === season)?.punishment;
     if (pun) out.push({ label: 'Punishment', big: HISTORY.find((h) => h.season === season)?.bottom?.label ?? 'Last place', who: HISTORY.find((h) => h.season === season)?.bottom?.people, text: pun });
@@ -91,15 +90,14 @@ export function SeasonReview({ season }: { season: string }) {
   }, [sd, games, moves.data, players.data, picks.rows, season]);
   if (!facts.length) return null;
   return (
-    <section>
+    <section className="srv-s">
       <div className="sechead"><h2>{season} in review</h2><Link to={`/league/around?season=${season}`} className="eyebrow">Around the League ›</Link></div>
-      {sd && <div className="chips" style={{ marginBottom: 8 }}><span className="eyebrow" style={{ alignSelf: 'center' }}>Season Wrapped:</span>{sd.teams.map((t) => <Link key={t.rosterId} className="chip" to={`/wrapped/${season}/${t.rosterId}`}>{teamPeopleLabel(t.people)}</Link>)}</div>}
-      <div className="review">
-        {facts.map((f, i) => {
-          const body = <><div className="eyebrow">{f.label}</div><div className="rv-big">{f.big}</div>{f.who && <div className="who" style={{ fontSize: 13.5 }}><TeamBadge people={f.who} size="sm" />{teamPeopleLabel(f.who)}</div>}<div className="muted" style={{ fontSize: 12.5 }}>{f.text}</div></>;
-          return f.to ? <Link key={i} to={f.to} className="rv rise" style={{ ['--i' as string]: i }}>{body}</Link> : <div key={i} className="rv rise" style={{ ['--i' as string]: i }}>{body}</div>;
-        })}
-      </div>
+      {sd && <p className="small muted" style={{ margin: '0 0 2px' }}>Season Wrapped, team by team</p>}
+      {sd && <TeamPick teams={sd.teams} on={() => false} to={(t) => `/wrapped/${season}/${t.rosterId}`} label="Season Wrapped" />}
+      <ul className="srv">{facts.map((f, i) => {
+        const body = <><span><small>{f.label}</small>{f.who && <b><TeamBadge people={f.who} size="sm" />{shortTeam(f.who)}</b>}<em>{f.text}</em></span><strong>{f.big}</strong></>;
+        return <li key={i}>{f.to ? <Link to={f.to}>{body}</Link> : <div>{body}</div>}</li>;
+      })}</ul>
     </section>
   );
 }
@@ -165,7 +163,7 @@ export function WeeklyGrid({ sd, games, raw }: { sd: SeasonData; games: Game[]; 
               <tr key={t.key}>
                 <td className="mgr"><Link to={`/team/${sd.season}/${t.rosterId}`} className="who" style={{ color: 'inherit', textDecoration: 'none' }}><TeamBadge people={t.people} size="sm" /><span className="hide-m">{teamPeopleLabel(t.people)}</span></Link></td>
                 {weeks.map((w, i) => { const c = cell(t.rosterId, w); const v = vals[i]; if (!c || v == null) return <td key={w} className="num muted">—</td>;
-                  return <td key={w} className="num"><Link to={matchupLink(sd.season, w, c.g.id.split('-').pop()!)} className={`wg ${mode === 'actual' && c.me.points < c.op.points ? 'l' : ''} ${color(v, w).fontWeight ? 'strong' : ''}`} style={color(v, w)} title={`Week ${w}: ${scorePair(c.me.points, c.op.points)} vs ${teamPeopleLabel(c.op.people)}${mode !== 'actual' ? ` · ${label.toLowerCase()} ${num(v)}` : ''}`}>{Math.round(v)}</Link></td>; })}
+                  return <td key={w} className="num"><Link to={gameHref(c.g)} className={`wg ${mode === 'actual' && c.me.points < c.op.points ? 'l' : ''} ${color(v, w).fontWeight ? 'strong' : ''}`} style={color(v, w)} title={`Week ${w}: ${scorePair(c.me.points, c.op.points)} vs ${teamPeopleLabel(c.op.people)}${mode !== 'actual' ? ` · ${label.toLowerCase()} ${num(v)}` : ''}`}>{int(v)}</Link></td>; })}
                 <td className="num">{mode === 'actual' ? <><b>{above}</b>/{weeks.length}</> : <b>{num(vals.reduce<number>((s, v) => s + (v ?? 0), 0))}</b>}</td>
               </tr>
             );

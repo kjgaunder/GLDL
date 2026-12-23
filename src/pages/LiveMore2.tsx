@@ -2,11 +2,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { margin, vsScore, whole, scorePair } from '../lib/format';
-import { LABEL, pairs, type LiveEvent, type LTeam, type Snap } from '../lib/live';
+import { isLead, pairs, titleOf, worth, type LiveEvent, type LTeam, type Snap } from '../lib/live';
+import type { LiveSource } from '../lib/liveData';
 import type { NflGame } from '../lib/liveEspn';
 import { leadChanges, marginSeries, playerLeaders } from '../lib/liveMore';
 import { notify } from '../lib/pwa';
-import { clock, Face, pInfo, sgn, tName, type Ctx } from './Live';
+import { clock, Face, leadOf, pInfo, sgn, tName, tShort, type Ctx } from './Live';
 
 const kick = (iso?: string) => (iso ? new Date(iso).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/Detroit' }) : '');
 
@@ -18,8 +19,7 @@ function startersOn(snap: Snap, ctx: Ctx, nfl: string) {
 }
 
 // ---- NFL Games ----
-export function NflGames({ games, ok, snap, ctx, myR }: { games: NflGame[] | null; ok: boolean | null; snap: Snap; ctx: Ctx; myR: number }) {
-  if (!games) return <div className="lv-empty">NFL Games uses ESPN’s live scoreboard, so it isn’t simulated in Demo Mode. Try “Simulate red zone” instead.</div>;
+export function NflGames({ games, ok, snap, ctx, myR }: { games: NflGame[]; ok: boolean | null; snap: Snap; ctx: Ctx; myR: number }) {
   if (ok === false && !games.length) return <div className="lv-empty">ESPN’s scoreboard can’t be read right now. Fantasy scores still update from Sleeper.</div>;
   if (!games.length) return <div className="lv-empty">Loading this week’s NFL games from ESPN…</div>;
   const order = { in: 0, pre: 1, post: 2 } as const;
@@ -52,22 +52,28 @@ export function RedZoneBar({ games, snap, ctx, myR }: { games: NflGame[]; snap: 
   return (
     <div className="lv-rz" role="status">
       {rz.map(({ g, ps }) => <div key={g.id}><b>🔴 RED ZONE</b> {g.poss}{g.down ? ` · ${g.down}` : ''} · {ps.map((p) => <span key={p.r + p.pid} className={p.r === myR ? 'me' : ''}>{pInfo(ctx, p.pid).name} ({tName(ctx, p.r)})</span>)}</div>)}
-      <small>From ESPN (unofficial).</small>
+      
     </div>
   );
 }
 
+/** The week's twelve biggest moments, in order: lead changes, touchdowns and big plays, the most valuable first. */
+function moments(events: LiveEvent[]) {
+  const rank = (e: LiveEvent) => (e.kind === 'forty' ? 14 : e.kind === 'club' ? (e.club ?? 0) / 20 : e.kind === 'lead' ? 9 : worth(e) + (isLead(e) ? 5 : 0) + (e.also?.some((a) => a.kind === 'forty') ? 5 : 0));
+  return [...events].filter((e) => ['lead', 'td', 'forty', 'club', 'swing', 'play'].includes(e.kind) && (!e.parts.length || e.parts.some((p) => p.starter))).sort((a, b) => rank(b) - rank(a)).slice(0, 12).sort((a, b) => b.ts - a.ts);
+}
+
 // ---- recap ----
-interface GameStory { a: LTeam; b: LTeam; lc: number; worst: number; flip: number | null; final: boolean }
-export function Recap({ snaps, events, ctx, myR, slotsBest, season, week }: { snaps: Snap[]; events: LiveEvent[]; ctx: Ctx; myR: number; slotsBest: (t: LTeam) => number; season: string; week: number }) {
-  if (snaps.length < 2) return <div className="lv-empty">The recap builds from what LIVE sees during the games. Check back once scoring has started.</div>;
+interface GameStory { a: LTeam; b: LTeam; lc: number; worst: number; flip: LiveEvent | null }
+export function Recap({ snaps, events, ctx, myR, slotsBest, season, week, source }: { snaps: Snap[]; events: LiveEvent[]; ctx: Ctx; myR: number; slotsBest: (t: LTeam) => number; season: string; week: number; source: LiveSource }) {
+  if (snaps.length < 2) return <div className="lv-empty">The recap builds as the games are played. Check back once scoring has started.</div>;
   const last = snaps[snaps.length - 1];
   const stories: GameStory[] = pairs(last).map(([a, b]) => {
     const ser = marginSeries(snaps, a.r, b.r, 10_000);
     const lead = a.p - b.p; // winner's worst deficit: lowest margin from the leader's side
     const worst = lead >= 0 ? Math.min(0, ...ser.map((x) => x.m)) : Math.min(0, ...ser.map((x) => -x.m));
-    const flips = events.filter((e) => e.kind === 'lead' && ((e.r === a.r && e.opp === b.r) || (e.r === b.r && e.opp === a.r)));
-    return { a, b, lc: leadChanges(events, a.r, b.r), worst, flip: flips.length ? flips[flips.length - 1].ts : null, final: false };
+    const flips = events.filter((e) => { const l = leadOf(e); return !!l && ((l.r === a.r && l.opp === b.r) || (l.r === b.r && l.opp === a.r)); });
+    return { a, b, lc: leadChanges(events, a.r, b.r), worst, flip: flips.length ? flips[flips.length - 1] : null };
   });
   const L = playerLeaders(snaps, 3);
   const comeback = [...stories].sort((x, y) => x.worst - y.worst)[0];
@@ -75,25 +81,27 @@ export function Recap({ snaps, events, ctx, myR, slotsBest, season, week }: { sn
   const wild = [...stories].sort((x, y) => y.lc - x.lc)[0];
   const high = [...last.teams].filter((t) => pairs(last).flat().includes(t)).sort((x, y) => y.p - x.p)[0];
   const benchT = pairs(last).flat().map((t) => ({ t, v: slotsBest(t) - t.p })).sort((x, y) => y.v - x.v)[0];
-  const swing = [...events].filter((e) => e.kind === 'swing' || e.kind === 'forty').sort((x, y) => (y.d ?? 0) - (x.d ?? 0))[0];
+  const swing = [...events].filter((e) => ['swing', 'td', 'play'].includes(e.kind)).sort((x, y) => worth(y) - worth(x))[0];
+  const sw = swing ? [...swing.parts].sort((x, y) => y.d - x.d)[0] : null;
+  const when = (e: LiveEvent) => (e.label ? `after the ${e.label.replace(' final', '')}` : clock(e.ts, true));
   const leader = (s: GameStory) => (s.a.p >= s.b.p ? [s.a, s.b] : [s.b, s.a]);
   const lines: [string, string][] = [];
-  if (L.week[0]) lines.push(['Player of the day', `${pInfo(ctx, L.week[0].pid).name} scored ${whole(L.week[0].pts)} for ${tName(ctx, L.week[0].r)}.`]);
+  if (L.week[0]) lines.push(['Player of the week', `${pInfo(ctx, L.week[0].pid).name} ${ctx.final ? 'scored' : 'has'} ${whole(L.week[0].pts)} for ${tName(ctx, L.week[0].r)}.`]);
   if (high) lines.push(['Highest score', `${tName(ctx, high.r)} with ${whole(high.p)}.`]);
-  if (comeback && comeback.worst < -0.005) { const [w, l] = leader(comeback); lines.push(['Biggest comeback', `${tName(ctx, w.r)} was down ${margin(-comeback.worst)} to ${tName(ctx, l.r)} and ${w.p > l.p ? 'leads now' : 'pulled even'}.`]); }
-  if (closest) { const [w, l] = leader(closest); lines.push(['Closest game', closest.a.p === closest.b.p ? `${tName(ctx, w.r)} and ${tName(ctx, l.r)} are tied.` : `${tName(ctx, w.r)} over ${tName(ctx, l.r)} by ${margin(w.p - l.p)}.`]); }
-  if (wild && wild.lc > 0) lines.push(['Wildest game', `${tName(ctx, wild.a.r)} vs ${tName(ctx, wild.b.r)}: ${wild.lc} lead change${wild.lc === 1 ? '' : 's'}${wild.flip ? `, the last at ${clock(wild.flip)}` : ''}.`]);
-  if (swing && swing.pid) lines.push(['Biggest swing', `${pInfo(ctx, swing.pid).name} ${sgn(swing.d ?? 0)} in one update for ${tName(ctx, swing.r)} (${clock(swing.ts)}).`]);
-  if (benchT && benchT.v > 0.005) lines.push(['Bench regret', `${tName(ctx, benchT.t.r)} left ${margin(benchT.v)} point${margin(benchT.v) === '1' ? '' : 's'} on the bench.`]);
+  if (comeback && comeback.worst < -0.005) { const [w, l] = leader(comeback); lines.push(['Biggest comeback', `${tName(ctx, w.r)} was down ${margin(-comeback.worst)} to ${tName(ctx, l.r)} and ${w.p > l.p ? (ctx.final ? 'came back to win' : 'leads now') : 'pulled even'}.`]); }
+  if (closest) { const [w, l] = leader(closest); lines.push(['Closest game', closest.a.p === closest.b.p ? `${tName(ctx, w.r)} and ${tName(ctx, l.r)} ${ctx.final ? 'tied' : 'are tied'}.` : `${tName(ctx, w.r)} over ${tName(ctx, l.r)} by ${margin(w.p - l.p)}.`]); }
+  if (wild && wild.lc > 0) lines.push(['Wildest game', `${tName(ctx, wild.a.r)} vs ${tName(ctx, wild.b.r)}: ${wild.lc} lead change${wild.lc === 1 ? '' : 's'}${wild.flip ? `, the last ${when(wild.flip)}` : ''}.`]);
+  if (swing && sw) lines.push(['Biggest play', `${swing.text ?? `${pInfo(ctx, sw.pid).name} in one update`}: ${sgn(sw.d)} for ${tName(ctx, sw.r)} (${when(swing)}).`]);
+  if (benchT && benchT.v > 0.005) lines.push(['Bench regret', `${tName(ctx, benchT.t.r)} ${ctx.final ? 'left' : 'has'} ${margin(benchT.v)} point${margin(benchT.v) === '1' ? '' : 's'} on the bench.`]);
   const mine = stories.find((s) => s.a.r === myR || s.b.r === myR);
   return (
     <section className="lv-recap">
-      <p className="lv-note">{clock(snaps[0].ts) === 'Before kickoff' ? 'Built from the replay of this week.' : `Built from what LIVE saw since ${clock(snaps[0].ts)}.`} Scores are Sleeper’s; games still in progress can change. The full weekly recap is on <Link to={`/league/around?tab=recap&season=${season}&week=${week}`}>the weekly recap</Link>.</p>
-      <div className="lv-lcard"><h3>Day in review</h3><dl className="rc-list">{lines.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></div>
+      <p className="lv-note">{ctx.final ? (source === 'plays' ? 'Built from every scoring play of the week.' : 'Built from the scores LIVE recorded and Sleeper’s final points.') : 'So far this week. Games still being played can change it.'} Awards and storylines are on <Link to={`/league/around?tab=recap&season=${season}&recap-week=${week}`}>the weekly recap</Link>.</p>
+      <div className="lv-lcard"><h3>{ctx.final ? 'The week in review' : 'So far'}</h3><dl className="rc-list">{lines.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></div>
       {mine && (() => { const [me, op] = mine.a.r === myR ? [mine.a, mine.b] : [mine.b, mine.a]; const myWorst = Math.min(0, ...marginSeries(snaps, me.r, op.r, 10_000).map((x) => x.m)); const myBest = Math.max(0, ...marginSeries(snaps, me.r, op.r, 10_000).map((x) => x.m)); return (
-        <div className="lv-lcard"><h3>Your game</h3><p className="rc-big">{tName(ctx, me.r)} {vsScore(me.p, op.p)} – {vsScore(op.p, me.p)} {tName(ctx, op.r)}</p>
-          <ul className="lv-moments"><li>Biggest lead: {myBest > 0 ? margin(myBest) : 'none'}</li><li>Biggest deficit: {myWorst < 0 ? margin(-myWorst) : 'none'}</li><li>Lead changes: {mine.lc}</li>{slotsBest(me) - me.p > 0.005 && <li>Bench points you could have had: {margin(slotsBest(me) - me.p)}</li>}</ul></div>); })()}
-      <div className="lv-lcard"><h3>Key moments</h3>{events.filter((e) => ['lead', 'td', 'forty', 'club', 'swing'].includes(e.kind)).slice(-12).reverse().map((e) => <div key={e.id} className="rc-mo"><time>{clock(e.ts)}</time><span><b>{e.kind === 'club' ? `${e.club} club` : e.title ?? LABEL[e.kind]}</b> {e.pid ? `${pInfo(ctx, e.pid).name}${e.d != null ? ` ${sgn(e.d)}` : ''} · ${tName(ctx, e.r)}` : `${tName(ctx, e.r)}${e.opp != null ? ` vs ${tName(ctx, e.opp)}` : ''}`}</span></div>)}</div>
+        <div className="lv-lcard"><h3>{tShort(ctx, me.r)}’s game</h3><p className="rc-big">{tName(ctx, me.r)} {vsScore(me.p, op.p)} – {vsScore(op.p, me.p)} {tName(ctx, op.r)}</p>
+          <ul className="lv-moments"><li>Biggest lead: {myBest > 0 ? margin(myBest) : 'none'}</li><li>Biggest deficit: {myWorst < 0 ? margin(-myWorst) : 'none'}</li><li>Lead changes: {mine.lc}</li>{slotsBest(me) - me.p > 0.005 && <li>Left on the bench: {margin(slotsBest(me) - me.p)}</li>}</ul></div>); })()}
+      <div className="lv-lcard"><h3>Key moments</h3>{moments(events).map((e) => <div key={e.id} className="rc-mo"><time>{e.label ?? clock(e.ts, true)}</time><span><b>{titleOf(e)}</b> {e.kind === 'lead' ? `${tShort(ctx, e.r)} over ${tShort(ctx, e.opp)}` : e.parts[0] ? `${e.text ?? pInfo(ctx, e.parts[0].pid).name}: ${e.parts.filter((p) => p.starter && p.d >= 2).map((p) => `${sgn(p.d)} ${tShort(ctx, p.r)}`).join(', ') || sgn(e.parts[0].d)}` : `${tShort(ctx, e.r)}${e.opp != null ? ` vs ${tShort(ctx, e.opp)}` : ''}`}</span></div>)}</div>
     </section>
   );
 }
@@ -116,13 +124,14 @@ export function useAlerts(events: LiveEvent[], myR: number, snap: Snap | undefin
     fresh.forEach((e) => seen.current!.add(e.id));
     if (!p.on || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
     const opp = pairs(snap).find(([a, b]) => a.r === myR || b.r === myR);
-    const inMine = (e: LiveEvent) => e.r === myR || (opp && (e.r === opp[0].r || e.r === opp[1].r));
+    const inMine = (e: LiveEvent) => { const r = leadOf(e)?.r; return r != null && !!opp && (r === opp[0].r || r === opp[1].r); };
+    const mine = (e: LiveEvent) => e.parts.filter((p) => p.r === myR && p.starter);
     for (const e of fresh.slice(-3)) {
       let body: string | null = null;
-      if (p.lead && e.kind === 'lead' && inMine(e)) body = `${tName(ctx, e.r)} takes the lead${e.score ? `, ${scorePair(e.score[0], e.score[1])}` : ''}.`;
-      else if (p.big && ['td', 'swing', 'forty', 'play'].includes(e.kind) && e.r === myR && e.pid) body = `${pInfo(ctx, e.pid).name}${e.d != null ? ` ${sgn(e.d)}` : ''}${e.text ? ` · ${e.text}` : ''}`;
-      else if (p.redzone && e.kind === 'redzone' && e.r === myR) body = `${e.text ?? 'Red zone'}: ${(e.pids ?? []).map((x) => pInfo(ctx, x).name).join(', ')}`;
-      if (body) void notify(`GLDL LIVE · ${e.title ?? LABEL[e.kind]}`, { body, tag: e.id, icon: './icons/icon-192.png', badge: './icons/badge-72.png', data: { url: '/live' } });
+      if (p.lead && isLead(e) && inMine(e)) { const g = e.at.find((x) => x.a === myR || x.b === myR) ?? e.at[0]; body = `${e.text ? `${e.text}. ` : ''}${tShort(ctx, leadOf(e)!.r)} takes the lead${g ? `, ${scorePair(Math.max(g.pa, g.pb), Math.min(g.pa, g.pb))}` : ''}.`; }
+      else if (p.big && ['td', 'swing', 'forty', 'play'].includes(e.kind) && mine(e).length) body = `${e.text ?? pInfo(ctx, mine(e)[0].pid).name} (${mine(e).map((x) => sgn(x.d)).join(', ')})`;
+      else if (p.redzone && e.kind === 'redzone' && e.r === myR) body = `${e.text ?? 'Red zone'}: ${e.parts.map((x) => pInfo(ctx, x.pid).name).join(', ')}`;
+      if (body) void notify(`GLDL LIVE: ${titleOf(e)}`, { body, tag: e.id, icon: './icons/icon-192.png', badge: './icons/badge-72.png', data: { url: '/live' } });
     }
   }, [events, myR, snap, ctx]);
 }

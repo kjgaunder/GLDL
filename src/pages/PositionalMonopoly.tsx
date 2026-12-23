@@ -4,7 +4,7 @@ import { liveParams } from '../lib/query';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useValues } from './valueData';
-import { useAsync } from '../lib/hooks';
+import { useAfter } from '../lib/hooks';
 import { sleeper } from '../lib/sleeper';
 import { fantasyPoints } from '../lib/scoring';
 import { playerName, playerPositions } from '../lib/allData';
@@ -36,7 +36,7 @@ export default function PositionalMonopoly() {
   const m: Measure = !isCur && (measure === 'value' || measure === 'proj') ? 'points' : measure;
   const pos = (sp.get(K('pos')) as PosKey) || 'RB';
   const nSel = sp.get(K('n')) ?? '12'; const N = Math.max(1, Math.min(100, Number(nSel) || 12));
-  const stats = useAsync(() => (season ? Promise.all([sleeper.seasonStats(season).then((r) => r.data).catch(() => null), m === 'proj' ? sleeper.seasonProjections(season).then((r) => r.data).catch(() => null) : Promise.resolve(null)]) : Promise.resolve(null)), [season, m === 'proj']);
+  const stats = useAfter(V.all, season, () => Promise.all([sleeper.seasonStats(season).then((r) => r.data).catch(() => null), m === 'proj' ? sleeper.seasonProjections(season).then((r) => r.data).catch(() => null) : Promise.resolve(null)]), [season, m === 'proj']);
   const posOf = (p: string) => (/^[A-Z]{2,3}$/.test(p) ? 'DEF' : playerPositions(V.players.data, p)[0] ?? '');
   // ownership: current rosters for this season, otherwise the last recorded week of that season
   const own = useMemo(() => {

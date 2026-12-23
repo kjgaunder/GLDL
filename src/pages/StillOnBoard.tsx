@@ -1,3 +1,4 @@
+import { pickLabel } from '../lib/moves';
 import { liveParams } from '../lib/query';
 // Still on the board: for every GLDL draft pick, the players taken right after it and how they turned out,
 // by today's value, GLDL points since the draft, or weeks started. Then by drafter, and by round.
@@ -16,7 +17,7 @@ import { useAsync } from '../lib/hooks';
 import { sleeper } from '../lib/sleeper';
 import { fantasyPoints } from '../lib/scoring';
 
-const pl = (r: { round: number; slot: number }) => `${r.round}.${String(r.slot).padStart(2, '0')}`;
+const pl = (r: { round: number; slot: number }) => `${pickLabel(r)}`;
 const METRICS: [Metric, string][] = [['value', 'Current value'], ['rookie', 'Rookie points'], ['points', 'GLDL points'], ['starts', 'Starts']];
 const WINDOWS: [Window, string][] = [['3', 'Next 3 picks'], ['5', 'Next 5 picks'], ['10', 'Next 10 picks'], ['round', 'Rest of the round'], ['all', 'Rest of the draft']];
 const fmt = (m: Metric, v: number | null) => (v == null ? '—' : m === 'value' ? Math.round(v).toLocaleString() : m === 'points' || m === 'rookie' ? whole(v) : String(v));

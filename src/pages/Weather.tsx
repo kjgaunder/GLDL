@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLeague } from '../lib/context';
-import { useAsync } from '../lib/hooks';
+import { useAfter } from '../lib/hooks';
 import { sleeper } from '../lib/sleeper';
 import { useMyPerson } from '../lib/gameday';
 import { usePlayers } from './exploreData';
@@ -18,13 +18,12 @@ export default function Weather() {
   const { current, games, week: curWeek } = useLeague();
   const cur = current.data;
   const season = cur?.season ?? '';
-  const [week, setWeek] = useState<number>(Math.min(Math.max(curWeek || 1, 1), 18));
+  const [pickWeek, setWeek] = useState<number | null>(null), week = pickWeek ?? Math.min(Math.max(curWeek || 1, 1), 18); // this week until one is picked, also when the page opens before the league has loaded
   const [mine, setMine] = useState(true);
   const [me] = useMyPerson();
   const players = usePlayers();
-  const sched = useAsync(() => (season ? sleeper.schedule(season).then((r) => r.data) : Promise.resolve(null)), [season]);
-  const data = useAsync(async () => {
-    if (!season) return null;
+  const sched = useAfter(current, season, () => sleeper.schedule(season).then((r) => r.data).catch(() => []), [season]);
+  const data = useAfter(sched, sched.data, async () => {
     const ks = await kickoffs(season, week, sched.data ?? []);
     return { ks, wx: await forecasts(ks) };
   }, [season, week, sched.data?.length]);
@@ -67,13 +66,12 @@ export default function Weather() {
         <div className="sechead"><h2>{head ? 'Other games' : 'Games'}</h2><span className="eyebrow">Kickoff conditions</span></div>
         <div className="wx-list">{list.filter((r) => r !== head).map((r) => (
           <div key={gameKey(r.k)} className="card wx-row">
-            <span className="wx-ic sm" aria-hidden="true">{ICON[r.flag ?? 'Clear'] ?? '·'}</span>
+            <span className="wx-ic sm" aria-hidden="true">{r.ind || r.w ? ICON[r.flag ?? 'Clear'] ?? '·' : '–'}</span>
             <div><b>{r.k.away} at {r.k.home}</b><div className="small muted">{when(r.k)}</div>{r.st.length > 0 && <div className="small">{r.st.map((s) => `${s.pos} ${playerName(players.data, s.pid)}`).join(' · ')}</div>}</div>
             <div className="wx-r">{r.ind ? <><b>Indoors</b><span>{STADIUMS[r.k.home]?.roof === 'retractable' ? 'Retractable roof' : 'Fixed roof'}</span></> : r.w ? <><b>{Math.round(r.w.temp)}°F · {Math.round(r.w.wind)} mph</b><span>{r.flag === 'Clear' ? (wxLine(r.w).sky || 'Clear') : r.flag} {r.w.precip >= 20 ? `${Math.round(r.w.precip)}%` : ''}</span></> : <span className="muted small">No forecast yet</span>}</div>
           </div>
         ))}{!list.length && <div className="card empty">None of {myRid != null && mine ? 'your' : 'the GLDL'} starters play this week, or lineups aren’t set yet.</div>}</div>
         <p className="small muted">Forecasts: {src}, for the three hours from kickoff; they change, so check again close to game time. Kickoff times and venues: {espnOk ? 'ESPN’s public schedule' : 'Sleeper’s game dates (ESPN couldn’t be read), so times show as unknown and use 1 PM Eastern'}. Roofs: built-in stadium list. Forecasts reach about 16 days ahead.</p>
-        <p className="small muted">Weather alerts will come with the install-as-an-app and notifications update.</p>
       </>}
     </>
   );

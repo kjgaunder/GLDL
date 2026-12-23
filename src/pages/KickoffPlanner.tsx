@@ -6,7 +6,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useLeague } from '../lib/context';
 import { usePlayers } from './exploreData';
 import { useMyPerson } from '../lib/gameday';
-import { useAsync } from '../lib/hooks';
+import { arrived, settled, useAfter } from '../lib/hooks';
 import { sleeper } from '../lib/sleeper';
 import { kickoffs, type Kick } from '../lib/weather';
 import { lineIndex } from '../lib/weekdata';
@@ -22,7 +22,7 @@ import { whole } from '../lib/format';
 import { issueSentence, kickOf, lineupIssues } from '../lib/lineupCheck';
 
 const ZONES: [string, string][] = [['America/Detroit', 'Eastern time'], ['America/Chicago', 'Central time'], ['America/Denver', 'Mountain time'], ['America/Los_Angeles', 'Pacific time']];
-const SLOT: Record<string, string> = { SUPER_FLEX: 'SUPERFLEX', REC_FLEX: 'WR/TE', WRRB_FLEX: 'WR/RB' };
+const SLOT: Record<string, string> = { SUPER_FLEX: 'SF', REC_FLEX: 'WR/TE', WRRB_FLEX: 'WR/RB' };
 const FLEXY = new Set(['FLEX', 'SUPER_FLEX', 'REC_FLEX', 'WRRB_FLEX']);
 const QUESTION = new Set(['Questionable', 'Doubtful', 'Out', 'IR', 'Sus', 'Suspended']);
 
@@ -37,10 +37,10 @@ export default function KickoffPlanner() {
   const season = cur?.season ?? '';
   const wk = Number(sp.get('week') ?? Math.max(1, Math.min(week, 18)));
   const tz = sp.get('tz') ?? 'America/Detroit';
-  const sched = useAsync(() => (season ? sleeper.schedule(season).then((r) => r.data).catch(() => []) : Promise.resolve([])), [season]);
-  const kicks = useAsync(() => (season && sched.data ? kickoffs(season, wk, sched.data) : Promise.resolve([] as Kick[])), [season, wk, sched.data]);
-  const proj = useAsync(() => (season ? sleeper.projections(season, wk).then((r) => r.data).catch(() => []) : Promise.resolve([])), [season, wk]);
-  if (!cur || !players.data) return <><Head /><Skeleton rows={4} h={60} /></>;
+  const sched = useAfter(current, season, () => sleeper.schedule(season).then((r) => r.data).catch(() => []), [season]);
+  const kicks = useAfter(sched, sched.data, () => kickoffs(season, wk, sched.data!), [season, wk, sched.data]);
+  const proj = useAfter(current, season, () => sleeper.projections(season, wk).then((r) => r.data).catch(() => []), [season, wk]);
+  if (!cur || !players.data || !arrived(games) || !settled(kicks)) return <><Head /><Skeleton rows={4} h={60} /></>;
   const ms = games.data?.raw[wk] ?? [];
   const team = cur.teams.find((t) => t.rosterId === Number(sp.get('team'))) ?? cur.teams.find((t) => me && t.people.includes(me)) ?? cur.teams[0];
   const m = ms.find((x) => x.roster_id === team.rosterId);

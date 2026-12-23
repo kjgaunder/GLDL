@@ -99,7 +99,7 @@ export default function TradeBlock() {
       <section id="spare" className="jump-target tb-spare">
         <div className="sechead"><h2>Who each team can spare</h2><span className="eyebrow">The Expendables</span></div>
         <p className="small" style={{ marginTop: 0 }}>Players who add little to their own team but would help another one, from the site’s values and this season’s lineups: the numbers’ picks, not offers anyone has made. A tag marks players their owner has also listed above.</p>
-        <Embedded name="exp"><Suspense fallback={<Skeleton rows={4} />}><Expendables /></Suspense></Embedded>
+        <Embedded name="exp" tabs><Suspense fallback={<Skeleton rows={4} />}><Expendables /></Suspense></Embedded>
       </section>
       <Related items={[{ to: finderHref(), title: 'Trade finder', sub: 'Packages that fit both teams' }, { to: '/explore/trades?tab=partners', title: 'Trade partners', sub: 'Who trades with whom' }, { to: calcHref(), title: 'Trade calculator', sub: 'Test any trade' }]} />
     </>
@@ -107,7 +107,7 @@ export default function TradeBlock() {
 }
 
 function Head({ states }: { states?: Parameters<typeof DataStatus>[0]['states'] }) {
-  return <div className="pagehead"><div><div className="eyebrow">Trades & Draft</div><h1>Trade block</h1></div>{states && <DataStatus states={states} />}</div>;
+  return <div className="pagehead"><div><div className="eyebrow">Front Office</div><h1>Trade block</h1></div>{states && <DataStatus states={states} />}</div>;
 }
 
 /** "Your block has a WR they want": a team wants a position you're offering. */

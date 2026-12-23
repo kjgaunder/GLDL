@@ -5,11 +5,11 @@ import { Link } from 'react-router-dom';
 import { useStints } from './stintData';
 import { useMyPerson } from '../lib/gameday';
 import { playerName } from '../lib/allData';
-import { personName } from '../lib/model';
+import { personName, shortLabel } from '../lib/model';
 import { howJoined, howLeft, stashes, wk, type Stint } from '../lib/stints';
 import { usePageTab, PartLink, useScopedParams, EmbedCtx } from '../components/nav';
 import { DataStatus } from '../components/ui';
-import { Skeleton } from '../components/kit';
+import { More, Skeleton } from '../components/kit';
 import { whole, plural } from '../lib/format';
 
 type Pl = Record<string, import('../lib/sleeper').SPlayer> | undefined;
@@ -36,8 +36,8 @@ export default function StashTracker() {
       <DataStatus states={[D.all, D.moves, D.players]} />
       {bar}
       <div className="pp-sel">
-        <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value === 'all' ? null : e.target.value)}><option value="all">All seasons</option>{seasons.map((s) => <option key={s} value={s}>Season {s}</option>)}</select>
-        <select aria-label="Manager" value={who} onChange={(e) => set('who', e.target.value)}><option value="all">All managers</option>{D.people.map((p) => <option key={p} value={p}>{personName(p)}</option>)}</select>
+        <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value === 'all' ? null : e.target.value)}><option value="all">All years</option>{seasons.map((s) => <option key={s} value={s}>Season {s}</option>)}</select>
+        <select aria-label="Manager" value={who} onChange={(e) => set('who', e.target.value)}><option value="all">Everyone</option>{D.people.map((p) => <option key={p} value={p}>{personName(p)}</option>)}</select>
         <select aria-label="Position" value={pos} onChange={(e) => set('pos', e.target.value || null)}><option value="">All positions</option>{['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map((p) => <option key={p}>{p}</option>)}</select>
         <select aria-label="Weeks held" value={min} onChange={(e) => set('min', e.target.value === '4' ? null : e.target.value)}>{[4, 6, 8, 12].map((n) => <option key={n} value={n}>{n}+ weeks held</option>)}</select>
       </div>
@@ -92,7 +92,7 @@ function Waiting({ rows, players, ownerOf, all }: { rows: Stint[]; players: Pl; 
       {gone.length > 0 && <p className="small">{gone.length} more left the roster without a start (see Released early).</p>}
       <div className="sob-h"><h2 className="ww-h">Time to first start</h2><select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as 'wait')}><option value="wait">Longest wait</option><option value="first">Best first starts</option><option value="recent">Most recent</option></select></div>
       {!sorted.length ? <div className="card empty">No stash has earned a start with these filters.</div> :
-        <div className="sob-mgr">{sorted.map((s, i) => <Card key={id(s)} s={s} players={players} ownerOf={ownerOf} showOwner={all} open={(open ?? (i === 0 ? id(s) : null)) === id(s)} toggle={() => setOpen(open === id(s) ? '' : id(s))} />)}</div>}
+        <More key={sort} first={8} className="sob-mgr">{sorted.map((s, i) => <Card key={id(s)} s={s} players={players} ownerOf={ownerOf} showOwner={all} open={(open ?? (i === 0 ? id(s) : null)) === id(s)} toggle={() => setOpen(open === id(s) ? '' : id(s))} />)}</More>}
       <h2 className="ww-h">Still waiting</h2>
       {!waiting.length ? <div className="card empty">Nobody on the bench is waiting that long right now.</div> :
         <div className="card nm-lgl">{[...waiting].sort((a, b) => b.wait - a.wait).map((s) => <Link key={id(s)} to={`/explore/player/${s.pid}`} className="nm-lg"><span><b>{playerName(players, s.pid)}</b><small>{all ? `${ownerOf(s.roster, s.from.season)} · ` : ''}since {wk(s.from)}</small></span><span /><em>{plural(s.wait, 'week')} ›</em></Link>)}</div>}
@@ -115,7 +115,7 @@ function Breakouts({ rows, players, ownerOf }: { rows: Stint[]; players: Pl; own
 function Released({ rows, stints, players, ownerOf }: { rows: Stint[]; stints: Stint[]; players: Pl; ownerOf: (r: number, s: string) => string }) {
   const list = rows.filter((s) => !s.firstStart && !s.current).map((s) => {
     const later = stints.filter((x) => x.pid === s.pid && (x.from.season > s.to.season || (x.from.season === s.to.season && x.from.week > s.to.week)));
-    return { s, later: later.reduce((t, x) => t + x.startPts, 0), where: later.filter((x) => x.startPts > 0).map((x) => ownerOf(x.roster, x.from.season).split(' ')[0]) };
+    return { s, later: later.reduce((t, x) => t + x.startPts, 0), where: later.filter((x) => x.startPts > 0).map((x) => shortLabel(ownerOf(x.roster, x.from.season))) };
   }).sort((a, b) => b.later - a.later);
   return (
     <>

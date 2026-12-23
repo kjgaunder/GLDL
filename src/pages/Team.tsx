@@ -2,36 +2,46 @@ import { TeamBlockCard } from '../components/TradeBlockBits';
 import { TeamKeepers } from '../components/TeamKeepers';
 import { useKeeperWindow } from '../lib/keeperWindow';
 import { TeamOutlook } from '../components/TeamOutlook';
-import { plural, ordinal, num, need, signed, scorePair } from '../lib/format';
-import { Fragment, Suspense, lazy, useMemo, useState } from 'react';
+import { int, plural, ordinal, num, scorePair } from '../lib/format';
+import { Suspense, lazy, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useLeague } from '../lib/context';
-import { useAll, useMoves, usePlayers } from './exploreData';
-import { playerName, playerPositions } from '../lib/allData';
-import { production, type MoveEvent, type WeekRoster } from '../lib/moves';
-import { standings, teamPeopleLabel, shortName, type Game, type SeasonData, type Team } from '../lib/model';
-import { DataTable, Num, Skeleton, TeamBadge } from '../components/kit';
-import { DataStatus, matchupLink } from '../components/ui';
-import { useAsync } from '../lib/hooks';
+import { useAll, useMoves, usePlayers, useRows } from './exploreData';
+import { useMyTeam } from '../lib/myTeam';
+import { useAuth } from '../lib/auth';
+import { DidYouKnow } from '../components/DidYouKnow';
+import { playerName, playerPositions, type AllData } from '../lib/allData';
+import { production, type MoveEvent, type WeekRoster, pickLabel } from '../lib/moves';
+import { shortPeople, standings, teamPeopleLabel, type Game, type SeasonData, type Team, shortTeam } from '../lib/model';
+import { More, DataTable, Num, Skeleton, TeamBadge, teamColor } from '../components/kit';
+import { DataStatus } from '../components/ui';
+import { gameHref, roundLabel } from '../lib/games';
+import { arrived, useAsync } from '../lib/hooks';
 import { sleeper } from '../lib/sleeper';
 import type { SPlayer } from '../lib/sleeper';
 import { isFixtureMode } from '../lib/fixtures';
 import { useValues } from './valueData';
 import { teamStrength } from './Rosters';
-import { PlayerRow, Related } from '../components/nav';
+import { PlayerCell, PlayerRow, Related } from '../components/nav';
 import { ClinchTracker } from '../components/ClinchTracker';
 import { TeamRanksCard } from '../components/teamRanks';
 import { BarKey, Bars } from '../components/Bars';
 import { Storylines, useSeasonStats, useStoryCtx } from '../components/Storylines';
-import { JSection, JumpCards, jumpTo, type Jump } from '../components/JumpCards';
-import { luckRows } from '../lib/luck';
+import { JSection } from '../components/JumpCards';
+import { PageTabs, tabFor, type PTab } from '../components/PageTabs';
+import { Assessment, WhySeason } from '../components/Assessment';
+import { RecordSpread } from '../components/Universe';
+import { TeamInjuries } from '../components/Injuries';
+import { TeamNemesis } from '../components/Nemesis';
+import { TeamGm } from '../components/TeamGm';
+import { mKey, mShort, useUniverse } from '../lib/gmData';
 import { awardStories, forTeam, lineageOf, personStories, statTeamStories } from '../lib/stories';
+import { TeamBombs } from '../components/TimeBombs';
 import { DraftCapital, FutureOutlook, PositionStrength, RosterConstruction, ScoringProfile } from '../components/TeamDynasty';
-import { StatInfo } from '../components/StatInfo';
 import { TeamForm } from '../components/FormStrip';
-import { TeamShelf, TeamShare } from '../components/Badges';
+import { ManagerShelf, TeamShelf } from '../components/Badges';
 
-const KIND: Record<string, string> = { trade: 'Trade', waiver: 'Waiver claim', free_agent: 'Free agent', commissioner: 'Commissioner move', expansion_cut: '2026 expansion roster cut', offseason_cut: '2026 offseason cut (keeper cutdown and expansion)', draft: 'Draft', admin_pick: 'Administrative change', supplemental: 'Supplemental draft (Feb 2026)' };
+const KIND: Record<string, string> = { trade: 'Trade', waiver: 'Waiver claim', free_agent: 'Free agent', commissioner: 'Commissioner move', expansion_cut: '2026 expansion roster cut', offseason_cut: '2026 offseason cut (keeper cutdown and expansion)', draft: 'Draft', admin_pick: 'Administrative change', expansion: 'Expansion draft (Feb 2026)' };
 
 /** How a player came to this roster: latest add to it, or the 2021 startup roster as seen in 2022 Week 1. */
 export function acquisition(pid: string, t: Team, events: MoveEvent[] | undefined, wr: WeekRoster[] | undefined, seasons: SeasonData[]) {
@@ -40,8 +50,8 @@ export function acquisition(pid: string, t: Team, events: MoveEvent[] | undefine
   const ev = [...(events ?? [])].reverse().find((e) => e.season <= t.season && e.legs.some((l) => l.asset === `player:${pid}` && mine(e.season, l.to)));
   if (ev) {
     if (ev.kind === 'import') return { label: 'Original roster', sub: '2021 startup · imported Jul 5, 2022', order: 202100 };
-    if (ev.kind === 'supplemental') return { label: 'Supplemental draft', sub: 'Feb 2026 · held in person', order: 202600 };
-    const d = ev.kind === 'draft' && ev.draft ? ` ${ev.draft.round}.${String(((ev.draft.pickNo - 1) % 10) + 1).padStart(2, '0')}` : '';
+    if (ev.kind === 'expansion') return { label: 'Expansion draft', sub: 'Feb 2026 · held in person', order: 202600 };
+    const d = ev.kind === 'draft' && ev.draft ? ` ${pickLabel(ev.draft)}` : '';
     return { label: `${KIND[ev.kind] ?? ev.kind}${d}`, sub: `${ev.season}${ev.kind === 'draft' ? '' : ` · Wk ${ev.leg}`}`, id: ev.kind === 'trade' ? ev.id : undefined, order: Number(ev.season) * 100 + ev.leg };
   }
   const first = wr?.filter((w) => w.season === '2022' && w.week === 1).find((w) => w.players.includes(pid) && mine('2022', w.roster));
@@ -55,12 +65,12 @@ function TeamExplore({ season, t }: { season: string; t: Team }) {
   // the nine analytics are sections of this page now; these are the other places that open on this franchise
   const groups: [string, [string, string, string][]][] = [
     ['Close games and what ifs', [[`/explore/heartbreak?${q}&who=${who}&tab=hb-events`, 'Heartbreak Index', 'The most painful losses'], [`/explore/shuffle?${q}`, 'Division shuffle', 'Other divisions, other outcomes'], [`/explore/whatif-rosters?tab=sched&${q}`, 'What if', 'Schedules, medians, best lineups']]],
-    ['Roster moves', [[`/explore/churn?${q}&who=${who}`, 'Roster churn', 'Moves, tenure, style'], [`/explore/stash?${q}&who=${who}`, 'Stash tracker', 'Bench stashes and breakouts'], [`/explore/trades?owner=${who}`, 'Trades', 'Every trade, read six ways'], [`/explore/trades?tab=partners&who=${who}`, 'Trade partners', 'Who they deal with']]],
-    ['History', [[`/explore/heartbreak?${q}&who=${who}&tab=nem-against`, 'Fantasy nemeses', 'Players who torch them'], [`/explore/h2h?a=${who}`, 'Rivalry center', 'Every head-to-head'], [`/hall?tab=titles&part=graveyard&who=${who}`, 'Championship Graveyard', 'Best teams that fell short'], [`/time-machine?${q}&team=${r}`, 'Time Machine', 'This roster on any date'], [`/wrapped/${season}/${r}`, `${season} Wrapped`, 'The season in cards']]],
+    ['Roster moves', [[`/explore/churn?${q}&who=${who}`, 'Roster churn', 'Moves, tenure, style'], [`/explore/stash?${q}&who=${who}`, 'Stash tracker', 'Bench stashes and breakouts'], [`/explore/trades?owner=${who}`, 'Trades', 'Every trade, read six ways'], [`/explore/trades?tab=partners&who=${who}`, 'Trade partners', 'Who makes deals with this team']]],
+    ['History', [[`/explore/manager/${who}`, 'Manager page', 'Every season, titles and records'], [`/explore/season/${season}`, `${season} season`, 'Standings, playoffs and awards'], [`/explore/heartbreak?${q}&who=${who}&tab=nem-against`, 'Fantasy nemeses', 'Players who always beat this team'], [`/explore/h2h?a=${who}`, 'Rivalry center', 'Every head-to-head'], [`/hall?tab=titles&part=graveyard&who=${who}`, 'Championship Graveyard', 'Best teams that fell short'], [`/time-machine?${q}&team=${r}`, 'Time Machine', 'This roster on any date'], [`/wrapped/${season}/${r}`, `${season} Wrapped`, 'The season in cards']]],
   ];
   return (
     <section className="tx">
-      <div className="tx-grid">{groups.map(([g, items]) => <div key={g} className="tx-g"><h3>{g}</h3>{items.map(([to, title, sub]) => <Link key={to} to={to}><b>{title}</b><span>{sub}</span></Link>)}</div>)}</div>
+      <div className="tx-grid">{groups.map(([g, items]) => <div key={g} className="tx-g"><h3>{g}</h3><p>{items.map(([to, title, sub]) => <Link key={to} to={to} title={sub}>{title}</Link>)}</p></div>)}</div>
     </section>
   );
 }
@@ -79,18 +89,28 @@ function TeamStories({ season, t }: { season: string; t: Team }) {
   return <Storylines items={items} max={3} title={`${season} storylines`} loading={loadingMore || stats.loading} empty="Nothing unusual yet. Check back after a few more games." />;
 }
 
+const Career = lazy(() => import('./Explore').then((m) => ({ default: m.ManagerDepth })));
 const TeamSeasonReport = lazy(() => import('./AroundLeague').then((m) => ({ default: m.TeamSeasonReport })));
 // the nine team analytics, each its own section (they load when you get near them)
 const TA = (k: 'TeamLuck' | 'TeamLineups' | 'TeamCarry' | 'TeamTd' | 'TeamContinuity' | 'TeamExposure' | 'TeamOnePlayer' | 'TeamOrigins' | 'TeamWaivers') => lazy(() => import('./TeamAnalytics').then((m) => ({ default: m[k] })));
 // The team analytics in fewer sections (Dec 22, 2026): a section's first part is the section itself; each later part
 // keeps its old id (sec-<id>), so old links like ?tab=continuity still open it.
-const ANALYTICS = [
-  { id: 'luck', title: 'Schedule luck', parts: [{ id: 'luck', title: 'Schedule luck', C: TA('TeamLuck') }] },
-  { id: 'lineups', title: 'Lineups', parts: [{ id: 'lineups', title: 'Lineup calls', C: TA('TeamLineups') }, { id: 'continuity', title: 'Lineup continuity', C: TA('TeamContinuity') }, { id: 'exposure', title: 'NFL exposure', C: TA('TeamExposure') }] },
-  { id: 'carry', title: 'Who carried', parts: [{ id: 'carry', title: 'Carry Index', C: TA('TeamCarry') }, { id: 'td', title: 'Touchdown dependency', C: TA('TeamTd') }] },
-  { id: 'oneplayer', title: 'One player away', parts: [{ id: 'oneplayer', title: 'One player away', C: TA('TeamOnePlayer') }] },
-  { id: 'origins', title: 'How the roster was built', parts: [{ id: 'origins', title: 'Roster origins', C: TA('TeamOrigins') }, { id: 'waivers', title: 'Waiver returns', C: TA('TeamWaivers') }] },
-];
+const PARTS: Record<string, { id: string; title: string; C: ReturnType<typeof TA> }[]> = {
+  range: [{ id: 'luck', title: 'Everyone’s schedule', C: TA('TeamLuck') }],
+  lineups: [{ id: 'lineups', title: 'Lineup calls', C: TA('TeamLineups') }, { id: 'continuity', title: 'Lineup continuity', C: TA('TeamContinuity') }, { id: 'exposure', title: 'NFL exposure', C: TA('TeamExposure') }],
+  carry: [{ id: 'carry', title: 'Carry Index', C: TA('TeamCarry') }, { id: 'td', title: 'Touchdown dependency', C: TA('TeamTd') }, { id: 'oneplayer', title: 'One player away', C: TA('TeamOnePlayer') }],
+  origins: [{ id: 'origins', title: 'Roster origins', C: TA('TeamOrigins') }, { id: 'waivers', title: 'Waiver returns', C: TA('TeamWaivers') }],
+};
+/** The team page's five tabs (Dec 23, 2026). Every section keeps its old name, so old links open the right tab. */
+function teamTabs(cur: boolean, keepers: boolean): PTab[] {
+  return [
+    { id: 'overview', title: 'Overview', parts: [...(cur ? [{ id: 'assess', title: 'The short version' }] : []), { id: 'story', title: 'Storylines' }, { id: 'schedule', title: 'Schedule' }, ...(cur ? [{ id: 'ranks', title: 'League ranks' }] : [])] },
+    { id: 'roster', title: 'Roster', split: true, parts: [{ id: 'players', title: 'Players' }, ...(cur ? [{ id: 'strength', title: 'Strength & depth' }] : []), ...(keepers ? [{ id: 'keepers', title: 'Keepers' }] : []), { id: 'origins', title: 'How it was built', also: ['waivers'] }, { id: 'compare', title: 'Compare' }] },
+    { id: 'performance', title: 'Performance', split: true, parts: [{ id: 'scoring', title: 'Scoring' }, { id: 'range', title: 'Schedule luck', also: ['luck'] }, { id: 'injuries', title: 'Injuries' }, { id: 'lineups', title: 'Lineups', also: ['continuity', 'exposure'] }, { id: 'carry', title: 'Who carried', also: ['td', 'oneplayer'] }, { id: 'report', title: 'Season report' }] },
+    ...(cur ? [{ id: 'dynasty', title: 'Dynasty', parts: [{ id: 'outlook', title: 'Outlook' }, { id: 'future', title: 'The next few years' }, { id: 'picks', title: 'Draft picks' }] }] : []),
+    { id: 'history', title: 'History', parts: [{ id: 'gm', title: 'Every decision', also: ['regret'] }, { id: 'seasons', title: 'Season by season' }, { id: 'best', title: 'High points' }, { id: 'rivals', title: 'Rivals' }, { id: 'explore', title: 'More' }] },
+  ];
+}
 /** One part of a grouped section: the first under the section's own heading, the rest with a heading and their old id. */
 function SubPart({ id, title, first, children }: { id: string; title: string; first: boolean; children: React.ReactNode }) {
   if (first) return <><h3 className="jsub-h">{title}</h3>{children}</>;
@@ -104,7 +124,7 @@ export default function TeamPage() {
   const players = usePlayers();
   const moves = useMoves(all.data);
   const isCur = current.data?.season === season;
-  const kw = useKeeperWindow(current.data);
+  const kw = useKeeperWindow(current.data), { team } = useMyTeam(), { member } = useAuth();
   const sd = isCur ? current.data : all.data?.seasons.find((s) => s.season === season);
   const seasonGames: Game[] | undefined = isCur ? games.data?.games : all.data?.games.filter((g) => g.season === season);
   const t = sd?.teams.find((x) => String(x.rosterId) === rid);
@@ -112,124 +132,127 @@ export default function TeamPage() {
   const roster = sd.rosters.find((r) => r.roster_id === t.rosterId);
   const reg = seasonGames?.filter((g) => g.type === 'regular') ?? [];
   const st = standings(sd.teams, reg);
-  const rank = st.overall.findIndex((r) => r.team.key === t.key) + 1;
-  const divRank = st.divs.find((d) => d.some((r) => r.team.key === t.key))?.findIndex((r) => r.team.key === t.key);
+  const rank = seasonGames ? st.overall.findIndex((r) => r.team.key === t.key) + 1 : 0; // no place until the games are in
+  const divRank = !seasonGames ? undefined : st.divs.find((d) => d.some((r) => r.team.key === t.key))?.findIndex((r) => r.team.key === t.key);
   // where this team's points sit in the league (1st = most)
   const pfRank = 1 + sd.teams.filter((x) => x.pf > t.pf).length, paRank = 1 + sd.teams.filter((x) => x.pa > t.pa).length;
+  const lineage = all.data ? lineageOf(all.data, season, t.rosterId) : [], mine = (seasonGames ?? []).filter((g) => g.a.key === t.key || g.b.key === t.key);
+  const analytics = (id: string) => PARTS[id].map(({ id: pid, title: pt, C }, i) => <SubPart key={pid} id={pid} title={pt} first={i === 0 && id !== 'range'}><Suspense fallback={<Skeleton rows={3} h={50} />}><C season={season} t={t} /></Suspense></SubPart>);
   return (
     <>
-      <section className="team-band" data-crumb={`${teamPeopleLabel(t.people)} ${season}`}>
-        <div className="team-band-top"><span>{teamPeopleLabel(t.people)}{t.division ? ` · Division ${t.division}` : ''} · {season}</span><DataStatus states={[current, all]} /></div>
-        <div className="team-band-name"><TeamBadge people={t.people} size="lg" /><h1>{t.teamName}</h1></div>
-        {all.data && (() => { const ln = lineageOf(all.data, season, t.rosterId); return ln.length ? <div className="team-band-lineage">Franchise lineage: {ln.map((x, i) => <span key={i}>{i ? '; before that it was ' : 'took over '}<Link to={`/explore/manager/${x.people[0]}`}>{teamPeopleLabel(x.people as never)}</Link>’s{i ? '' : ' roster'} ({x.from === x.to ? x.from : `${x.from}–${x.to}`})</span>)}. Records stay with each manager.</div> : null; })()}
-        <div className="team-band-acts"><a className="team-band-link" href="#sec-report" onClick={(e) => { e.preventDefault(); jumpTo('report'); }}>Season report ›</a><TeamShare sd={sd} rid={t.rosterId} games={seasonGames ?? []} isCurrent={isCur} /></div>
+      <section className="team-band" data-crumb={`${teamPeopleLabel(t.people)} ${season}`} style={{ ['--team' as string]: teamColor(t.people) }}>
+        <div className="team-band-top"><span>{t.teamName}{t.division ? `, Division ${t.division}` : ''}</span><DataStatus states={[current, all]} /></div>
+        <div className="team-band-name"><TeamBadge people={t.people} size="lg" /><h1>{t.people.length > 1 ? shortPeople(t.people) : teamPeopleLabel(t.people)}</h1></div>
+        <SeasonsOf t={t} season={season} seasons={all.data?.seasons} />
       </section>
-      <p className="purpose">This team’s {season}: results, roster, analytics and what’s next. {t.people.length ? <>{t.people.length > 1 ? 'Each manager’s whole history is on their own page (' : 'The manager’s whole history is on '}{t.people.map((pid, i) => <span key={pid}>{i ? ', ' : ''}<Link to={`/explore/manager/${pid}`}>{t.people.length > 1 ? shortName(pid) : `${shortName(pid)}’s page`}</Link></span>)}{t.people.length > 1 ? ')' : ''}; </> : null}the league-wide story is in <Link to={`/league/around?season=${season}`}>Around the League</Link>.</p>
       <div className="team-strip">
         <div><b>{t.wins}–{t.losses}{t.ties ? `–${t.ties}` : ''}</b><span>record</span></div>
-        <div><b>{rank ? ordinal(rank) : '—'}</b><span>overall</span></div>
-        {divRank != null && divRank >= 0 && <div><b>{ordinal(divRank + 1)}</b><span>in division</span></div>}
-        <div><b><Num value={t.pf} /></b><span>points for · {ordinal(pfRank)}<StatInfo k="pf" /></span></div>
-        <div><b><Num value={t.pa} /></b><span>points against · {ordinal(paRank)} most<StatInfo k="pa" /></span></div>
+        <div><b>{rank ? ordinal(rank) : '—'}</b><span>{divRank != null && divRank >= 0 ? `${ordinal(divRank + 1)} in division` : 'overall'}</span></div>
+        <div><b><Num value={t.pf} /></b><span>points, {ordinal(pfRank)}</span></div>
+        <div><b><Num value={t.pa} /></b><span>against, {ordinal(paRank)}</span></div>
       </div>
-      {/* the season at a glance: every result in order, then the trophy shelf (Dec 2026 refinement) */}
-      <TeamForm t={t} games={seasonGames ?? []} raw={isCur ? games.data?.raw : all.data?.raw[season]?.raw} />
-      <TeamShelf sd={sd} rid={t.rosterId} isCurrent={isCur} />
-      {(() => {
-        const lr = reg.length ? luckRows(reg.filter((g) => g.final), [t.key], Math.max(0, ...reg.filter((g) => g.final).map((g) => g.weeks[0])), 'allplay')[0] : null;
-        const mineG = (seasonGames ?? []).filter((g) => g.a.key === t.key || g.b.key === t.key);
-        const next = mineG.find((g) => !g.final);
-        const T = 'The team', A = 'Analytics';
-        const items: Jump[] = [
-          { id: 'story', group: T, title: 'Storylines', sub: 'What this season is about' },
-          { id: 'schedule', group: T, title: 'Schedule', sub: next ? `Next: Wk ${next.weeks[0]} vs ${teamPeopleLabel((next.a.key === t.key ? next.b : next.a).people)}` : `${t.wins}–${t.losses}${t.ties ? `–${t.ties}` : ''}, every result` },
-          { id: 'roster', group: T, title: 'Roster', sub: `${(roster?.players ?? []).length} players` },
-          { id: 'scoring', group: T, title: 'Scoring', sub: 'Week by week, against the league' },
-          { id: 'report', group: T, title: 'Season report', sub: 'Core, dead weight, MVPs, draft class' },
-          ...(isCur && kw.open ? [{ id: 'keepers', group: T, title: 'Keepers', sub: `Likely keepers and cuts for ${kw.cutYear}` }] : []),
-          // one card for the trade outlook, the future and the picks; the old ?tab=future and ?tab=picks still land
-          ...(isCur ? [{ id: 'outlook', group: T, title: 'Dynasty outlook', sub: 'What to buy and sell, the window, the picks' }, { id: 'future', at: 'outlook', group: T, title: 'Future', hidden: true }, { id: 'picks', at: 'outlook', group: T, title: 'Draft picks', hidden: true }] : []),
-          { id: 'compare', group: T, title: 'Compare', sub: 'Against any other team' },
-          { id: 'luck', group: A, title: 'Schedule luck', sub: lr ? `Luck ${signed(lr.luck, need([lr.wins + lr.ties / 2, lr.exp, lr.luck]))} wins, every schedule swap` : 'Expected wins, every schedule swap' },
-          { id: 'lineups', group: A, title: 'Lineups', sub: isCur ? 'Lineup calls, continuity, this week’s NFL exposure' : 'Lineup calls, continuity, NFL exposure' },
-          { id: 'continuity', at: 'lineups', group: A, title: 'Lineup continuity', hidden: true },
-          { id: 'exposure', at: 'lineups', group: A, title: 'NFL exposure', hidden: true },
-          { id: 'carry', group: A, title: 'Who carried', sub: 'Carry Index and how much rode on touchdowns' },
-          { id: 'td', at: 'carry', group: A, title: 'Touchdowns', hidden: true },
-          { id: 'oneplayer', group: A, title: 'One player away', sub: 'The one player who would have changed most' },
-          { id: 'origins', group: A, title: 'How the roster was built', sub: 'Draft, trades, pickups and what they produced' },
-          { id: 'waivers', at: 'origins', group: A, title: 'Waiver returns', hidden: true },
-          { id: 'explore', group: A, title: 'More', sub: 'Heartbreak, churn, nemeses and more' },
-        ];
-        return <JumpCards items={items} label="Parts of this team page" />;
-      })()}
-      <JSection id="story" title={`${season} storylines`} eager>
-        <TeamStories season={season} t={t} />
-        {isCur && games.data && <ClinchTracker sd={sd} games={games.data.games} raw={games.data.raw} teamKey={t.key} />}
-        {isCur && <TeamRanksCard t={t} />}
-      </JSection>
-      <JSection id="schedule" cap={640} capWhat="games" title="Schedule & results">
-        <div className="card">
-          {(seasonGames ?? []).filter((g) => g.a.key === t.key || g.b.key === t.key).map((g) => {
-            const me = g.a.key === t.key ? g.a : g.b, opp = g.a.key === t.key ? g.b : g.a;
-            const res = g.final ? (me.points > opp.points ? 'W' : me.points < opp.points ? 'L' : 'T') : '';
-            const mid = g.type === 'regular' ? g.id.split('-').pop() : undefined;
-            const row = (
-              <>
-                <span className="mono muted" style={{ width: 58, whiteSpace: "nowrap", flex: "none" }}>Wk {g.weeks.join('–')}</span>
-                <TeamBadge people={opp.people} size="sm" />
-                <span style={{ flex: 1, minWidth: 0 }}><b>{opp.teamName}</b><span className="muted" style={{ fontSize: 12.5, display: 'block' }}>{g.type === 'regular' ? teamPeopleLabel(opp.people) : g.label}</span></span>
-                <span className={`res ${res}`}>{res}</span>
-                <span className="mono">{g.final || me.points ? `${scorePair(me.points, opp.points)}` : 'upcoming'}</span>
-              </>
-            );
-            return mid ? <Link key={g.id} to={matchupLink(g.season, g.weeks[0], mid)} className="sched-row">{row}</Link> : <div key={g.id} className="sched-row">{row}</div>;
-          })}
-          {!seasonGames && <Skeleton rows={4} />}
-        </div>
-      </JSection>
-      <JSection id="roster" cap={760} capWhat="players" title="Roster">
-        {isCur && <div className="p-pane"><PositionStrength t={t} /><RosterConstruction t={t} /></div>}
-        <RosterRows t={t} sd={sd} players={players.data} wr={moves.data?.wr} />
-        <RosterTable t={t} sd={sd} players={players.data} events={moves.data?.events} wr={moves.data?.wr} seasons={all.data?.seasons ?? [sd]} ir={roster?.reserve ?? []} taxi={roster?.taxi ?? []} />
-      </JSection>
-      <JSection id="scoring" title="Scoring">
-        {seasonGames && <ScoringProfile t={t} sd={sd} games={seasonGames} wr={moves.data?.wr} players={players.data} />}
-        <WeeklyTrend t={t} games={reg} />
-      </JSection>
-      <JSection id="report" cap={720} capWhat="Show the full season report" title="Season report">
-        <div id="season-report"><Suspense fallback={<Skeleton rows={3} />}><TeamSeasonReport season={season} rid={t.rosterId} /></Suspense></div>
-      </JSection>
-      {isCur && kw.open && current.data && <JSection id="keepers" cap={760} capWhat="Show every likely keeper and cut" title="Keepers"><TeamKeepers t={t} cur={current.data} deadline={kw.deadline} /></JSection>}
-      {/* the trade outlook, the dynasty window and the draft picks in one section (Dec 22, 2026) */}
-      {isCur && <JSection id="outlook" cap={1200} capWhat="Show the whole dynasty outlook" title="Dynasty outlook">
-        <SubPart id="outlook" title="Trade outlook" first><TeamBlockCard t={t} /><TeamOutlook t={t} /></SubPart>
-        <SubPart id="future" title="Future" first={false}><div className="p-pane"><FutureOutlook t={t} /></div></SubPart>
-        <SubPart id="picks" title="Draft picks" first={false}><div className="p-pane"><DraftCapital t={t} /></div></SubPart>
-      </JSection>}
-      <JSection id="compare" title="Compare">
-        <TeamVs t={t} sd={sd} games={reg} />
-        <TeamCompare t={t} sd={sd} games={reg} />
-      </JSection>
-      {ANALYTICS.map(({ id, title, parts }) => (
-        <JSection key={id} id={id} title={title}>
-          {parts.map(({ id: pid, title: pt, C }, i) => {
-            const body = <Suspense fallback={<Skeleton rows={3} h={50} />}><C season={season} t={t} /></Suspense>;
-            return parts.length === 1 ? <Fragment key={pid}>{body}</Fragment> : <SubPart key={pid} id={pid} title={pt} first={i === 0}>{body}</SubPart>;
-          })}
+      <PageTabs tabs={teamTabs(isCur, isCur && kw.open)} alias={{ construction: 'origins', dynasty: 'outlook' }} label={`${teamPeopleLabel(t.people)}, ${season}`}>
+        {/* ---- overview ---- */}
+        {isCur && <JSection id="assess" title="The short version" eager><Assessment t={t} /></JSection>}
+        <JSection id="story" title={isCur && (!seasonGames || mine.some((g) => !g.final)) ? `${season} so far` : `${season} in short`} eager>
+          <TeamForm t={t} games={seasonGames ?? []} />
+          <WhySeason season={season} t={t} />
+          <TeamStories season={season} t={t} />
+          {isCur && games.data && <ClinchTracker sd={sd} games={games.data.games} teamKey={t.key} />}
+          <TeamShelf sd={sd} rid={t.rosterId} isCurrent={isCur} />
         </JSection>
-      ))}
-      <JSection id="explore" cap={640} title="More about this franchise"><TeamExplore season={season} t={t} /></JSection>
-      <Related items={[
-        { to: `/explore/manager/${t.people[0]}`, title: `${teamPeopleLabel(t.people)}’s manager page`, sub: 'Every season, titles and records' },
-        { to: `/explore/season/${season}`, title: `${season} season`, sub: 'Standings, playoffs and awards' },
-        { to: `/explore/h2h?a=${t.people[0]}`, title: 'Head-to-head', sub: 'Record against every other manager' },
-        { to: `/explore/trades?owner=${t.people[0]}`, title: 'Their trades', sub: 'Every trade and what each side got' },
-        { to: `/draft?tab=order`, title: 'Draft picks owned', sub: 'Who holds which picks' },
-        { to: `/wrapped/${season}/${t.rosterId}`, title: `${season} Wrapped`, sub: 'Their season in cards' },
-      ]} />
+        <JSection id="schedule" title="Schedule & results">
+          <div className="card">
+            {mine.map((g) => {
+              const me = g.a.key === t.key ? g.a : g.b, opp = g.a.key === t.key ? g.b : g.a, res = g.final ? (me.points > opp.points ? 'W' : me.points < opp.points ? 'L' : 'T') : '';
+              return <Link key={g.id} to={gameHref(g)} className="sched-row tight">
+                <span className="sr-w">{g.weeks.join('–')}</span><TeamBadge people={opp.people} size="sm" />
+                <span className="sr-n"><b>{shortTeam(opp.people)}</b>{g.type !== 'regular' && <small>{roundLabel(g)}{g.weeks.length > 1 ? ', two weeks' : ''}</small>}</span>
+                <span className={`res ${res}`}>{res}</span><span className="sr-s">{g.final || me.points ? scorePair(me.points, opp.points) : 'to play'}</span>
+              </Link>;
+            })}
+            {!seasonGames && <Skeleton rows={4} />}
+          </div>
+        </JSection>
+        {isCur && <JSection id="ranks" title="League ranks"><TeamRanksCard t={t} />{team === t && !member?.person_id && <p className="small muted">This is your team on this device. <Link to="/my?change=1">Change it</Link></p>}</JSection>}
+        {/* ---- roster ---- */}
+        <JSection id="players" title="Players">
+          <RosterRows t={t} sd={sd} players={players.data} wr={moves.data?.wr} />
+          <Fold2 what="Points, starts and how each player got here"><RosterTable t={t} sd={sd} players={players.data} events={moves.data?.events} wr={moves.data?.wr} seasons={all.data?.seasons ?? [sd]} ir={roster?.reserve ?? []} taxi={roster?.taxi ?? []} /></Fold2>
+        </JSection>
+        {isCur && <JSection id="strength" title="Strength & depth"><div className="p-pane"><PositionStrength t={t} /><RosterConstruction t={t} /></div></JSection>}
+        {isCur && kw.open && current.data && <JSection id="keepers" cap={760} capWhat="Show every likely keeper and cut" title="Keepers"><TeamKeepers t={t} cur={current.data} deadline={kw.deadline} /></JSection>}
+        <JSection id="origins" title="How the roster was built">{analytics('origins')}</JSection>
+        <JSection id="compare" title="Compare">
+          <TeamVs t={t} sd={sd} games={reg} />
+          <TeamCompare t={t} sd={sd} games={reg} />
+        </JSection>
+        {/* ---- performance ---- */}
+        <JSection id="scoring" title="Scoring">
+          {seasonGames && <ScoringProfile t={t} sd={sd} games={seasonGames} players={players.data} />}
+          <WeeklyTrend t={t} games={reg} />
+        </JSection>
+        <JSection id="range" title="Schedule luck"><TeamRange season={season} t={t} />{analytics('range')}</JSection>
+        <JSection id="injuries" title="Injuries"><TeamInjuries season={season} rid={t.rosterId} /></JSection>
+        <JSection id="lineups" title="Lineups">{analytics('lineups')}</JSection>
+        <JSection id="carry" title="Who carried">{analytics('carry')}</JSection>
+        <JSection id="report" cap={720} capWhat="Show the full season report" title="Season report">
+          <div id="season-report"><Suspense fallback={<Skeleton rows={3} />}><TeamSeasonReport season={season} rid={t.rosterId} /></Suspense></div>
+        </JSection>
+        {/* ---- dynasty ---- */}
+        {isCur && <JSection id="outlook" title="Dynasty outlook"><TeamOutlook t={t} /><Suspense fallback={null}><TeamBombs rosterId={t.rosterId} people={t.people} /></Suspense><TeamBlockCard t={t} /></JSection>}
+        {isCur && <JSection id="future" title="The next few years"><div className="p-pane"><FutureOutlook t={t} /></div></JSection>}
+        {isCur && <JSection id="picks" title="Draft picks"><div className="p-pane"><DraftCapital t={t} /></div></JSection>}
+        {/* ---- history ---- */}
+        <JSection id="gm" title="Every decision"><TeamGm people={t.people} /><TeamNemesis m={mKey(t.people)} /></JSection>
+        <JSection id="seasons" title="Season by season">
+          {lineage.length > 0 && <p>Franchise lineage: {lineage.map((x, i) => <span key={i}>{i ? '; before that it was ' : 'took over '}<Link to={`/explore/manager/${x.people[0]}`}>{teamPeopleLabel(x.people as never)}</Link>’s{i ? '' : ' roster'} ({x.from === x.to ? x.from : `${x.from}–${x.to}`})</span>)}. Records stay with the manager.</p>}
+          <TeamSeasons t={t} season={season} all={all.data} />
+        </JSection>
+        <JSection id="best" title="High points"><ManagerShelf person={t.people[0]} /><Suspense fallback={<Skeleton rows={3} />}><Career id={t.people[0]} season="all" all={all.data} /></Suspense><DidYouKnow who={t.people[0]} /></JSection>
+        <JSection id="rivals" title="Rivals"><TeamRivals t={t} games={all.data?.games} /></JSection>
+        <JSection id="explore" title="More about this franchise"><TeamExplore season={season} t={t} /></JSection>
+      </PageTabs>
+      <TeamRelated t={t} season={season} />
     </>
   );
+}
+
+/** Where to go next. The History tab ends with its own, longer list, so nothing is offered twice there. */
+function TeamRelated({ t, season }: { t: Team; season: string }) {
+  const [sp] = useSearchParams(); if (tabFor(teamTabs(false, false), sp.get('tab')).id === 'history') return null;
+  return <Related items={[
+    { to: `/explore/manager/${t.people[0]}`, title: 'Manager page', sub: 'Every season, titles and records' },
+    { to: `/explore/season/${season}`, title: `${season} season`, sub: 'Standings, playoffs and awards' },
+    { to: `/explore/trades?owner=${t.people[0]}`, title: 'Trades', sub: 'Every trade and what each side got' },
+    { to: `/wrapped/${season}/${t.rosterId}`, title: `${season} Wrapped`, sub: 'The season in cards' },
+  ]} />;
+}
+
+/** A second view of the same players, drawn when it's asked for. */
+function Fold2({ what, children }: { what: string; children: React.ReactNode }) { const [open, setOpen] = useState(false); return <details className="fold2" onToggle={(e) => setOpen(e.currentTarget.open)}><summary>{what}</summary>{open && children}</details>; }
+/** The manager's other seasons, one tap away from the header. */
+function SeasonsOf({ t, season, seasons }: { t: Team; season: string; seasons?: SeasonData[] }) {
+  const l = (seasons ?? []).flatMap((s) => { const x = s.teams.find((y) => y.people.some((p) => t.people.includes(p))); return x ? [{ s: s.season, r: x.rosterId }] : []; }); if (l.length < 2) return <div className="team-band-yrs"><span className="on">{season}</span></div>;
+  return <nav className="team-band-yrs" aria-label="Seasons">{l.map((x) => <Link key={x.s} to={`/team/${x.s}/${x.r}`} className={x.s === season ? 'on' : ''} aria-current={x.s === season ? 'page' : undefined}>{x.s}</Link>)}</nav>;
+}
+/** The record against every record the season could have had. */
+function TeamRange({ season, t }: { season: string; t: Team }) {
+  const u = useUniverse(season), who = mShort(mKey(t.people)); if (!u.data) return u.loading ? <Skeleton rows={3} /> : null;
+  return <><RecordSpread u={u.data} id={String(t.rosterId)} name={who} /><p className="ta-more"><Link to={`/explore/whatif-rosters?tab=alt&season=${season}&who=${t.people[0]}`}>Play a different {season} ›</Link><Link to={`/teams?tab=luck&luck-tab=ranks&season=${season}`}>Every team’s luck ›</Link></p></>;
+}
+/** Every season this manager has had, newest first, and how each one ended. */
+function TeamSeasons({ t, season, all }: { t: Team; season: string; all?: AllData }) {
+  const hist = useRows(all), cur = useLeague().current.data?.season, isP = (p: readonly string[]) => p.some((x) => t.people.includes(x as never));
+  const end = (s: string, rid: number) => { const h = hist.find((x) => x.season === s); if (h?.champions.some((c) => isP(c.people))) return 'Champion'; if (h?.runnerUp && isP(h.runnerUp.people)) return 'Runner-up'; if (h?.bottom && isP(h.bottom.people)) return 'Last place'; const gs = (all?.games ?? []).filter((g) => g.season === s), po = gs.some((g) => g.type === 'playoff' && (g.a.rosterId === rid || g.b.rosterId === rid)); return po ? 'Playoffs' : s === cur && !gs.some((g) => g.type === 'playoff') ? 'In progress' : 'Missed the playoffs'; };
+  const rows = (all?.seasons ?? []).flatMap((s) => { const x = s.teams.find((y) => y.people.some((p) => t.people.includes(p))); return x ? [{ s: s.season, x, pf: 1 + s.teams.filter((y) => y.pf > x.pf).length, end: end(s.season, x.rosterId) }] : []; }); if (!rows.length) return <Skeleton rows={3} />;
+  return <><div className="tbl-wrap card"><table className="tbl"><thead><tr><th>Season</th><th className="num">Record</th><th className="num">Points</th><th>Finish</th></tr></thead><tbody>{rows.map((r) => <tr key={r.s} className={r.s === season ? 'me' : ''}><td><Link to={`/team/${r.s}/${r.x.rosterId}`}><b>{r.s}</b></Link><span className="sub hide-m2">{r.x.teamName}</span></td><td className="num">{r.x.wins}–{r.x.losses}{r.x.ties ? `–${r.x.ties}` : ''}</td><td className="num">{num(r.x.pf)} <span className="muted">{ordinal(r.pf)}</span></td><td>{r.end === 'Champion' ? <span className="tag tc-ok">{r.end}</span> : r.end}</td></tr>)}</tbody></table></div><p className="ta-more"><Link to={`/explore/manager/${t.people[0]}`}>Titles, playoffs and records ›</Link></p></>;
+}
+/** Head-to-head with everyone he has played most. */
+function TeamRivals({ t, games }: { t: Team; games?: Game[] }) {
+  const m = new Map<string, { people: string[]; w: number; l: number; po: number; pd: number }>(); for (const g of games ?? []) { if (!g.final || g.a.points === g.b.points) continue; const me = [g.a, g.b].find((s) => s.people.some((p) => t.people.includes(p as never))); if (!me) continue; const op = me === g.a ? g.b : g.a, k = mKey(op.people), r = m.get(k) ?? { people: op.people, w: 0, l: 0, po: 0, pd: 0 }; if (me.points > op.points) r.w++; else r.l++; if (g.type === 'playoff') r.po++; r.pd += me.points - op.points; m.set(k, r); }
+  const rows = [...m.values()].sort((a, b) => b.w + b.l - (a.w + a.l) || b.po - a.po); if (!rows.length) return games ? <div className="card empty">No finished games yet.</div> : <Skeleton rows={3} />;
+  return <More first={6} step={20} className="card">{rows.map((r) => <Link key={mKey(r.people)} className="sched-row tight" to={`/explore/h2h?a=${t.people[0]}&b=${r.people[0]}`}><TeamBadge people={r.people} size="sm" /><span className="sr-n"><b>{shortTeam(r.people as never)}</b><small>{r.pd >= 0 ? '+' : '−'}{num(Math.abs(r.pd))} points{r.po ? `, ${plural(r.po, 'playoff game')}` : ''}</small></span><span className={`sr-s ${r.w > r.l ? 'sr-up' : r.w < r.l ? 'sr-dn' : ''}`}><b>{r.w}–{r.l}</b></span></Link>)}</More>;
 }
 
 interface RRow { pid: string; name: string; pos: string; nfl: string; status: string; age?: number; pts: number; started: number; weeks: number; starts: number; acq: ReturnType<typeof acquisition> }
@@ -251,7 +274,7 @@ function RosterTable({ t, sd, players, events, wr, seasons, ir, taxi }: { t: Tea
     <section>
       <div className="sechead"><h2>Players</h2><span className="eyebrow">{plural(rows.length, 'player')}</span></div>
       {!rows.length ? <div className="card empty">Sleeper didn’t send this roster’s players{isFixtureMode() ? ' (the offline preview only has team totals)' : ''}.</div> : <DataTable rows={rows} rowKey={(r) => r.pid} initial={{ key: 'pts', dir: 'desc' }} cols={[
-        { key: 'name', label: 'Player', value: (r) => r.name, render: (r) => <span><span className={`pos ${r.pos}`}>{r.pos || '?'}</span> <Link to={`/explore/player/${r.pid}`}>{r.name}</Link>{players?.[r.pid]?.injury_status && <span className="muted small" style={{ marginLeft: 6 }} title="Sleeper injury designation (not a roster slot)">· {players[r.pid].injury_status}</span>}</span> },
+        { key: 'name', label: 'Player', value: (r) => r.name, render: (r) => <PlayerCell pid={r.pid} name={r.name} pos={r.pos} line={r.nfl} hurt={players?.[r.pid]?.injury_status} /> },
         { key: 'nfl', label: 'NFL', value: (r) => r.nfl, hideMobile: true, info: 'Current NFL team according to Sleeper.' },
         { key: 'status', label: 'Spot', value: (r) => r.status, info: 'Starter or bench in the current Sleeper lineup, plus IR slots.' },
         { key: 'pts', label: 'Pts', num: true, value: (r) => r.pts, render: (r) => num(r.pts), info: `Points scored while on this roster in ${sd.season}, starting or not.` },
@@ -402,7 +425,7 @@ function TeamCompare({ t, sd, games }: { t: Team; sd: SeasonData; games: Game[] 
         <div className="sechead" style={{ margin: '0 0 6px' }}><h3>Position strength</h3><Link to="/teams?tab=rosters" className="eyebrow">All teams ›</Link></div>
         {me ? (
           <div className="posranks">{(['QB', 'RB', 'WR', 'TE', 'K', 'DEF'] as const).map((p) => (
-            <div key={p}><span className={`pos ${p}`}>{p}</span><b>{me.rank[p]}<small>/{str!.length}</small></b><span className="muted">{Math.round(me.pos[p].start)} starters · {me.pos[p].n} rostered</span></div>
+            <div key={p}><span className={`pos ${p}`}>{p}</span><b>{me.rank[p]}<small>/{str!.length}</small></b><span className="muted">{int(me.pos[p].start)} starters · {me.pos[p].n} rostered</span></div>
           ))}</div>
         ) : <div className="muted">Needs current rosters and Sleeper stats.</div>}
         <div className="muted" style={{ fontSize: 12 }}>Rank by the estimated value of the players this team would start at each spot.</div>
@@ -412,26 +435,29 @@ function TeamCompare({ t, sd, games }: { t: Team; sd: SeasonData; games: Game[] 
 }
 
 
-/** Weekly scores as bars, against the league median each week. */
+/** Weekly scores as bars, against the league median each week or the same manager's other seasons. */
 function WeeklyTrend({ t, games }: { t: Team; games: Game[] }) {
-  const weeks = [...new Set(games.filter((g) => g.final).map((g) => g.weeks[0]))].sort((a, b) => a - b);
-  const pts = weeks.map((w) => { const g = games.find((x) => x.weeks[0] === w && (x.a.key === t.key || x.b.key === t.key)); return g ? (g.a.key === t.key ? g.a.points : g.b.points) : null; });
+  const all = useAll().data, [cmp, setCmp] = useState(''), of = (gs: Game[], key: (x: Game['a']) => boolean, w: number) => { const g = gs.find((x) => x.weeks[0] === w && x.weeks.length === 1 && (key(x.a) || key(x.b))); return g ? (key(g.a) ? g.a.points : g.b.points) : null; };
+  const weeks = [...new Set(games.filter((g) => g.final).map((g) => g.weeks[0]))].sort((a, b) => a - b), season = games[0]?.season;
+  const pts = weeks.map((w) => of(games, (x) => x.key === t.key, w));
   const med = weeks.map((w) => { const xs = games.filter((x) => x.weeks[0] === w).flatMap((x) => [x.a.points, x.b.points]).sort((a, b) => a - b); return xs.length ? (xs[Math.floor((xs.length - 1) / 2)] + xs[Math.ceil((xs.length - 1) / 2)]) / 2 : null; });
+  const others = useMemo(() => (all?.seasons ?? []).filter((s) => s.season !== season).flatMap((s) => { const o = s.teams.find((x) => x.people.some((p) => t.people.includes(p))), gs = o ? all!.games.filter((g) => g.season === s.season && g.type === 'regular' && g.final) : []; return o && gs.length ? [{ season: s.season, rid: o.rosterId, gs }] : []; }).sort((a, b) => Number(b.season) - Number(a.season)), [all, season, t.people]);
   if (weeks.length < 2) return null;
-  const above = pts.filter((v, i) => v != null && med[i] != null && v > med[i]!).length;
+  const o = others.find((x) => x.season === cmp), marks = o ? weeks.map((w) => of(o.gs, (x) => x.rosterId === o.rid, w)) : med, both = pts.filter((v, i) => v != null && marks[i] != null).length, above = pts.filter((v, i) => v != null && marks[i] != null && v > marks[i]!).length, name = o ? `${o.season} score` : 'League median';
   return (
     <section className="card pad" style={{ marginBottom: 12 }}>
-      <div className="sechead" style={{ marginTop: 0 }}><h3>Week by week</h3><span className="eyebrow">Beat the league median {above} of {weeks.length}</span></div>
-      <Bars label="Weekly score compared with the league median" labels={weeks.map(String)} series={[{ name: 'Score', color: 'var(--blue-2)', values: pts }]} marks={med} markName="League median" colorFor={(_, i, v) => (med[i] != null && v >= med[i]! ? 'var(--ok, #1f8a57)' : 'var(--orange, #f36032)')} fmt={(v) => num(v)} />
-      <p className="muted small" style={{ margin: 0 }}>Bars: their score each week, green when it beat the league median and orange when it fell short. Black line: the league median that week.</p>
+      <div className="sechead" style={{ marginTop: 0 }}><h3>Week by week</h3><span className="eyebrow">{o ? `Outscored ${o.season} in` : 'Beat the league median'} {above} of {both}</span></div>
+      <Bars label={`Weekly score compared with the ${o ? `same week in ${o.season}` : 'league median'}`} labels={weeks.map(String)} series={[{ name: 'Score', color: 'var(--blue-2)', values: pts }]} marks={marks} markName={name} colorFor={(_, i, v) => (marks[i] != null && v >= marks[i]! ? 'var(--ok, #1f8a57)' : 'var(--orange, #f36032)')} fmt={(v) => num(v)} />
+      <p className="muted small wt-key"><label>Black line <select aria-label="Compare the weeks with" value={cmp} onChange={(e) => setCmp(e.target.value)}><option value="">League median</option>{others.map((x) => <option key={x.season} value={x.season}>{shortTeam(t.people)} in {x.season}</option>)}</select></label> Green weeks beat it, orange fell short.</p>
     </section>
   );
 }
 
 /** The roster the way Sleeper lists it: starters by slot, then bench and IR (the GLDL has no taxi squad). */
 function RosterRows({ t, sd, players, wr }: { t: Team; sd: SeasonData; players?: Record<string, SPlayer>; wr?: WeekRoster[] }) {
-  const r = sd.rosters.find((x) => x.roster_id === t.rosterId);
+  const r = sd.rosters.find((x) => x.roster_id === t.rosterId), names = arrived(usePlayers());
   if (!r) return null;
+  if (!names) return <Skeleton rows={8} h={52} />;
   const slots = (sd.league.roster_positions ?? []).filter((s) => s !== 'BN');
   const pts = (pid: string) => (wr ?? []).filter((w) => w.season === sd.season && w.roster === t.rosterId).reduce((a, w) => a + (w.pp[pid] ?? 0), 0);
   const starters = (r.starters ?? []).filter((x) => x && x !== '0');
@@ -440,15 +466,15 @@ function RosterRows({ t, sd, players, wr }: { t: Team; sd: SeasonData; players?:
   if (!starters.length && !bench.length && !ir.length && !taxi.length) return null;
   const row = (pid: string, slot?: string) => { const p = players?.[pid]; const pos = playerPositions(players, pid)[0] ?? ''; return (
     <PlayerRow key={pid + (slot ?? '')} pid={pid} name={playerName(players, pid)} pos={pos} slot={slot}
-      sub={[pos, p?.team ?? 'FA', p?.injury_status].filter(Boolean).join(' · ')} value={wr ? num(pts(pid)) : undefined} valueLabel={wr ? `${sd.season} pts` : undefined} />); };
-  const group = (title: string, ids: string[], slotFor?: (i: number) => string | undefined) => ids.length ? <><div className="prow-group">{title} · {ids.length}</div>{ids.map((pid, i) => row(pid, slotFor?.(i)))}</> : null;
+      sub={[slot && slot !== pos ? pos : '', p?.team ?? 'free agent', p?.injury_status?.toLowerCase() === 'ir' ? 'IR' : p?.injury_status?.toLowerCase()].filter(Boolean).join(', ')} value={wr ? num(pts(pid)) : undefined} />); };
+  const group = (title: string, ids: string[], slotFor?: (i: number) => string | undefined) => ids.length ? <><div className="prow-group"><span>{title}, {ids.length}</span>{wr && <small>{sd.season} points</small>}</div>{ids.map((pid, i) => row(pid, slotFor?.(i)))}</> : null;
   return (
     <section className="card" style={{ marginBottom: 12 }}>
       {group('Starters', starters, (i) => slots[i])}
       {group('Bench', bench)}
       {group('Injured reserve', ir, () => 'IR')}
       {group('Taxi', taxi)}
-      <p className="muted small" style={{ margin: 0, padding: '8px 12px' }}>Points are what each player scored for this team in {sd.season}. Tap a player for his page. Starters are the lineup Sleeper has set now.</p>
+      <p className="muted small" style={{ margin: 0, padding: '8px 12px' }}>Points scored while on this team. Starters are the lineup Sleeper has set now.</p>
     </section>
   );
 }

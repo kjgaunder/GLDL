@@ -1,3 +1,4 @@
+import { pickLabel } from '../lib/moves';
 import { liveParams } from '../lib/query';
 // One Player Away: the single player who could have changed a matchup, a season or a title. Seven kinds of
 // alternatives (lineup, waiver pickup, keeping a released or traded player, a different draft pick, cover for an
@@ -18,7 +19,7 @@ import { shortTeam, teamPeopleLabel, type SeasonData } from '../lib/model';
 import { addPlayer, lossWithout, merge, replay, weekGain, type Ctx, type Mode, type Replay } from '../lib/onePlayer';
 import { ctxFor, field } from '../lib/replay';
 import { isTitleRace } from '../lib/byeEffect';
-import { gameHref } from '../lib/gameLink';
+import { gameHref } from '../lib/games';
 import { usePageTab, PLink, useResetParams, useTabHref } from '../components/nav';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
@@ -142,7 +143,7 @@ function TeamTab({ c, sd, kinds, D, picks, players, allGames, mode }: { c: Ctx; 
               <span>Playoffs</span><b>{x.playoff ?? 'No change'}</b>
               <span>Title run</span><b>{x.title ?? 'No change'}</b>
             </div>
-            {x.r.flips.length > 0 && <><h4>Games that flip</h4><div className="card nm-lgl">{x.r.flips.map((f) => <Link key={f.game.id} to={gameHref(f.game, c.raw)} className="nm-lg"><span><b>{f.game.type === 'regular' ? `Week ${f.game.weeks[0]}` : f.game.label} vs {nm(f.game.a.rosterId === c.rid ? f.game.b.rosterId : f.game.a.rosterId)}</b><small>{whole(f.before)} → {margin(f.after)} vs {whole(f.opp)}</small></span><span /><em className={f.after > f.opp ? 'up' : 'down'}>{f.after > f.opp ? 'W' : 'L'}</em></Link>)}</div></>}
+            {x.r.flips.length > 0 && <><h4>Games that flip</h4><div className="card nm-lgl">{x.r.flips.map((f) => <Link key={f.game.id} to={gameHref(f.game)} className="nm-lg"><span><b>{f.game.type === 'regular' ? `Week ${f.game.weeks[0]}` : f.game.label} vs {nm(f.game.a.rosterId === c.rid ? f.game.b.rosterId : f.game.a.rosterId)}</b><small>{whole(f.before)} → {margin(f.after)} vs {whole(f.opp)}</small></span><span /><em className={f.after > f.opp ? 'up' : 'down'}>{f.after > f.opp ? 'W' : 'L'}</em></Link>)}</div></>}
             </div>}
           </div>);
       })}</div>}
@@ -200,7 +201,7 @@ export function candidates(c: Ctx, sd: SeasonData, kinds: Kind[], D: Pick<Return
       const draft = picks.filter((x) => x.season === c.season && x.pickNo > p.pickNo && x.pickNo <= p.pickNo + 3);
       for (const alt of draft) {
         const r = replay(c, merge(weeks.map((w) => weekGain(c, alt.pid, w, mode)), lossWithout(c, p.pid, weeks)));
-        push('draft', alt.pid, p.pid, `${c.season} draft, ${p.round}.${String(p.slot).padStart(2, '0')}`, `Taken ${alt.pickNo - p.pickNo} pick${alt.pickNo - p.pickNo === 1 ? '' : 's'} later instead`, r);
+        push('draft', alt.pid, p.pid, `${c.season} draft, ${pickLabel(p)}`, `Taken ${alt.pickNo - p.pickNo} pick${alt.pickNo - p.pickNo === 1 ? '' : 's'} later instead`, r);
       }
     }
   }

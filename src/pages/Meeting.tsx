@@ -12,7 +12,7 @@ import { BlockView } from './Rules';
 import { NotConnected, ResultCard, useUpcomingSeason } from './Owners';
 import { AwardsPanel } from './Insights';
 import { allEvents } from '../lib/calendar';
-import { Countdown } from '../components/ui';
+import { SignInLink, Countdown } from '../components/ui';
 import { teamLabelById } from '../lib/draftCenter';
 
 /** What happens in each stage, and what an owner needs to do, so everyone can follow along. */
@@ -41,7 +41,7 @@ export default function Meeting() {
   const [err, setErr] = useState<string>();
   const act = (p: Promise<unknown>) => p.then(() => m.refresh(true)).catch((e) => setErr((e as Error).message));
   if (!backendReady) return <><Head season={season} /><NotConnected what="Meeting mode" /></>;
-  if (!member) return <><Head season={season} /><div className="notice info">Meeting mode is for league owners. <Link to="/signin">Sign in</Link>.</div></>;
+  if (!member) return <><Head season={season} /><div className="notice info">Meeting mode is for the league’s managers. <SignInLink />.</div></>;
   const toggle = <button className="chip" onClick={() => { const n = liveParams(sp); if (display) n.delete('display'); else n.set('display', '1'); setSp(n); }}>{display ? 'Phone view' : 'Shared display'}</button>;
   return (
     <div className={display ? 'display-mode' : ''}>

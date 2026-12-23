@@ -1,6 +1,8 @@
 // Team analytics on the team page (league decision, Dec 2026): the nine franchise analytics as sections of the
 // team's own page. Each shows this team's headline numbers and one chart, computed by the same code as its full
 // page (so the numbers match), with the full page and the league view one tap away.
+import { arrived } from '../lib/hooks';
+import { seasonEfficiency } from '../lib/standingsExtra';
 import { useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useAll, useMoves, usePlayers } from './exploreData';
@@ -21,7 +23,7 @@ import { exposure } from '../lib/exposure';
 import { acquisitions, pointSources, ORIGIN_LABEL, type Origin } from '../lib/origins';
 import { playerName } from '../lib/allData';
 import { shortTeam, type Team } from '../lib/model';
-import { margin, need, ordinal, pct, plural, signed, whole, num } from '../lib/format';
+import { margin, ordinal, pct, plural, whole, num } from '../lib/format';
 import { Skeleton } from '../components/kit';
 import { BarKey, Bars } from '../components/Bars';
 
@@ -44,7 +46,6 @@ const finalWeeks = (games: { season: string; type: string; final: boolean; weeks
 const withLineups = (raw: Record<number, import('../lib/sleeper').SMatchup[]> | undefined) => Object.values(raw ?? {}).some((ms) => ms.some((m) => (m.starters ?? []).length));
 
 // ---------------- schedule luck ----------------
-const fx = (x: number, d: number) => (Math.round(x * 10 ** d) / 10 ** d).toFixed(d);
 const rec = (r: { w: number; l: number; t: number }) => `${r.w}–${r.l}${r.t ? `–${r.t}` : ''}`;
 
 export function TeamLuck({ season, t }: P) {
@@ -60,21 +61,20 @@ export function TeamLuck({ season, t }: P) {
     const r = rows.find((x) => x.key === me.key);
     if (!r || !r.weeks.length) return 'none' as const;
     const sched = rows.map((o) => ({ k: o.key, rec: o.key === me.key ? { w: r.wins, l: r.losses, t: r.ties } : recordWithSchedule(games, me.key, o.key, upTo) })).sort((a, b) => (b.rec.w + b.rec.t / 2) - (a.rec.w + a.rec.t / 2) || (a.k === me.key ? -1 : 1));
-    return { sd, me, rows, r, sched, upTo, rank: 1 + rows.filter((x) => x.luck > r.luck + 1e-9).length };
+    return { sd, me, rows, r, sched, upTo };
   }, [all.data, season, t.rosterId]);
   if (!d) return <Skeleton rows={3} h={50} />;
   if (d === 'none') return <Empty>No finished regular-season games in {season} yet.</Empty>;
-  const { sd, me, rows, r, sched, upTo, rank } = d;
-  const dd = need([r.wins + r.ties / 2, r.exp, r.luck]);
+  const { sd, me, rows, r, sched, upTo } = d;
+  const ap = r.weeks.reduce((x, w) => ({ w: x.w + w.apW, l: x.l + w.apL, t: x.t + w.apT }), { w: 0, l: 0, t: 0 });
   const nm = (k: string) => shortTeam(sd.teams.find((x) => x.key === k)?.people ?? []);
   const better = sched.filter((s) => s.k !== me.key && s.rec.w + s.rec.t / 2 > r.wins + r.ties / 2).length;
   return (
     <>
-      <div className="lk-cards"><div><span>Actual wins</span><b>{r.wins + r.ties / 2}</b></div><div><span>Expected</span><b>{fx(r.exp, dd)}</b></div><div className={r.luck > 0.05 ? 'up' : r.luck < -0.05 ? 'dn' : ''}><span>Luck</span><b>{signed(r.luck, dd)}</b></div></div>
-      <p className="small">{Math.abs(r.luck) < 0.5 ? `${first(t)}’s record is about what the scores earned` : r.luck > 0 ? `${first(t)} has ${fx(r.luck, dd)} more win${Math.abs(r.luck - 1) < 0.05 ? '' : 's'} than the scores earned` : `${first(t)} has ${fx(-r.luck, dd)} fewer win${Math.abs(r.luck + 1) < 0.05 ? '' : 's'} than the scores earned`}: {rank === 1 ? 'the luckiest record in the league' : rank === rows.length ? 'the unluckiest record in the league' : `${ordinal(rank)} luckiest of ${rows.length}`}. {better ? `${plural(better, 'other schedule')} would have given a better record.` : 'No other schedule would have done better.'}</p>
-      <h3 className="ta-h">Wins with every schedule</h3>
+      <p>{better ? `${better} of the other ${rows.length - 1} teams’ schedules would have given a better record.` : 'No other team’s schedule would have given a better record.'} Playing everyone every week, {first(t)} would be {rec(ap)}.</p>
+      <h3 className="ta-h">With each team’s schedule</h3>
       <HBars label={`${first(t)}’s record with each manager’s schedule`} rows={sched.map((s) => ({ key: s.k, me: s.k === me.key, label: s.k === me.key ? `${first(t)}’s own` : `${nm(s.k)}’s`, v: s.rec.w + s.rec.t / 2, text: rec(s.rec) }))} />
-      <More full={`/teams?tab=luck&luck-tab=mine&season=${season}&team=${encodeURIComponent(me.key)}`} league={`/teams?tab=luck&luck-tab=ranks&season=${season}`}><span className="muted">Same weekly scores, different opponents. Expected wins are all-play, weeks 1–{upTo}.</span></More>
+      <More full={`/teams?tab=luck&luck-tab=mine&season=${season}&team=${encodeURIComponent(me.key)}`} league={`/teams?tab=luck&luck-tab=ranks&season=${season}`}><span className="muted">Same weekly scores, different opponents, weeks 1–{upTo}.</span></More>
     </>
   );
 }
@@ -91,11 +91,11 @@ export function TeamLineups({ season, t }: P) {
   if (!lineups) return <Skeleton rows={3} h={50} />;
   const x = lineups.get(t.rosterId);
   if (!x || !x.weeks.length) return <Empty>No lineups for this team in finished {season} weeks.</Empty>;
-  const rank = 1 + [...lineups.values()].filter((o) => o.eff > x.eff + 1e-9).length;
+  const eff = seasonEfficiency(sd, raw, all.data.games, players.data).get(t.rosterId);
   return (
     <>
-      <div className="lk-cards"><div><span>Starter efficiency</span><b>{Math.round(x.eff * 1000) / 10}%</b></div><div><span>Rank</span><b>{ordinal(rank)}</b></div><div><span>Left on the bench</span><b>{num(x.optimal - x.started)}</b></div></div>
-      <p className="small">{whole(x.reasonable)} of the points left on the bench were reasonable swaps (a bench player projected within 2 points of the starter, or higher); the other {whole(x.hindsight)} only hindsight would have found.{noProj ? ' Sleeper projections didn’t load, so every miss counts as hindsight.' : ''}</p>
+      <div className="lk-cards"><div><span>Lineup efficiency</span><b>{Math.round((eff?.pct ?? x.eff) * 1000) / 10}%</b></div><div><span>Rank</span><b>{eff ? ordinal(eff.rank) : '—'}</b></div><div><span>Left on the bench</span><b>{num(x.optimal - x.started)}</b></div></div>
+      <p className="small">{whole(x.avoidable)} of the points left on the bench were avoidable (the bench player was projected higher, or the starter was out); the other {whole(x.hindsight)} only hindsight would have found.{noProj ? ' Sleeper projections didn’t load, so every miss counts as hindsight.' : ''}</p>
       <h3 className="ta-h">Started and best possible, week by week</h3>
       <Bars label="Points started each week, with the best possible lineup marked" labels={x.weeks.map((w) => String(w.week))} series={[{ name: 'Started', color: 'var(--s1)', values: x.weeks.map((w) => w.started) }]} marks={x.weeks.map((w) => w.optimal)} markName="Best possible" fmt={whole} height={130} />
       <BarKey items={[['Started', 'var(--s1)'], ['Best possible', 'var(--ink)', true]]} />
@@ -190,7 +190,7 @@ export function TeamExposure({ season, t }: P) {
   const weeks = Object.keys(raw).map(Number).filter((w) => raw[w]?.some((m) => (m.starters ?? []).length)).sort((a, b) => a - b);
   const wk = isCur ? Math.min(curWeek, weeks[weeks.length - 1] ?? curWeek) : weeks[weeks.length - 1] ?? 0;
   const lineFor = useWeekLines(sd, wk, isCur, curWeek, players.data);
-  if (!sd || (!isCur && !all.data)) return <Skeleton rows={3} h={50} />;
+  if (!sd || !arrived(isCur ? games : all)) return <Skeleton rows={3} h={50} />;
   if (!weeks.length || !wk) return <Empty>No lineups from Sleeper for {season} yet.</Empty>;
   const m = raw[wk]?.find((x) => x.roster_id === t.rosterId);
   if (!m) return <Empty>No Week {wk} lineup for this team.</Empty>;

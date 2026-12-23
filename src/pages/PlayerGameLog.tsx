@@ -2,17 +2,19 @@
 import { useState } from 'react';
 import { useUrlSeason } from '../components/nav';
 import { useLeague } from '../lib/context';
-import { useAsync } from '../lib/hooks';
+import { settled, useAsync } from '../lib/hooks';
 import { sleeper, type SStatLine } from '../lib/sleeper';
 import { fantasyPoints } from '../lib/scoring';
 import { margin, whole } from '../lib/format';
 import { showProj } from '../components/prefs';
 import { Skeleton } from '../components/kit';
-import { ShareCard } from '../components/ShareCard';
+import { useScoring } from './exploreData';
+import { isDefId, pw } from '../lib/pronoun';
 import { PlayoffSchedule } from '../components/PlayoffSchedule';
+import { UsageShare } from '../components/UsageShare';
+import { BigPlays } from './PlayerBigPlays';
 
 type Weekly = Record<string, SStatLine | null> | null | undefined;
-const isTeamId = (pid: string) => /^[A-Z]{2,3}$/.test(pid);
 const signed = (x: number) => `${x >= 0 ? '+' : '−'}${margin(Math.abs(x))}`;
 
 export interface LogRow { w: number; opp?: string; team?: string; pts: number; proj: number | null; line: SStatLine }
@@ -39,10 +41,9 @@ export function GameLog({ pid }: { pid: string }) {
   const seasons = Array.from({ length: last - 2021 }, (_, i) => String(last - i));
   const [season, setSeason] = useUrlSeason(String(last), seasons);
   const [range, setRange] = useState<'last5' | 'season'>('last5');
-  const sc = cur?.league.scoring_settings ?? {};
-  const st = useAsync(() => (isTeamId(pid) ? Promise.resolve(null) : sleeper.playerWeekly(pid, season).then((r) => r.data)), [pid, season]);
-  const pr = useAsync(() => (isTeamId(pid) ? Promise.resolve(null) : sleeper.playerWeeklyProj(pid, season).then((r) => r.data).catch(() => null)), [pid, season]);
-  if (isTeamId(pid)) return null;
+  const W = pw(pid), rules = useScoring()(season), sc = rules ?? {}; // each season by its own rules
+  const st = useAsync(() => sleeper.playerWeekly(pid, season).then((r) => r.data), [pid, season]);
+  const pr = useAsync(() => sleeper.playerWeeklyProj(pid, season).then((r) => r.data).catch(() => null), [pid, season]);
   const all = logRows(st.data, pr.data, sc);
   const rows = range === 'last5' ? all.slice(-5) : all;
   const projOk = showProj() && rows.some((r) => r.proj != null);
@@ -53,13 +54,13 @@ export function GameLog({ pid }: { pid: string }) {
   return (
     <>
       <section className="card pad">
-        <div className="ms-head"><h3>Game log</h3>
+        <div className="ms-head"><h3>{season}</h3>
           <span className="chips">
             <select aria-label="Season" data-page-season="" value={season} onChange={(e) => setSeason(e.target.value)}>{seasons.map((x) => <option key={x}>{x}</option>)}</select>
             <select aria-label="Games shown" value={range} onChange={(e) => setRange(e.target.value as 'last5' | 'season')}><option value="last5">Last 5</option><option value="season">Whole season</option></select>
           </span>
         </div>
-        {st.loading && !st.data ? <Skeleton rows={2} h={80} /> : !rows.length ? <div className="empty">No games with stats in {season}.</div> : <>
+        {!rules || !settled(st) || !settled(pr) ? <Skeleton rows={2} h={80} /> : !rows.length ? <div className="empty">{st.error && !st.data ? 'Sleeper’s weekly numbers didn’t load.' : `No games with stats in ${season}.`}</div> : <>
           <div className="tw-grid" style={{ margin: '8px 0 12px' }}>
             <div><b>{ppg == null ? '—' : whole(ppg)}</b><span>Points per game</span></div>
             <div><b>{rows.filter((r) => r.pts >= 20).length}/{rows.length}</b><span>20+ point games</span></div>
@@ -72,7 +73,7 @@ export function GameLog({ pid }: { pid: string }) {
               return (
                 <div key={r.w} className="gl-col" title={`Week ${r.w}: ${whole(r.pts)}${r.proj != null && projOk ? `, projected ${whole(r.proj)}` : ''}`}>
                   <div className="gl-plot">
-                    <i className={cls} style={{ height: `${(Math.max(0, r.pts) / max) * 100}%` }}><em>{whole(r.pts)}</em></i>
+                    <i className={r.pts < 0 ? 'dn' : cls} style={{ height: `${(Math.abs(r.pts) / max) * 100}%` }}><em>{whole(r.pts)}</em></i>
                     {projOk && r.proj != null && <u style={{ bottom: `${(r.proj / max) * 100}%` }} />}
                   </div>
                   <span>Wk {r.w}</span>
@@ -87,13 +88,14 @@ export function GameLog({ pid }: { pid: string }) {
               <tbody>{[...rows].reverse().map((r) => <tr key={r.w}><td><b>{r.w}</b></td><td>{r.opp ? `vs ${r.opp}` : '—'}{r.team && <small>{r.team}</small>}</td><td className="num"><b>{whole(r.pts)}</b></td>{projOk && <><td className="num">{r.proj == null ? '—' : whole(r.proj)}</td><td className={`num ${r.proj == null ? '' : r.pts >= r.proj ? 'g' : 'r2'}`}><b>{r.proj == null ? '—' : signed(r.pts - r.proj)}</b></td></>}</tr>)}</tbody>
             </table>
           </div>
-          <div className="small muted" style={{ marginTop: 6 }}>Every NFL game he played, scored with GLDL settings, whether or not he was in a GLDL lineup.{projOk ? ' Projections: RotoWire via Sleeper.' : ''}</div>
+          <div className="small muted" style={{ marginTop: 6 }}>Every NFL game {W.he} played, by that season’s GLDL scoring, in a GLDL lineup or not.{projOk ? ' Projections: RotoWire via Sleeper.' : ''}</div>
         </>}
       </section>
-      {latest && <Breakdown r={latest} sc={sc} season={season} />}
-      <ShareCard pid={pid} season={season} />
+      {rules && settled(st) && latest && <Breakdown r={latest} sc={sc} season={season} />}
+      <BigPlays pid={pid} season={season} />
+      <UsageShare pid={pid} season={season} />
       {season === String(last) && <PlayoffSchedule pid={pid} />}
-      <NflTeams pid={pid} seasons={seasons} />
+      {!isDefId(pid) && <NflTeams pid={pid} seasons={seasons} />}
     </>
   );
 }
@@ -112,7 +114,7 @@ function Breakdown({ r, sc, season }: { r: LogRow; sc: Record<string, number>; s
     <section className="card pad">
       <div className="ms-head"><h3>{season} Week {r.w} breakdown</h3>{r.opp && <span className="muted small">vs {r.opp}</span>}</div>
       {parts.map(([l, , cells]) => <div key={l} className="bd-row"><b>{l}</b>{cells.map((c) => <span key={c}>{c}</span>)}</div>)}
-      {r.pts > 0 && top[1] > 0 && parts.length > 1 && <div className="bd-note">{top[0]} added {whole(top[1])} points, {Math.round((top[1] / r.pts) * 100)}% of his {whole(r.pts)}.</div>}
+      {r.pts > 0 && top[1] > 0 && parts.length > 1 && <div className="bd-note">{top[0]} added {whole(top[1])} points, {Math.round((top[1] / r.pts) * 100)}% of the {whole(r.pts)}.</div>}
     </section>
   );
 }
@@ -132,7 +134,7 @@ function NflTeams({ pid, seasons }: { pid: string; seasons: string[] }) {
   if (!rows.length) return null;
   return (
     <section className="card pad">
-      <div className="ms-head"><h3>NFL teams by season</h3><span className="muted small">From his weekly stat lines</span></div>
+      <div className="ms-head"><h3>NFL teams by season</h3><span className="muted small">From the weekly stat lines</span></div>
       {rows.map(([s, t]) => <div key={s} className="bd-row"><b>{s}</b>{t.map((x) => <span key={x.team + x.from}><b>{x.team}</b> {x.from === x.to ? `Wk ${x.from}` : `Wk ${x.from}–${x.to}`} · {x.games} game{x.games > 1 ? 's' : ''}</span>)}</div>)}
     </section>
   );

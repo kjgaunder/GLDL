@@ -4,8 +4,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useStories, useCards, CompareAll, NoLineups, type Card } from './AroundLeague';
-import { useAssets } from './TradeLab';
-import { standings, teamPeopleLabel, type Team } from '../lib/model';
+import { shortPeople, shortTeam, standings, teamPeopleLabel, type Team } from '../lib/model';
+import { useWrappedExtras } from '../components/WrappedExtras';
 import { ordinal, whole } from '../lib/format';
 import { TeamBadge, Skeleton } from '../components/kit';
 
@@ -19,7 +19,9 @@ export default function Wrapped() {
   const { season = '', rid = '0' } = useParams();
   const me = Number(rid);
   const S = useStories(season);
-  const cards = useCards(S, me);
+  const base = useCards(S, me), who = S.sd?.teams.find((x) => x.rosterId === me)?.people, extra = useWrappedExtras(season, me, who ? shortTeam(who) : ''), more = extra.map((x) => x.key).join();
+  // the look-back cards come second, after the season's core; the older cards keep their order
+  const cards = useMemo(() => (base ? [...base.slice(0, 1), ...extra, ...base.slice(1)] : null), [base, more]); // eslint-disable-line react-hooks/exhaustive-deps
   const nav = useNavigate();
   const [qs, setQs] = useSearchParams();
   const team = S.sd?.teams.find((x) => x.rosterId === me);
@@ -109,7 +111,7 @@ function Intro({ team, S, season }: { team?: Team; S: ReturnType<typeof useStori
   return (
     <>
       <div className="wr2-eyebrow">{season} Season Wrapped</div>
-      <h1 className="wr2-title">{team.teamName}</h1>
+      <h1 className="wr2-title" data-crumb={`${shortPeople(team.people)}’s ${season} Wrapped`}>{team.teamName}</h1>
       <div className="wr2-trio">
         <div><b>{team.wins}–{team.losses}{team.ties ? `–${team.ties}` : ''}</b><span>record</span></div>
         {rank != null && <div><b>{ordinal(rank)}</b><span>of {S.sd.teams.length}</span></div>}
@@ -133,7 +135,6 @@ function CardSlide({ c, n, total }: { c: Card; n: number; total: number }) {
 
 /** Last screen: every card at a glance, then sharing and comparisons. */
 function Outro({ S, me, cards, jump, season }: { S: ReturnType<typeof useStories>; me: number; cards: Card[]; jump: (k: number) => void; season: string }) {
-  const V = useAssets();
   const [copied, setCopied] = useState(false);
   const [cmp, setCmp] = useState<'' | 'all' | number>('');
   const [cardKey, setCardKey] = useState(cards[0]?.key ?? '');
@@ -169,7 +170,7 @@ function Outro({ S, me, cards, jump, season }: { S: ReturnType<typeof useStories
             <tbody>{cards.map((c, k) => <tr key={c.key}><th>{c.title}</th><td><b>{c.big}</b></td><td><b>{other[k]?.big ?? '—'}</b></td></tr>)}</tbody>
           </table>
         )}
-        {cmp === 'all' && cardKey && S.ctx && S.hasLineups && <div className="wr2-light"><CompareAll S={S} V={V} cardKey={cardKey} me={me} /></div>}
+        {cmp === 'all' && cardKey && S.ctx && S.hasLineups && <div className="wr2-light"><CompareAll S={S} cardKey={cardKey} me={me} /></div>}
       </div>
       <p className="wr2-fine">Nothing is posted anywhere. Sharing only copies or sends a link.</p>
     </div>

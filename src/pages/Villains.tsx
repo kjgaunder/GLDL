@@ -12,7 +12,6 @@ import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
 
 type Pl = Record<string, import('../lib/sleeper').SPlayer> | undefined;
-type Raw = Record<string, { raw: Record<number, import('../lib/sleeper').SMatchup[]> }> | undefined;
 const fn = (p: string) => shortName(p);
 const TITLES: { title: string; desc: string; tags?: Tag[]; f?: (ev: Event[], p: string) => number }[] = [
   { title: 'The Dream Crusher', desc: 'Most opponents knocked out of playoff contention', tags: ['eliminated', 'spot'] },
@@ -43,12 +42,12 @@ export default function Villains() {
       <DataStatus states={[D.all, D.players]} />
       {bar}
       {besides('how') && <div className="pp-sel">
-        <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value === 'all' ? null : e.target.value)}><option value="all">All seasons</option>{seasons.map((s) => <option key={s} value={s}>{s}</option>)}</select>
+        <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value === 'all' ? null : e.target.value)}><option value="all">All years</option>{seasons.map((s) => <option key={s} value={s}>{s}</option>)}</select>
         {besides('rank') && <select aria-label="Manager" value={person} onChange={(e) => set('who', e.target.value)}>{D.people.map((p) => <option key={p} value={p}>{personName(p)}</option>)}</select>}
       </div>}
       {panel('rank', <Rank ev={ev} all={D.events} people={D.people} seasons={seasons} />)}
-      {panel('profile', <Profile ev={ev} person={person} people={D.people} players={D.players.data} raw={D.all.data?.raw} />)}
-      {panel('timeline', <Timeline ev={ev.filter((e) => e.winner.people.includes(person) && e.villainTags.some((t) => V_MAIN.includes(t) || t === 'giant' || t === 'streak' || t === 'unbeaten'))} person={person} players={D.players.data} raw={D.all.data?.raw} />)}
+      {panel('profile', <Profile ev={ev} person={person} people={D.people} players={D.players.data} />)}
+      {panel('timeline', <Timeline ev={ev.filter((e) => e.winner.people.includes(person) && e.villainTags.some((t) => V_MAIN.includes(t) || t === 'giant' || t === 'streak' || t === 'unbeaten'))} person={person} players={D.players.data} />)}
       {panel('how', <How />, true)}
     </>
   );
@@ -75,7 +74,7 @@ function Rank({ ev, all, people, seasons }: { ev: Event[]; all: Event[]; people:
   );
 }
 
-function Profile({ ev, person, people, players, raw }: { ev: Event[]; person: string; people: string[]; players: Pl; raw: Raw }) {
+function Profile({ ev, person, people, players }: { ev: Event[]; person: string; people: string[]; players: Pl }) {
   const [open, setOpen] = useState<string | null>(null);
   const against = ev.filter((e) => e.loser.people.includes(person)), by = ev.filter((e) => e.winner.people.includes(person));
   const sum = (xs: Event[], who: (e: Event) => string[]) => { const m = new Map<string, number>(); for (const e of xs) for (const p of who(e)) if (p !== person) m.set(p, (m.get(p) ?? 0) + e.villain); return [...m].sort((a, b) => b[1] - a[1]); };
@@ -92,8 +91,8 @@ function Profile({ ev, person, people, players, raw }: { ev: Event[]; person: st
         <span>Hurt the most by {fn(person)}</span><b>{myVictim ? `${personName(myVictim[0])} (${myVictim[1]}) · ${h2h(myVictim[0])}` : '—'}</b>
         <span>Seasons affected (by others)</span><b>{new Set(against.filter((e) => e.villainTags.some((t) => V_MAIN.includes(t))).map((e) => e.season)).size}</b>
       </div>
-      {worst && <><h3 className="ci-bh">Most damaging matchup against {fn(person)}</h3><div className="sob-mgr"><EventCard e={worst} players={players} raw={raw} mode="villain" open={open === 'w'} toggle={() => setOpen(open === 'w' ? null : 'w')} /></div></>}
-      {worstPO && worstPO !== worst && <><h3 className="ci-bh">Most damaging playoff loss</h3><div className="sob-mgr"><EventCard e={worstPO} players={players} raw={raw} mode="villain" open={open === 'p'} toggle={() => setOpen(open === 'p' ? null : 'p')} /></div></>}
+      {worst && <><h3 className="ci-bh">Most damaging matchup against {fn(person)}</h3><div className="sob-mgr"><EventCard e={worst} players={players} mode="villain" open={open === 'w'} toggle={() => setOpen(open === 'w' ? null : 'w')} /></div></>}
+      {worstPO && worstPO !== worst && <><h3 className="ci-bh">Most damaging playoff loss</h3><div className="sob-mgr"><EventCard e={worstPO} players={players} mode="villain" open={open === 'p'} toggle={() => setOpen(open === 'p' ? null : 'p')} /></div></>}
       <h2 className="ww-h">Victim breakdown</h2>
       <div className="card sob-table" role="table">
         <div className="sob-row hd nm" role="row"><span>Opponent</span><span>H2H</span><span>Dealt</span><span>Taken</span></div>
@@ -104,13 +103,13 @@ function Profile({ ev, person, people, players, raw }: { ev: Event[]; person: st
   );
 }
 
-function Timeline({ ev, person, players, raw }: { ev: Event[]; person: string; players: Pl; raw: Raw }) {
+function Timeline({ ev, person, players }: { ev: Event[]; person: string; players: Pl }) {
   const [open, setOpen] = useState<string | null>(null);
   const list = [...ev].sort((a, b) => b.season.localeCompare(a.season) || b.week - a.week);
   return (
     <>
       <h2 className="ww-h">{fn(person)}’s damage, newest first</h2>
-      {!list.length ? <div className="card empty">No damaging wins for these filters.</div> : <div className="sob-mgr">{list.map((e) => <div key={e.id}><small className="vl-tags">{e.villainTags.map((t) => TAG_LABEL[t].replace('Lost by less than', 'Won by less than').replace('Lost', 'Gave them').replace('loss', 'win')).join(' · ')}</small><EventCard e={e} players={players} raw={raw} mode="villain" open={open === e.id} toggle={() => setOpen(open === e.id ? null : e.id)} /></div>)}</div>}
+      {!list.length ? <div className="card empty">No damaging wins for these filters.</div> : <div className="sob-mgr">{list.map((e) => <div key={e.id}><small className="vl-tags">{e.villainTags.map((t) => TAG_LABEL[t].replace('Lost by less than', 'Won by less than').replace('Lost', 'Gave them').replace('loss', 'win')).join(' · ')}</small><EventCard e={e} players={players} mode="villain" open={open === e.id} toggle={() => setOpen(open === e.id ? null : e.id)} /></div>)}</div>}
     </>
   );
 }

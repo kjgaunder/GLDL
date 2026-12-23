@@ -1,4 +1,4 @@
-import { liveParams } from '../lib/query';
+import { known, liveParams } from '../lib/query';
 import { useSearchParams } from 'react-router-dom';
 import { useLeague } from '../lib/context';
 import { DataStatus } from '../components/ui';
@@ -15,27 +15,27 @@ export default function Scores() {
   const all = useAll();
   const [sp, setSp] = useSearchParams();
   const seasons = all.data?.seasons.map((s) => s.season) ?? (current.data ? [current.data.season] : []);
-  const season = sp.get('season') ?? current.data?.season ?? seasons[0];
+  const season = known(sp.get('season'), all.data?.seasons.map((s) => s.season)) ?? current.data?.season ?? seasons[0];
   const isCur = season === current.data?.season;
   const sd: SeasonData | undefined = isCur ? current.data : all.data?.seasons.find((s) => s.season === season);
   const sg: SeasonGames | undefined = isCur ? games.data : all.data?.raw[season ?? ''];
   const curWeek = isCur ? nowWeek : 99;
   // weeks Sleeper has posted, plus playoff weeks whose games last week's results already set (shown as anticipated)
   const weeksWithData = sg ? [...new Set([...Object.keys(sg.raw).map(Number).filter((w) => (sg.raw[w] ?? []).some((m) => m.matchup_id != null)), ...sg.games.filter((g) => g.state !== 'tbd').flatMap((g) => g.weeks)])].sort((a, b) => a - b) : [];
-  const playable = weeksWithData.filter((w) => w <= Math.min(curWeek, 17));
+  const playable = weeksWithData.filter((w) => w <= 17); // the weeks still to come too: who plays whom is known
   // the current week by default (live or upcoming); past seasons open on their last week
   const def = (isCur && playable.includes(curWeek) ? curWeek : playable[playable.length - 1]) ?? 1;
-  const week = Number(sp.get('week') ?? def);
+  const asked = Number(sp.get('week') ?? def), week = playable.length && !playable.includes(asked) ? def : asked;
   const set = (k: string, v: string) => setSp((prev) => { const n = liveParams(prev); n.set(k, v); if (k === 'season') n.delete('week'); return n; }, { replace: true });
   const reg = sg?.regularWeeks ?? 14;
 
   return (
     <>
       <div className="pagehead"><div><div className="eyebrow">Every week since 2022</div><h1>Scores</h1></div><DataStatus states={[current, games, all]} /></div>
-      <div className="chips" role="tablist" aria-label="Season">{seasons.map((s) => <button key={s} role="tab" aria-selected={s === season} className={`chip ${s === season ? 'on' : ''}`} onClick={() => set('season', s)}>{s}</button>)}</div>
       {!sd || !sg ? <><div style={{ height: 10 }} /><Skeleton rows={6} /></> : (
         <>
           <div className="wkpick">
+            <select className="wk-s" aria-label="Season" value={season} onChange={(e) => set('season', e.target.value)}>{seasons.map((s) => <option key={s}>{s}</option>)}</select>
             <button className="chip" aria-label="Previous week" disabled={playable.indexOf(week) <= 0} onClick={() => set('week', String(playable[playable.indexOf(week) - 1]))}>‹</button>
             <select aria-label="Week" value={week} onChange={(e) => set('week', e.target.value)}>
               {playable.map((w) => <option key={w} value={w}>{wkLabel(w, reg, season)}</option>)}
@@ -45,20 +45,19 @@ export default function Scores() {
           <div className="grid g2" style={{ marginTop: 6 }}>
             <div>
               <WeekGames cur={sd} sg={sg} week={curWeek} sel={week} title={`${season} · ${week > reg ? `Playoffs, Week ${week}` : `Week ${week}`}`} labels={sg.games} summary />
-              {week <= reg && (
-                <section>
-                  <div className="sechead"><h2>Standings after Week {week}</h2></div>
+              {week <= reg && week < curWeek && (
+                <details className="emb-how">
+                  <summary>Standings after Week {week}</summary>
                   {(() => { const gs = sg.games.filter((g) => g.type === 'regular' && g.final && g.weeks[0] <= week); return <StandingsTables cur={asOf(sd, gs)} games={gs} compact />; })()}
-                  <p className="muted" style={{ fontSize: 12 }}>Records and points rebuilt from game results through Week {week}.</p>
-                </section>
+                </details>
               )}
             </div>
             <aside className="grid" style={{ alignContent: 'start' }}>
-              {week < curWeek || !isCur ? <WeeklyAwards cur={sd} sg={sg} week={week} /> : <div className="card pad muted">Awards post once Week {week} is final.</div>}
+              {(week < curWeek || !isCur) && <WeeklyAwards cur={sd} sg={sg} week={week} />}
             </aside>
           </div>
-          <details className="card pad" style={{ marginTop: 12 }}>
-            <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Results grid: every team, every week of {season}</summary>
+          <details className="emb-how">
+            <summary>Every score of {season}, team by week</summary>
             <WeeklyGrid sd={sd} games={sg.games.filter((g) => g.type === 'regular')} raw={sg.raw} />
           </details>
         </>

@@ -8,10 +8,9 @@ import { backendReady, type PickLock, type SeasonPick, type WeekPicks } from '..
 import { isFixtureMode } from '../lib/fixtures';
 import { useMyPerson } from '../lib/gameday';
 import { personById, type PersonId } from '../data/league';
-import { lastSeasonWeek, teamPeopleLabel, type Game } from '../lib/model';
+import { lastSeasonWeek, teamPeopleLabel, type Game, shortLabel } from '../lib/model';
 import { chalkScore, dbPicks, firstKickoffs, gameKey, pickBoard, pickRecords, previewPicks, upsetOf, weekGames, weekScores, winnerOf, type PickStore } from '../lib/picks';
 import { useAll } from './exploreData';
-import { ShareButton } from '../components/ShareButton';
 import { ordinal } from '../lib/format';
 import { scoreLine } from '../lib/format';
 import { fmtLong, relTime } from '../lib/time';
@@ -86,10 +85,9 @@ export default function Picks() {
           <p className="pk-lock">{preview ? 'No lock in the preview.' : lockAt ? (locked ? <>Locked at kickoff, {fmtLong(new Date(lockAt))}. Everyone’s picks are below.</> : <>Locks at kickoff: <b>{fmtLong(new Date(lockAt))}</b> ({relTime(new Date(now), new Date(lockAt))}).</>) : <>This week’s lock time isn’t set yet. The site sets it on its own from the NFL schedule a few times a day.</>}</p>
           {!preview && !lockAt && official && <SetLock season={season!} week={week} done={() => setTick((t) => t + 1)} />}
           {upset && <p className="pk-upset">Upset of the week: only {upset.count} of {upset.total} picked {upset.side.teamName}.</p>}
-          {ws?.done && mineScore && mineScore.decided > 0 && <div className="pk-share"><ShareButton label="Share my week" make={() => ({ kicker: `GLDL weekly picks · ${season} Week ${week}`, title: `${mineScore.right} of ${mineScore.decided} right`, stats: [{ value: `${mineScore.right}/${mineScore.decided}`, label: 'right' }, ...(weekRank && ws.rows.length > 1 ? [{ value: ordinal(weekRank), label: `of ${ws.rows.length} this week` }] : [])], file: `GLDL picks ${season} week ${week}` })} /></div>}
         </div>
         <div className="pk-me">{me ? (list.length ? (mineScore && mineScore.decided > 0
-          ? <><b>{mineScore.right}</b> of {mineScore.decided} right{ws!.best.length > 0 && <small>{ws!.done ? 'Best this week' : 'Leading'}: {ws!.best.map((r) => r.name).join(' and ')} ({ws!.top})</small>}</>
+          ? <><b>{mineScore.right}</b> of {mineScore.decided} right{weekRank && ws!.rows.length > 1 ? <small>{ordinal(weekRank)} of {ws!.rows.length} this week</small> : null}{ws!.best.length > 0 && <small>{ws!.done ? 'Best this week' : 'Leading'}: {ws!.best.map((r) => r.name).join(' and ')} ({ws!.top})</small>}</>
           : locked && !mineScore ? <>You didn’t pick this week{ws && ws.best.length > 0 && <small>{ws.done ? 'Best this week' : 'Leading'}: {ws.best.map((r) => r.name).join(' and ')} ({ws.top})</small>}</>
           : <><b>{picked}</b> of {list.length} picked{!locked && wp && wp.pickers > 0 && <small>{wp.pickers} owner{wp.pickers === 1 ? '' : 's'} picked so far</small>}</>) : null)
           : <>{preview ? <>Choose your team with <b>My team</b> at the top to try it.</> : <><Link to="/signin">Sign in</Link> to make picks.</>}</>}</div>
@@ -131,7 +129,7 @@ function PickGame({ g, mine, locked, picks, canPick, choose }: { g: Game; mine?:
       <span className="pk-tn">{s.teamName}</span>
       <span className="pk-pp">{teamPeopleLabel(s.people)}</span>
       {pts && <span className="pk-pts">{pts}</span>}
-      {locked && <span className="pk-n">{n.length} pick{n.length === 1 ? '' : 's'}{n.length > 0 && <small>{n.map((p) => p.name.split(' ')[0]).join(', ')}</small>}</span>}
+      {locked && <span className="pk-n">{n.length} pick{n.length === 1 ? '' : 's'}{n.length > 0 && <small>{n.map((p) => shortLabel(p.name)).join(', ')}</small>}</span>}
       {on && <span className="pk-mark">{res === ' right' ? 'Right' : res === ' wrong' ? 'Missed' : 'Your pick'}</span>}
     </button>;
   };

@@ -1,6 +1,7 @@
 // Weekly NFL stat lines for a season (Sleeper), loaded once per season and shared by Touchdown Dependency,
 // the 50+ Yard Bonus Tracker and Boom or Bust.
-import { useAsync } from '../lib/hooks';
+import { useLeague } from '../lib/context';
+import { useAfter } from '../lib/hooks';
 import { sleeper, type SStatLine } from '../lib/sleeper';
 
 export type WeekStats = Map<number, Map<string, Record<string, number>>>;
@@ -17,5 +18,5 @@ export function loadWeekStats(season: string, weeks: number[]) {
   return cache.get(key)!;
 }
 export function useWeekStats(season: string, weeks: number[], enabled = true) {
-  return useAsync(() => (enabled && season && weeks.length ? loadWeekStats(season, weeks) : Promise.resolve(null)), [season, weeks.join(','), enabled], undefined, enabled && season && weeks.length ? `wk:${season}:${weeks.join(',')}` : undefined);
+  return useAfter(useLeague().current, season || !enabled, () => (enabled && weeks.length ? loadWeekStats(season, weeks) : Promise.resolve(null)), [season, weeks.join(','), enabled], undefined, enabled && season && weeks.length ? `wk:${season}:${weeks.join(',')}` : undefined);
 }

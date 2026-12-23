@@ -1,3 +1,4 @@
+import { TitleRace } from '../components/TitleRace';
 import { liveParams } from '../lib/query';
 // Playoff picture: the race for each division's playoff spots as of any week, who each manager should root
 // for, plain-English clinch and elimination lines, "what if they lose", and a side-by-side tiebreaker check.
@@ -5,16 +6,16 @@ import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAll } from './exploreData';
 import { useMyPerson } from '../lib/gameday';
-import { pairWeek, regularWeeks, teamPeopleLabel, DIVISIONAL_FROM, type Team } from '../lib/model';
-import { proveStatus, scenario, type OTeam, type Played, type Remaining } from '../lib/odds';
+import { pairWeek, regularWeeks, teamPeopleLabel, DIVISIONAL_FROM, type Game, type SeasonData, type Team, shortLabel, shortTeam } from '../lib/model';
+import { verb } from '../lib/pronoun';
+import { scenario, type OTeam, type Played, type Remaining } from '../lib/odds';
+import { chance, ODDS_RUNS, oddsAfter, oddsView, proofsAfter, swings } from '../lib/playoffOdds';
 import { analyze, describe, type Lit, type Picture } from '../lib/playoffPicture';
 import { rulesForSeason, ruleHref } from '../data/seasonRules';
 import { DataStatus } from '../components/ui';
-import { Skeleton } from '../components/kit';
+import { Fold, Skeleton } from '../components/kit';
 import { usePageTab, useResetParams } from '../components/nav';
 import { whole, plural } from '../lib/format';
-
-const pc = (x: number) => (x > 0 && x < 0.005 ? '<1%' : x < 1 && x > 0.995 ? '>99%' : `${Math.round(x * 100)}%`);
 
 export default function PlayoffPicture() {
   const all = useAll();
@@ -47,23 +48,25 @@ export default function PlayoffPicture() {
   const wk = Math.max(1, Math.min(Number(sp.get('week') ?? firstOpen), inp.lastDone + 1, inp.regW));
   const played: Played[] = inp.done.filter((g) => g.weeks[0] < wk).map((g) => ({ a: g.a.key, b: g.b.key, aPts: g.a.points, bPts: g.b.points }));
   const remaining: Remaining[] = [...inp.done.filter((g) => g.weeks[0] >= wk).map((g) => ({ a: g.a.key, b: g.b.key, week: g.weeks[0] })), ...inp.future];
-  const teams: OTeam[] = sd.teams.map((t) => ({ key: t.key, div: divisional ? t.division ?? 1 : 1, ppg: 100, sd: 20 }));
+  const teams = oddsView(sd, all.data.games, wk - 1).teams;
   const tm = (k: string) => sd.teams.find((t) => t.key === k)!;
   const nm = (k: string) => teamPeopleLabel(tm(k).people);
   const divs = [...new Set(teams.map((t) => t.div))].sort();
-  const div = Number(sp.get('div') ?? (divs.find((d) => teams.some((t) => t.div === d && me && tm(t.key).people.includes(me))) ?? divs[0]));
-  const focus = sp.get('team') ?? sd.teams.find((t) => me && t.people.includes(me) && (divisional ? t.division === div : true))?.key ?? teams.filter((t) => t.div === div)[0]?.key;
+  const div = divs.find((d) => d === Number(sp.get('div'))) ?? divs.find((d) => teams.some((t) => t.div === d && me && tm(t.key).people.includes(me))) ?? divs[0];
+  const asked = sp.get('team'), focus = (teams.some((t) => t.key === asked) ? asked : null) ?? sd.teams.find((t) => me && t.people.includes(me) && (divisional ? t.division === div : true))?.key ?? teams.filter((t) => t.div === div)[0]?.key;
   return (
     <>
       <Head>{<DataStatus states={[all]} />}</Head>
+      {!inp.future.length && season === seasons[0].season && <TitleRace />}
+      {!inp.future.length && <div className="sechead"><h2>How the race went</h2></div>}
       {bar}
       <div className="pp-sel">
         <select aria-label="Season" value={season} onChange={(e) => reset({ season: e.target.value, tab })}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
         <select aria-label="Week" value={wk} onChange={(e) => set('week', e.target.value)}>{Array.from({ length: Math.min(inp.lastDone + 1, inp.regW) }, (_, i) => i + 1).map((w) => <option key={w} value={w}>Before Week {w}</option>)}</select>
       </div>
-      {!inp.future.length && wk === inp.regW && <p className="muted small">The {season} regular season is over; this shows the race before the final week. Pick any week to rewind. <Link to={`/league?tab=bracket&season=${season}`}>See the bracket ›</Link></p>}
+      {!inp.future.length && wk === inp.regW && <p className="muted small">The {season} regular season is over. This is the race before its final week; pick any week to rewind.</p>}
       {tab === 'stand' ? <StandingsAsOf teams={teams} played={played} divs={divs} nm={nm} cut={cut} byeCut={byeCut} h2h={h2h} wk={wk} />
-        : <Scenarios key={`${season}-${wk}`} teams={teams} played={played} remaining={remaining} cut={cut} byeCut={byeCut} h2h={h2h} divs={divs} div={div} focus={focus} nm={nm} tm={tm} set={set} season={season} divisional={divisional} />}
+        : <Scenarios key={`${season}-${wk}`} sd={sd} games={all.data.games} wk={wk} teams={teams} played={played} remaining={remaining} cut={cut} byeCut={byeCut} h2h={h2h} divs={divs} div={div} focus={focus} nm={nm} tm={tm} set={set} season={season} divisional={divisional} />}
       <p className="small"><Link to="/hall?tab=titles&part=byes">Does a bye help? See the bye week effect ›</Link></p>
     </>
   );
@@ -73,67 +76,60 @@ function Head({ children }: { children?: React.ReactNode }) {
   return <div className="pagehead"><div><div className="eyebrow"><Link to="/league">League</Link></div><h1>Playoff picture</h1></div>{children}</div>;
 }
 
-function Scenarios({ teams, played, remaining, cut, byeCut, h2h, divs, div, focus, nm, tm, set, season, divisional }: {
+function Scenarios({ sd, games, wk, teams, played, remaining, cut, byeCut, h2h, divs, div, focus, nm, tm, set, season, divisional }: {
+  sd: SeasonData; games: Game[]; /** results before this week count */ wk: number;
   teams: OTeam[]; played: Played[]; remaining: Remaining[]; cut: number; byeCut: number; h2h: boolean; divs: number[]; div: number; focus: string; nm: (k: string) => string; tm: (k: string) => Team; set: (k: string, v: string | null) => void; season: string; divisional: boolean;
 }) {
   // inputs are rebuilt on every render; key the heavy work on what they contain
   const sig = `${season}|${cut}|${byeCut}|${h2h}|${teams.map((t) => t.key + t.div).join()}|${played.length}|${remaining.map((g) => g.week + g.a + g.b).join()}`;
-  const pic: Picture = useMemo(() => analyze(teams, played, remaining, cut, byeCut, h2h), [sig]); // eslint-disable-line react-hooks/exhaustive-deps
-  const proof = useMemo(() => proveStatus(teams, played, remaining, cut, byeCut, h2h), [sig]); // eslint-disable-line react-hooks/exhaustive-deps
-  const now = scenario(teams, played, [], {}, h2h);
+  const pic: Picture | null = useMemo(() => (remaining.length <= 16 ? analyze(teams, played, remaining, cut, byeCut, h2h) : null), [sig]); // eslint-disable-line react-hooks/exhaustive-deps
+  const odds = oddsAfter(sd, games, wk - 1), proof = proofsAfter(sd, games, wk - 1), now = scenario(teams, played, [], {}, h2h);
   const dTeams = teams.filter((t) => t.div === div).sort((a, b) => now.seedOf.get(a.key)! - now.seedOf.get(b.key)!);
   const rec = (k: string) => { const s = now.st.get(k)!; return `${s.wins}–${s.losses}${s.ties ? `–${s.ties}` : ''}`; };
-  const tag = (k: string) => { const p = proof.get(k); return p === 'clinched-bye' ? ['Clinched bye', 'ok'] : p === 'clinched' ? ['Clinched', 'ok'] : p === 'eliminated' ? ['Eliminated', 'out'] : null; };
-  const label = (d: number) => (divisional ? `Division ${d}` : 'League');
+  const settled = (k: string) => { const p = proof.get(k); return p === 'clinched-bye' ? ['Clinched bye', 'ok'] : p === 'clinched' ? ['Clinched', 'ok'] : p === 'eliminated' ? ['Eliminated', 'out'] : null; };
   if (!remaining.length) return <div className="card empty">No regular-season games left from this week.</div>;
   return (
     <>
       <section>
-        <div className="sechead"><h2>Race for the {cut === 3 ? 'last spot' : 'playoffs'}</h2>{divs.length > 1 && <select aria-label="Division" value={div} onChange={(e) => { set('div', e.target.value); set('team', null); }}>{divs.map((d) => <option key={d} value={d}>{label(d)}</option>)}</select>}</div>
+        <div className="sechead"><h2>Race for the {cut === 3 ? 'last spot' : 'playoffs'}</h2>{divs.length > 1 && <span className="seg">{divs.map((d) => <button key={d} type="button" className={d === div ? 'on' : ''} aria-pressed={d === div} onClick={() => { set('div', String(d)); set('team', null); }}>Division {d}</button>)}</span>}</div>
         <div className="card pp-race">
           <div className="pp-row head"><span>Seed</span><span>Manager</span><span>Record</span><span>Playoffs</span></div>
-          {dTeams.map((t, i) => { const tg = tag(t.key); return (
+          {dTeams.map((t, i) => { const tg = settled(t.key), p = odds.get(t.key)?.playoff ?? 0; return (
             <div key={t.key} className={`pp-row ${i + 1 === cut ? 'line' : ''} ${t.key === focus ? 'me' : ''}`}>
               <span className="mono">{i + 1}</span>
               <button className="linklike" onClick={() => set('team', t.key)}>{nm(t.key)}{tg && <span className={`pp-tag ${tg[1]}`}>{tg[0]}</span>}</button>
               <span className="mono">{rec(t.key)}</span>
-              <span className="pp-pct"><span className="trk"><i style={{ width: `${pic.share.get(t.key)! * 100}%` }} /></span><b>{pc(pic.share.get(t.key)!)}</b></span>
+              <span className="pp-pct"><span className="trk"><i style={{ width: `${p * 100}%` }} /></span><b>{tg ? (tg[1] === 'ok' ? '100%' : '0%') : chance(p)}</b></span>
             </div>); })}
         </div>
-        <p className="muted small">Playoffs: share of the {pic.exact ? `${pic.runs.toLocaleString()} possible win/loss combinations` : `${pic.runs.toLocaleString()} random win/loss combinations`} of the {plural(remaining.length, 'game')} left where the team makes the top {cut}{divisional ? ' of its division' : ''}. Every result counts the same, and a spot that would come down to points counts as half. Dashed line: the cut.</p>
+        <p className="muted small">The chance of a top-{cut} finish{divisional ? ' in the division' : ''}. Tap a team to see the race from its side.</p>
+        <Fold>From playing out the last {plural(remaining.length, 'game')} {ODDS_RUNS.toLocaleString('en-US')} times with each team’s scoring this season. The same chances appear everywhere on the site. Clinched and Eliminated are proven from every way those games could go. The dashed line is the cut.</Fold>
       </section>
-      <RootFor pic={pic} teams={teams} focus={focus} nm={nm} set={set} div={div} divisional={divisional} />
-      <Conditions pic={pic} focus={focus} nm={nm} tm={tm} byeCut={byeCut} played={played} />
+      {!settled(focus) && <RootFor tm={tm} sd={sd} games={games} wk={wk} remaining={remaining} teams={teams} focus={focus} nm={nm} set={set} div={div} divisional={divisional} />}
+      <Conditions pic={pic} left={remaining.length} focus={focus} nm={nm} tm={tm} byeCut={byeCut} played={played} />
       <Tiebreakers teams={teams} played={played} div={div} now={now} nm={nm} h2h={h2h} season={season} focus={focus} cut={cut} />
     </>
   );
 }
 
-function RootFor({ pic, teams, focus, nm, set, div, divisional }: { pic: Picture; teams: OTeam[]; focus: string; nm: (k: string) => string; set: (k: string, v: string | null) => void; div: number; divisional: boolean }) {
-  const [showAll, setShowAll] = useState(false);
-  const cond = pic.cond.get(focus)!;
-  const weeks = [...new Set(pic.games.map((g) => g.week))];
-  const shown = showAll ? weeks : weeks.slice(0, 1);
-  const opts = teams.filter((t) => !divisional || t.div === div);
+/** Which results help one team, and by how much: next week's games first, only the ones that move its chances. */
+function RootFor({ tm, sd, games, wk, remaining, teams, focus, nm, set, div, divisional }: { tm: (k: string) => Team; sd: SeasonData; games: Game[]; wk: number; remaining: Remaining[]; teams: OTeam[]; focus: string; nm: (k: string) => string; set: (k: string, v: string | null) => void; div: number; divisional: boolean }) {
+  const [showAll, setShowAll] = useState(false), given = swings(sd, games, wk - 1).get(focus) ?? [], weeks = [...new Set(remaining.map((g) => g.week))], shown = showAll ? weeks : weeks.slice(0, 1), opts = teams.filter((t) => !divisional || t.div === div), who = shortTeam(tm(focus).people);
   return (
     <section>
       <div className="sechead"><h2>Who to root for</h2><select aria-label="Manager" value={focus} onChange={(e) => set('team', e.target.value)}>{opts.map((t) => <option key={t.key} value={t.key}>{nm(t.key)}</option>)}</select></div>
-      {shown.map((w) => (
-        <div key={w} className="pp-week">
-          <div className="eyebrow">Week {w}</div>
-          {pic.games.map((g, i) => ({ g, i })).filter((x) => x.g.week === w).map(({ g, i }) => {
-            const [ca, cb] = cond[i]; const d = ca - cb; const mat = Math.abs(d) >= 0.005;
-            const pick = !mat ? null : d > 0 ? g.a : g.b;
-            return (
-              <div key={i} className={`card pp-game ${mat ? '' : 'flat'}`}>
-                <div className="pp-g-top"><b>{g.a === focus || g.b === focus ? 'Their game' : 'Game'}</b><span className="muted small">{mat ? `Rooting right: ${pc(Math.max(ca, cb))} vs ${pc(Math.min(ca, cb))}` : 'Doesn’t change their chances'}</span></div>
-                <div className="pp-pick">{[g.a, g.b].map((k) => <span key={k} className={k === pick ? 'on' : ''}>{nm(k)}{k === pick && ' ✓'}</span>)}</div>
-              </div>);
-          })}
-        </div>
-      ))}
-      {weeks.length > 1 && <button className="chip" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show next week only' : `Show all ${plural(weeks.length, 'week')} left`}</button>}
-      <p className="muted small">✓ marks the result that gives {nm(focus)} the better playoff chances, with their chance after each result.</p>
+      {shown.map((w) => {
+        // later weeks are compared across seasons, so only a clear difference counts there
+        const l = remaining.map((g, i) => ({ g, a: given[i]?.[0] ?? null, b: given[i]?.[1] ?? null })).filter((x) => x.g.week === w).map((x) => ({ ...x, d: x.a == null || x.b == null ? 0 : x.a - x.b })), big = l.filter((x) => Math.abs(x.d) >= (w === weeks[0] ? 0.005 : 0.03)).sort((x, y) => Number(y.g.a === focus || y.g.b === focus) - Number(x.g.a === focus || x.g.b === focus) || Math.abs(y.d) - Math.abs(x.d)), flat = l.filter((x) => !big.includes(x));
+        return (
+          <div key={w} className="pp-week">
+            <h3>Week {w}</h3>
+            {big.map(({ g, a, b, d }) => <div key={g.a + g.b} className="rf">{([[g.a, a, d > 0], [g.b, b, d < 0]] as const).map(([k, p, good]) => <span key={k} className={good ? 'on' : ''}><b>{shortTeam(tm(k).people)} {verb(tm(k).people, 'wins', 'win')}</b><em>{chance(p!)}</em></span>)}</div>)}
+            {flat.length > 0 && <p className="small muted">{big.length ? 'Makes no difference' : 'Nothing this week makes a difference'}: {flat.map((x) => `${shortTeam(tm(x.g.a).people)} against ${shortTeam(tm(x.g.b).people)}`).join('; ')}.</p>}
+          </div>);
+      })}
+      {weeks.length > 1 && <button className="chip" onClick={() => setShowAll(!showAll)}>{showAll ? 'Next week only' : `All ${plural(weeks.length, 'week')} left`}</button>}
+      <p className="muted small">{who}’s playoff chances after each result. Gold is the one to root for.</p>
     </section>
   );
 }
@@ -146,10 +142,10 @@ export function litText(l: Lit, games: Remaining[], idx: number[], focus: string
   return `a ${nm(loser)} loss`;
 }
 
-function Conditions({ pic, focus, nm, tm, byeCut, played }: { pic: Picture; focus: string; nm: (k: string) => string; tm: (k: string) => Team; byeCut: number; played: Played[] }) {
-  const n = pic.next;
-  const first = tm(focus).people.length > 1 ? nm(focus) : nm(focus).split(' ')[0];
-  if (!n) return <section className="card pad pp-cond"><p>With {plural(pic.games.length, 'game')} left, exact clinch scenarios aren’t worked out yet (they need 16 or fewer games left). The playoff shares above are estimates from random results.</p></section>;
+function Conditions({ pic, left, focus, nm, tm, byeCut, played }: { pic: Picture | null; left: number; focus: string; nm: (k: string) => string; tm: (k: string) => Team; byeCut: number; played: Played[] }) {
+  const n = pic?.next;
+  const first = tm(focus).people.length > 1 ? nm(focus) : shortLabel(nm(focus));
+  if (!pic || !n) return <p className="small muted">What clinches a spot can be worked out once 16 or fewer games are left. There are {left} now.</p>;
   const st = n.status.get(focus)!, by = n.byeStatus.get(focus)!;
   const say = (d: ReturnType<typeof describe>, verb: string) => {
     if (!d) return `${first} ${verb} in some combinations of Week ${n.week} results (too many to list here).`;
@@ -199,7 +195,7 @@ function Conditions({ pic, focus, nm, tm, byeCut, played }: { pic: Picture; focu
           {n.last && lose.lines.some((l) => l.includes('tiebreakers')) && <p className="small muted">“Tiebreakers” means teams finish with the same record; the order is decided as shown in Compare tiebreakers below.</p>}
         </details>
       )}
-      <p className="muted small">Checked against every combination of the {plural(pic.games.length, 'game')} left. A tie that would come down to Points For can’t be known ahead of time, so it never counts as clinched or eliminated.</p>
+      {!already && <p className="muted small">Checked against every combination of the {plural(pic.games.length, 'game')} left. A tie that would come down to Points For can’t be known ahead of time, so it never counts as clinched or eliminated.</p>}
     </section>
   );
 }
@@ -214,7 +210,7 @@ function Tiebreakers({ teams, played, div, now, nm, h2h, season, focus, cut }: {
   let hx = 0, hy = 0; for (const g of played) { if ((g.a === x && g.b === y) || (g.a === y && g.b === x)) { const xp = g.a === x ? g.aPts : g.bPts, yp = g.a === x ? g.bPts : g.aPts; if (xp > yp) hx++; else if (yp > xp) hy++; } }
   const sr = rulesForSeason(season);
   const steps: [string, string, string, number][] = [
-    ['Winning percentage', `${sx.wins}–${sx.losses}${sx.ties ? `–${sx.ties}` : ''}`, `${sy.wins}–${sy.losses}${sy.ties ? `–${sy.ties}` : ''}`, Math.sign(wp(sx) - wp(sy))],
+    ['Record', `${sx.wins}–${sx.losses}${sx.ties ? `–${sx.ties}` : ''}`, `${sy.wins}–${sy.losses}${sy.ties ? `–${sy.ties}` : ''}`, Math.sign(wp(sx) - wp(sy))],
     ...(h2h ? [['Head-to-head', `${hx}–${hy}`, `${hy}–${hx}`, Math.sign(hx - hy)] as [string, string, string, number]] : []),
     ['Points for', whole(sx.pf), whole(sy.pf), Math.sign(sx.pf - sy.pf)],
     ['Points against', whole(sx.pa), whole(sy.pa), Math.sign(sy.pa - sx.pa)],

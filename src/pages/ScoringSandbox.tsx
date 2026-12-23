@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAll } from './exploreData';
 import { sleeper, type SStatLine } from '../lib/sleeper';
-import { teamPeopleLabel, regularWeeks, DIVISIONAL_FROM, type SeasonData } from '../lib/model';
+import { teamPeopleLabel, regularWeeks, DIVISIONAL_FROM, type SeasonData, shortLabel } from '../lib/model';
 import { flips, ruleGroup, ruleLabel, sandbox, savedTests, saveTests, winnerOf, type SavedTest, type SGame } from '../lib/sandbox';
 import { scenario, type OTeam } from '../lib/odds';
 import { rulesForSeason } from '../data/seasonRules';
@@ -95,10 +95,10 @@ function Flips({ r, nm, season, onSave, set }: { r: { key: string; from: number;
   const teams = new Set(fl.flatMap((g) => [g.a, g.b]));
   const shown = fl.filter((g) => !team || g.a === Number(team) || g.b === Number(team));
   const avg = r.games.length ? r.games.reduce((s, g) => s + Math.abs(g.test[0] - g.cur[0]) + Math.abs(g.test[1] - g.cur[1]), 0) / (r.games.length * 2) : 0;
-  const f = (s: string) => s.split(' ')[0];
+  const f = (s: string) => shortLabel(s);
   return (
     <>
-      <div className="sechead"><h2>Results that flip</h2><select aria-label="Team" value={team} onChange={(e) => setTeam(e.target.value)}><option value="">All teams</option>{[...new Set(r.games.flatMap((g) => [g.a, g.b]))].map((t) => <option key={t} value={t}>{nm(t)}</option>)}</select></div>
+      <div className="sechead"><h2>Results that flip</h2><select aria-label="Team" value={team} onChange={(e) => setTeam(e.target.value)}><option value="">Everyone</option>{[...new Set(r.games.flatMap((g) => [g.a, g.b]))].map((t) => <option key={t} value={t}>{nm(t)}</option>)}</select></div>
       <div className="lk-cards"><div><b>{fl.length} of {r.games.length}</b><span>games</span></div><div><b>{teams.size}</b><span>teams affected</span></div><div><b>{margin(avg)}</b><span>avg change per team</span></div></div>
       {shown.map((g) => { const id = `${g.week}-${g.mid}`; const o = open === id || (open == null && g === shown[0]); const wc = winnerOf(g.cur), wt = winnerOf(g.test); const before = Math.abs(g.cur[0] - g.cur[1]), after = Math.abs(g.test[0] - g.test[1]); const loser = wc === 0 ? g.a : g.b; return (
         <div key={id} className={`card sb-flip ${o ? 'open' : ''}`}>

@@ -36,7 +36,7 @@ export default function RosterChurn() {
       <DataStatus states={[D.all, D.moves, D.players]} />
       {bar}
       <div className="pp-sel">
-        <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value === 'all' ? null : e.target.value)}><option value="all">All time</option>{seasonsAll.map((s) => <option key={s} value={s}>Season {s}</option>)}</select>
+        <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value === 'all' ? null : e.target.value)}><option value="all">All years</option>{seasonsAll.map((s) => <option key={s} value={s}>Season {s}</option>)}</select>
         {besides('league') && <select aria-label="Manager" value={who} onChange={(e) => set('who', e.target.value)}>{D.people.map((p) => <option key={p} value={p}>{personName(p)}</option>)}</select>}
       </div>
       {panel('overview', <Overview c={C} who={who} style={St.get(who) ?? []} players={D.players.data} season={season} />)}

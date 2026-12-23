@@ -1,3 +1,4 @@
+import { pickLabel } from '../lib/moves';
 import { liveParams } from '../lib/query';
 // Keeper cut review: players released between the end of a season and the June 30 keeper deadline (D2),
 // where they landed, what they scored for their new teams, games against the team that cut them, and
@@ -7,7 +8,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useAll, useMoves, usePlayers } from './exploreData';
 import { useMyPerson } from '../lib/gameday';
 import { playerName, playerPositions } from '../lib/allData';
-import { teamPeopleLabel, type SeasonData } from '../lib/model';
+import { teamPeopleLabel, type SeasonData, shortLabel } from '../lib/model';
 import type { MoveEvent, WeekRoster } from '../lib/moves';
 import type { SMatchup } from '../lib/sleeper';
 import { usePageTab, useResetParams } from '../components/nav';
@@ -79,7 +80,7 @@ export default function KeeperCuts() {
         {lastW > 0 && <select aria-label="Weeks" value={upTo} onChange={(e) => set('upto', e.target.value)}>{Array.from({ length: lastW }, (_, i) => lastW - i).map((w) => <option key={w} value={w}>Weeks 1–{w}</option>)}</select>}
       </div>
       {tab === 'after' && <div className="pp-sel">
-        <select aria-label="Team" value={team} onChange={(e) => set('team', e.target.value)}><option value="">All teams</option>{sd.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>
+        <select aria-label="Team" value={team} onChange={(e) => set('team', e.target.value)}><option value="">Everyone</option>{sd.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>
         <select aria-label="Position" value={pos} onChange={(e) => set('pos', e.target.value || null)}><option value="">All positions</option>{['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map((p) => <option key={p} value={p}>{p}</option>)}</select>
       </div>}
       {tab === 'after' && <After cuts={mine} nm={nm} players={players.data} year={year} upTo={upTo} hasSeason={lastW > 0} />}
@@ -99,7 +100,7 @@ function After({ cuts, nm, players, year, upTo, hasSeason }: { cuts: Cut[]; nm: 
   const landed = cuts.filter((c) => c.land && c.land.to !== c.from);
   const back = cuts.filter((c) => c.land && c.land.to === c.from);
   const list = [...landed].sort((a, b) => (sort === 'pts' ? b.pts - a.pts : sort === 'date' ? a.ts - b.ts : b.starts - a.starts || b.pts - a.pts));
-  const short = (s: string) => s.split(' ')[0];
+  const short = (s: string) => shortLabel(s);
   return (
     <>
       <h2 className="ww-h">Where did they land?</h2>
@@ -113,7 +114,7 @@ function After({ cuts, nm, players, year, upTo, hasSeason }: { cuts: Cut[]; nm: 
           {o && <div className="ro-p-b">
             <ol className="kc-time">
               <li><span>{day(c.ts)}</span><b>Released by {nm(c.from)}</b></li>
-              <li><span>{day(c.land!.e.ts)}{d ? ` · Pick ${d.round}.${String(d.slot).padStart(2, '0')}` : ''}</span><b>{d ? 'Drafted' : c.land!.e.kind === 'waiver' ? 'Claimed' : c.land!.e.kind === 'trade' ? 'Traded' : 'Added'} by {nm(c.land!.to)}</b></li>
+              <li><span>{day(c.land!.e.ts)}{d ? ` · Pick ${pickLabel(d)}` : ''}</span><b>{d ? 'Drafted' : c.land!.e.kind === 'waiver' ? 'Claimed' : c.land!.e.kind === 'trade' ? 'Traded' : 'Added'} by {nm(c.land!.to)}</b></li>
               {c.firstStart != null && <li><span>Week {c.firstStart}</span><b>First start for {short(nm(c.land!.to))}</b></li>}
             </ol>
             <div className="lk-cards three"><div><span>Starts</span><b>{c.starts}</b></div><div><span>Points</span><b>{whole(c.pts)}</b></div><div><span>Per start</span><b>{c.starts ? margin(c.pts / c.starts) : '—'}</b></div></div>
@@ -137,7 +138,7 @@ function ByTeam({ cuts, sd, nm, players }: { cuts: Cut[]; sd: SeasonData; nm: (r
         {rows.map((r) => <div key={r.rid} className="mr-row wm"><span>{nm(r.rid)}</span><span>{r.n}</span><span>{r.away}</span><span>{whole(r.pts)}</span><span>{whole(r.got)}</span></div>)}
       </div>
       <h2 className="ww-h">Best player each team let go</h2>
-      <div className="card mr-tbl">{rows.filter((r) => r.best && r.best.pts > 0).map((r) => <div key={r.rid} className="mr-row w"><span>{nm(r.rid).split(' ')[0]}</span><Link to={`/explore/player/${r.best!.pid}`}>{playerName(players, r.best!.pid)}</Link><span className="small">to {nm(r.best!.land!.to).split(' ')[0]}</span><span>{whole(r.best!.pts)}</span></div>)}</div>
+      <div className="card mr-tbl">{rows.filter((r) => r.best && r.best.pts > 0).map((r) => <div key={r.rid} className="mr-row w"><span>{shortLabel(nm(r.rid))}</span><Link to={`/explore/player/${r.best!.pid}`}>{playerName(players, r.best!.pid)}</Link><span className="small">to {shortLabel(nm(r.best!.land!.to))}</span><span>{whole(r.best!.pts)}</span></div>)}</div>
       <p className="muted small">Pts lost: starter points the players a team cut scored for other teams. Pts got: starter points from other teams’ cuts.</p>
     </>
   );
@@ -157,7 +158,7 @@ function Reunions({ events, nm, players }: { events: MoveEvent[]; nm: (r: number
       <p className="muted small">Players a team let go (cut or otherwise dropped) who later came back to the same team, at least a month later or after a stop somewhere else.</p>
       <div className="card mr-tbl">
         <div className="mr-row head w"><span>Player</span><span>Team</span><span>Left</span><span>Back</span></div>
-        {rows.reverse().slice(0, 40).map((r) => <div key={r.pid + r.out.id} className="mr-row w"><Link to={`/explore/player/${r.pid}`}>{playerName(players, r.pid)}</Link><span className="small">{nm(r.rid).split(' ')[0]}</span><span className="small">{r.out.season}</span><span className="small">{r.back.season} · {r.back.kind === 'draft' ? 'drafted' : r.back.kind === 'trade' ? 'traded for' : 'added'}</span></div>)}
+        {rows.reverse().slice(0, 40).map((r) => <div key={r.pid + r.out.id} className="mr-row w"><Link to={`/explore/player/${r.pid}`}>{playerName(players, r.pid)}</Link><span className="small">{shortLabel(nm(r.rid))}</span><span className="small">{r.out.season}</span><span className="small">{r.back.season} · {r.back.kind === 'draft' ? 'drafted' : r.back.kind === 'trade' ? 'traded for' : 'added'}</span></div>)}
         {!rows.length && <div className="empty">No reunions yet.</div>}
       </div>
     </>

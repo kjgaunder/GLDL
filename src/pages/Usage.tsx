@@ -1,5 +1,6 @@
+import { PlayerCell } from '../components/nav';
 import { liveParams } from '../lib/query';
-import { num } from '../lib/format';
+import { int, num } from '../lib/format';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAll, useMoves, usePlayers } from './exploreData';
@@ -40,20 +41,18 @@ export default function UsagePage() {
   return (
     <>
       <div className="pagehead"><div><div className="eyebrow">Lineup usage</div><h1>Started vs. Bench Points</h1></div><DataStatus states={[all, moves]} /></div>
-      <div className="card pad" style={{ fontSize: 13.5, marginBottom: 10 }}>
-        <b>What this page shows.</b> A player’s fantasy points only help when he’s in the starting lineup. For every player, per team, per season, this splits his points into <b>Counted</b> (scored while starting, so they went on the scoreboard) and <b>Bench pts</b> (scored while sitting, so they didn’t). It also flags <b>wrong calls</b>: weeks a benched player outscored a starter he could have replaced. Formerly called “Points that counted.”
-      </div>
+      <details className="emb-how"><summary>What counts as started or on the bench</summary><p className="small">A player’s fantasy points only help when he’s in the starting lineup. For every player, per team, per season, this splits his points into <b>Counted</b> (scored while starting, so they went on the scoreboard) and <b>Bench pts</b> (scored while sitting, so they didn’t). It also flags <b>wrong calls</b>: weeks a benched player outscored a starter he could have replaced. Formerly called “Points that counted.”</p></details>
       <div className="chips" style={{ alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <input type="search" placeholder="Search players" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search players" style={{ flex: '1 1 160px' }} />
         <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value)}><option value="all">All seasons (2022 on)</option>{seasons.map((s) => <option key={s} value={s}>{s}</option>)}</select>
-        <select aria-label="Manager" value={mgr} onChange={(e) => set('mgr', e.target.value)}><option value="all">All managers</option>{peopleSorted().map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}</select>
+        <select aria-label="Manager" value={mgr} onChange={(e) => set('mgr', e.target.value)}><option value="all">Everyone</option>{peopleSorted().map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}</select>
         <select aria-label="Position" value={pos} onChange={(e) => set('pos', e.target.value)}>{['ALL', 'QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map((p) => <option key={p} value={p}>{p === 'ALL' ? 'All positions' : p}</option>)}</select>
       </div>
-      <p className="muted" style={{ fontSize: 12.5, margin: '6px 0 10px' }}>{active.length ? <>Filters combine: showing rows that match all of {active.join(' + ')}. </> : 'No filters. '}{filtered.length} matching rows.</p>
+      {moves.data && <p className="muted" style={{ fontSize: 12.5, margin: '6px 0 10px' }}>{active.length ? <>Filters combine: showing rows that match all of {active.join(' + ')}. </> : 'No filters. '}{int(filtered.length)} matching rows.</p>}
       {moves.data && <ManagerWaste rows={filtered} />}
       {!moves.data ? <Skeleton rows={8} /> : (
-        <DataTable rows={shown} rowKey={(r) => r.key} initial={{ key: 'counted', dir: 'desc' }} legend={<>{shown.length} rows{shown.length === 300 ? ' (top 300; filter to see more)' : ''}</>} cols={[
-          { key: 'name', label: 'Player', value: (r) => r.name, render: (r) => <span><span className={`pos ${r.pos}`}>{r.pos || '?'}</span> <Link to={`/explore/player/${r.pid}`}>{r.name}</Link></span> },
+        <DataTable limit={30} rows={shown} rowKey={(r) => r.key} initial={{ key: 'counted', dir: 'desc' }} legend={<>{shown.length} rows{shown.length === 300 ? ' (top 300; filter to see more)' : ''}</>} cols={[
+          { key: 'name', label: 'Player', value: (r) => r.name, render: (r) => <PlayerCell pid={r.pid} name={r.name} pos={r.pos} /> },
           { key: 'mgr', label: 'Manager', value: (r) => teamPeopleLabel(r.people), render: (r) => <span className="mgr"><Link to={`/team/${r.season}/${r.roster}`} style={{ color: 'inherit', textDecoration: 'none' }}><People ids={r.people} plain /></Link><span className="sub">{r.season}</span></span> },
           { key: 'weeks', label: 'Wks', num: true, value: (r) => r.weeks, info: 'Weeks on the roster in which the team played a finished game.' },
           { key: 'started', label: 'Starts', num: true, value: (r) => r.started, info: 'Weeks he was in the starting lineup.' },

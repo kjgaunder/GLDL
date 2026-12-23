@@ -14,7 +14,7 @@ import { Skeleton } from '../components/kit';
 import { whole } from '../lib/format';
 
 const ORDER: Origin[] = ['draft', 'trade', 'fa', 'other'];
-const kindWord = (k?: string) => (k === 'draft' || k === 'supplemental' ? 'Drafted' : k === 'trade' ? 'Traded for' : k === 'waiver' ? 'Waiver claim' : k === 'free_agent' ? 'Free agent' : 'Startup roster');
+const kindWord = (k?: string) => (k === 'draft' || k === 'expansion' ? 'Drafted' : k === 'trade' ? 'Traded for' : k === 'waiver' ? 'Waiver claim' : k === 'free_agent' ? 'Free agent' : 'Startup roster');
 
 export default function RosterOrigins() {
   const all = useAll();
@@ -82,7 +82,7 @@ function Sources_({ wr, idx, rid, season, upTo, pos, players, teams }: { wr: imp
       <div className="card ro-tbl">
         <div className="ro-row head"><span>Acquired by</span><span>Points</span><span>Share</span></div>
         {shown.map((o) => <button key={o} className={`ro-row ${cat === o ? 'on' : ''}`} onClick={() => { setCat(o); setOpen(null); }}><span><i className={`sw o-${o}`} />{ORIGIN_LABEL[o]}</span><span>{whole(S.by[o])}</span><span>{pct(S.by[o])}%</span></button>)}
-        <details className="lk-note ro-how"><summary>How acquisitions count</summary><p className="small">Each week, a starter’s points go to how he got onto this roster most recently before that week: the draft (rookie and supplemental drafts), a trade, or free agency (waivers and free-agent adds). “Startup & other” is the original 2021 rosters moved into Sleeper and commissioner moves.</p></details>
+        <details className="lk-note ro-how"><summary>How acquisitions count</summary><p className="small">Each week, a starter’s points go to how he got onto this roster most recently before that week: the draft (rookie drafts and the 2026 expansion draft), a trade, or free agency (waivers and free-agent adds). “Startup & other” is the original 2021 rosters moved into Sleeper and commissioner moves.</p></details>
       </div>
       <div className="sechead"><h2>{ORIGIN_LABEL[cat] === 'Draft' ? 'Drafted' : ORIGIN_LABEL[cat]} contributors</h2><button className="chip" onClick={() => setCmp(!cmp)}>{cmp ? 'Hide' : 'Compare all teams'}</button></div>
       {list.slice(0, n).map((p) => { const o = open === p.pid || (open == null && p === list[0]); return (

@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAll } from './exploreData';
 import { useMyPerson } from '../lib/gameday';
-import { regularWeeks, teamPeopleLabel } from '../lib/model';
+import { regularWeeks, teamPeopleLabel, shortLabel } from '../lib/model';
 import { better, recordBefore, RECORDS, teamSeasons, type RecordDef, type TeamSeason } from '../lib/recordWatch';
 import { usePageTab, useParamKey, useResetParams } from '../components/nav';
 import { DataStatus } from '../components/ui';
@@ -105,7 +105,7 @@ function Reach({ defs, ts, cur, season, regW, left, wk, myWho, personal }: P & {
               <p className="muted small">At {pace === 'avg' ? 'this season’s average' : pace === 'last4' ? 'the last 4 weeks’' : 'your custom'} pace ({margin(ppg(target))} a week)</p>
               <div className={`ro-share ${(d.dir === 'high' ? diff >= 0 : diff <= 0) ? '' : 'miss'}`}>Projected finish {whole(proj)} · {margin(Math.abs(diff))} points {diff >= 0 ? 'above' : 'below'} the record</div>
               <button className="linkbtn" onClick={() => setCmp(!cmp)}>Compare week by week ›</button>
-              {cmp && <div className="card mr-tbl"><div className="mr-row head rw4"><span>Week</span><span>{target.who.split(' ')[0]}</span><span>{main.rec.t.who.split(' ')[0]} {main.rec.t.season}</span><span>Gap</span></div>
+              {cmp && <div className="card mr-tbl"><div className="mr-row head rw4"><span>Week</span><span>{shortLabel(target.who)}</span><span>{shortLabel(main.rec.t.who)} {main.rec.t.season}</span><span>Gap</span></div>
                 {main.rec.t.weeks.map((w, i) => { const a = target.weeks.slice(0, i + 1).reduce((s, x) => s + x.pts, 0), b = main.rec.t.weeks.slice(0, i + 1).reduce((s, x) => s + x.pts, 0); const has = i < target.weeks.length; return <div key={w.week} className="mr-row rw4"><span>{w.week}</span><span>{has ? whole(a) : '—'}</span><span>{whole(b)}</span><span>{has ? `${a - b >= 0 ? '+' : '−'}${margin(Math.abs(a - b))}` : ''}</span></div>; })}</div>}
             </div>}
           </section>);

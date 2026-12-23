@@ -3,7 +3,6 @@ import { num } from '../lib/format';
 import { Link } from 'react-router-dom';
 import { useMemo } from 'react';
 import { useAll, usePlayers, useSeasonParam } from './exploreData';
-import { WhatIf } from './Insights';
 import { DIVISIONAL_FROM, teamPeopleLabel, type Team } from '../lib/model';
 import { rulesForSeason } from '../data/seasonRules';
 import { allPlay, flipGame, medianResults, scheduleSwap, standFrom, withOptimal, type Format, type WGame } from '../lib/whatifPlus';
@@ -11,8 +10,8 @@ import { benchFor } from '../lib/scoreRecords';
 import { DataStatus } from '../components/ui';
 import { DataTable, Skeleton, TeamBadge } from '../components/kit';
 
-type Tab = 'schedules' | 'swap' | 'optimal' | 'median' | 'flip';
-const TABS: [Tab, string][] = [['swap', 'Swap schedules'], ['optimal', 'Optimal lineups'], ['median', 'League median & all-play'], ['flip', 'Flip one game'], ['schedules', 'Random schedules']];
+type Tab = 'swap' | 'optimal' | 'median' | 'flip';
+const TABS: [Tab, string][] = [['swap', 'Swap schedules'], ['optimal', 'Optimal lineups'], ['median', 'League median & all-play'], ['flip', 'Flip one game']];
 const rec = (w: number, l: number, t = 0) => `${w}–${l}${t ? `–${t}` : ''}`;
 
 /** Every What If in one place. Each scenario is computed from real weekly scores and never changes official records. */
@@ -55,7 +54,7 @@ export default function WhatIfPage() {
       <div className="pagehead"><div><div className="eyebrow">{season ? `${season} season` : "History"}</div><h1>What If</h1></div><DataStatus states={[all]} /></div>
       <div className="chips" style={{ alignItems: 'center' }}>
         <select aria-label="Season" value={season} onChange={(e) => setP('season', e.target.value)}>{all.data?.seasons.map((s) => <option key={s.season}>{s.season}</option>)}</select>
-        {tab !== 'schedules' && tab !== 'swap' && <select aria-label="Playoff format" value={format} onChange={(e) => setP('format', e.target.value === 'actual' ? null : e.target.value)}>
+        {tab !== 'swap' && <select aria-label="Playoff format" value={format} onChange={(e) => setP('format', e.target.value === 'actual' ? null : e.target.value)}>
           <option value="actual">{divisional ? 'Actual format: top 3 per division' : 'Actual format'}</option><option value="top6">Top 6 overall</option><option value="top4">Top 4 overall</option>
         </select>}
       </div>
@@ -63,7 +62,7 @@ export default function WhatIfPage() {
         {TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => setP(tabKey, k === 'swap' ? null : k)}>{l}</button>)}
       </div>
       <div style={{ height: 8 }} />
-      {tab === 'schedules' ? <WhatIf embedded /> : !base ? <Skeleton rows={8} /> : !base.games.length ? <div className="card empty">No completed regular-season weeks in {season}.</div> : (
+      {!base ? <Skeleton rows={8} /> : !base.games.length ? <div className="card empty">No completed regular-season weeks in {season}.</div> : (
         <>
           {tab === 'swap' && <SwapGrid games={base.games} keys={base.keys} nm={nm} team={team} />}
           {tab === 'optimal' && (!optimal ? <div className="card empty">{players.error ? 'Player data didn’t load, so best lineups can’t be worked out.' : 'Loading player data…'}</div> : <OptimalView base={base} optimal={optimal} format={format} divisional={divisional} h2h={h2h} nm={nm} team={team} sp={sp} setP={setP} />)}

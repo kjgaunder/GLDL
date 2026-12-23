@@ -1,23 +1,24 @@
+import { him, his } from '../lib/pronoun';
 import { liveParams } from '../lib/query';
 import { randomTimeline, type RandomCtx } from '../lib/whatIfRandom';
-import { num } from '../lib/format';
+import { int, num } from '../lib/format';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useValues } from './valueData';
 import { playerName, playerPositions } from '../lib/allData';
 import { peopleSorted } from '../lib/history';
-import { personName, teamPeopleLabel, type Team } from '../lib/model';
+import { shortTeam, personName, teamPeopleLabel, type Team } from '../lib/model';
 import { assetValueNow, draftedMap } from '../lib/values';
 import { draftAlternatives, faAlternatives, flips, quip, tradeDelta, type Flip, type WeekGame } from '../lib/whatIfRosters';
 import { sideReturns } from '../lib/tradeStats';
-import { tradeTree, type MoveEvent } from '../lib/moves';
+import { tradeTree, type MoveEvent, pickLabel } from '../lib/moves';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
 import { PlayerRow, usePageTab } from '../components/nav';
 import type { PersonId } from '../data/league';
 
 const n1 = (x: number) => num((Math.round(x * 10) / 10));
-const r0 = (x: number | null | undefined) => (x == null ? '—' : String(Math.round(x)));
+const r0 = (x: number | null | undefined) => (x == null ? '—' : int(x));
 
 /** "What could have been": a team's draft picks, free-agent adds and trades, replayed with hindsight. */
 export default function WhatIfRosters() {
@@ -142,7 +143,7 @@ export default function WhatIfRosters() {
       <div className="pagehead"><div><div className="eyebrow">What If</div><h1>What could have been</h1></div><DataStatus states={V.states} /></div>
       <div className="chips" style={{ alignItems: 'center' }}>
         <select aria-label="Owner" value={me} onChange={(e) => set('owner', e.target.value, 'kyle-gaunder')}>{peopleSorted().map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}</select>
-        <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value, 'all')}><option value="all">Every season</option>{seasons.map((s) => <option key={s}>{s}</option>)}</select>
+        <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value, 'all')}><option value="all">All years</option>{seasons.map((s) => <option key={s}>{s}</option>)}</select>
       </div>
       <p className="muted" style={{ fontSize: 13 }}>Every draft pick, waiver add and trade {personName(me)} made, replayed with hindsight. It’s for fun and it’s honest: the alternatives are real players who were actually available, scored from real GLDL weeks. Nobody could have known all of this at the time.</p>
       {!data ? (!V.loading && (V.statsMissing || V.moves.error || V.all.error || V.players.error)
@@ -157,7 +158,7 @@ export default function WhatIfRosters() {
           </div>
 
           {tabBar}
-          {tab === 'best' && data.best && <BestRoster best={data.best} players={players} value={(pid) => V.vals?.get(pid)?.trade ?? 0} team={data.curTeam?.teamName} />}
+          {tab === 'best' && data.best && <BestRoster best={data.best} players={players} value={(pid) => V.vals?.get(pid)?.trade ?? 0} team={data.curTeam ? `${shortTeam(data.curTeam.people)}’s roster` : undefined} />}
           {tab === 'random' && data.curTeam && <RandomTimeline actual={data.rand.actual} ctx={{ events: data.rand.events, mine: data.rand.mine, live: data.rand.live, pos: (pid) => playerPositions(players, pid)[0] ?? '', name: (pid) => playerName(players, pid) }} players={players} value={(pid) => V.vals?.get(pid)?.trade ?? 0} />}
           {tab === 'random' && !data.curTeam && <div className="card empty">This owner doesn’t have a current team.</div>}
           {tab === 'best' && !data.best && <div className="card empty">This owner doesn’t have a current team.</div>}
@@ -168,7 +169,7 @@ export default function WhatIfRosters() {
                 const gap = d.alt ? (d.alt.value ?? 0) - (d.mineValue ?? 0) : 0;
                 return (
                   <div key={d.event.id} className="card pad wir">
-                    <div className="eyebrow">{d.event.season} · pick {d.event.draft!.round}.{String(d.event.draft!.slot).padStart(2, '0')}</div>
+                    <div className="eyebrow">{d.event.season} · pick {pickLabel(d.event.draft!)}</div>
                     <div className="wir-row">
                       <div><span className="muted">Took</span> <Link to={`/explore/player/${d.pid}`}>{name(d.pid)}</Link><div className="mono small">value {r0(d.mineValue)} · {n1(d.mine.total)} GLDL pts</div></div>
                       {d.alt ? <div><span className="muted">Could have had</span> <Link to={`/explore/player/${d.alt.pid}`}>{name(d.alt.pid)}</Link><div className="mono small">pick {d.alt.pickNo} · value {r0(d.alt.value)} · {n1(d.alt.pts.total)} GLDL pts</div></div> : <div className="muted">Nobody taken later is worth more today.</div>}
@@ -211,13 +212,13 @@ export default function WhatIfRosters() {
                 return (
                   <div key={t.e.id} className="card pad wir">
                     <div className="eyebrow">{t.e.season} · week {t.e.leg || '—'} · with {partner.map((p) => teamPeopleLabel(p.people)).join(' & ')} · <Link to={`/explore/trade/${t.e.id}`}>breakdown ›</Link></div>
-                    <p className="wir-say"><b>{net > 5 ? 'This one paid off.' : net < -5 ? 'This one cost you.' : 'About even so far.'}</b> {net > 5 ? `What you got has scored ${n1(net)} more in your lineup than what you gave scored for them.` : net < -5 ? `What you gave has scored ${n1(-net)} more for them than what you got scored for you.` : 'Both sides have scored about the same in their lineups.'}</p>
+                    <p className="wir-say"><b>{net > 5 ? 'This one paid off.' : net < -5 ? 'This one cost you.' : 'About even so far.'}</b> {net > 5 ? `What you got has scored ${n1(net)} more in your lineup than what you gave scored for ${him(partner.flatMap((p) => p.people))}.` : net < -5 ? `What you gave has scored ${n1(-net)} more for ${him(partner.flatMap((p) => p.people))} than what you got scored for you.` : 'Both sides have scored about the same in their lineups.'}</p>
                     <div className="wir-row">
                       <div><span className="muted">You got</span><div>{t.got.map((a) => a.startsWith('player:') ? name(a.slice(7)) : a.replace(/^pick:(\d+):(\d+):\d+$/, '$1 round $2 pick')).join(', ') || '—'}</div><div className="mono small"><b>{n1(t.started)}</b> pts in your lineup</div><div className="muted small">worth {r0(t.gotValue)} today</div></div>
-                      <div><span className="muted">You gave</span><div>{t.gave.map((a) => a.startsWith('player:') ? name(a.slice(7)) : a.replace(/^pick:(\d+):(\d+):\d+$/, '$1 round $2 pick')).join(', ') || '—'}</div><div className="mono small"><b>{n1(t.gaveStarted)}</b> pts in their lineup</div><div className="muted small">worth {r0(t.gaveValue)} today</div></div>
+                      <div><span className="muted">You gave</span><div>{t.gave.map((a) => a.startsWith('player:') ? name(a.slice(7)) : a.replace(/^pick:(\d+):(\d+):\d+$/, '$1 round $2 pick')).join(', ') || '—'}</div><div className="mono small"><b>{n1(t.gaveStarted)}</b> pts in {his(partner.flatMap((p) => p.people))} lineup</div><div className="muted small">worth {r0(t.gaveValue)} today</div></div>
                     </div>
                     {t.flips.length > 0 && <div className="small" style={{ marginTop: 6 }}><b>Without this trade:</b> {t.flips.map(flipLabel).join('; ')}.</div>}
-                    {t.better && <div className="small" style={{ marginTop: 4 }}><b>Could have asked for:</b> {name(t.better.pid)}, who was on their roster and is worth {r0(t.better.value)} today, still fair for what you gave.</div>}
+                    {t.better && <div className="small" style={{ marginTop: 4 }}><b>Could have asked for:</b> {name(t.better.pid)}, who was on {his(partner.flatMap((p) => p.people))} roster and is worth {r0(t.better.value)} today, still fair for what you gave.</div>}
                   </div>
                 );
               })}</div>
@@ -255,13 +256,13 @@ function BestRoster({ best, players, value, team }: { best: { actual: string[]; 
   const gone = best.actual.filter((p) => !best.ideal.includes(p));
   const row = (pid: string, i: number) => { const p = players?.[pid]; const pos = playerPositions(players, pid)[0] ?? ''; return (
     <PlayerRow key={pid} pid={pid} name={playerName(players, pid)} pos={pos} sub={[pos, p?.team ?? 'FA', i >= ACTIVE ? 'outside the top 27' : null].filter(Boolean).join(' · ')}
-      tag={added.has(pid) ? <span className="tag ok-tag"> would have</span> : undefined} value={Math.round(value(pid))} valueLabel="value" />); };
+      tag={added.has(pid) ? <span className="tag ok-tag"> would have</span> : undefined} value={int(value(pid))} valueLabel="value" />); };
   return (
     <>
       <div className="wir-sum">
         <div className="card pad"><div className="eyebrow">Moves replayed</div><b className="mono">{best.changes.length}</b><span>draft picks, waiver adds and trades changed</span></div>
         <div className="card pad"><div className="eyebrow">New players</div><b className="mono">{added.size}</b><span>on the roster who aren’t there now</span></div>
-        <div className="card pad"><div className="eyebrow">Top-27 value</div><b className="mono">{gain >= 0 ? '+' : ''}{Math.round(gain)}</b><span>compared with {team ?? 'the roster'} today</span></div>
+        <div className="card pad"><div className="eyebrow">Top-27 value</div><b className="mono">{gain >= 0 ? '+' : ''}{int(gain)}</b><span>compared with {team ?? 'the roster'} today</span></div>
       </div>
       {best.changes.length === 0 ? <div className="card empty">Nothing to change: no missed pickups or losing trades that touch today’s roster.</div> : <>
         <section>
@@ -270,7 +271,7 @@ function BestRoster({ best, players, value, team }: { best: { actual: string[]; 
         </section>
         {gone.length > 0 && <section>
           <div className="sechead"><h2>Who wouldn’t be there</h2></div>
-          <div className="card">{byVal(gone).map((pid) => { const p = players?.[pid]; const pos = playerPositions(players, pid)[0] ?? ''; return <PlayerRow key={pid} pid={pid} name={playerName(players, pid)} pos={pos} sub={[pos, p?.team ?? 'FA'].join(' · ')} value={Math.round(value(pid))} valueLabel="value" />; })}</div>
+          <div className="card">{byVal(gone).map((pid) => { const p = players?.[pid]; const pos = playerPositions(players, pid)[0] ?? ''; return <PlayerRow key={pid} pid={pid} name={playerName(players, pid)} pos={pos} sub={[pos, p?.team ?? 'FA'].join(' · ')} value={int(value(pid))} valueLabel="value" />; })}</div>
         </section>}
         <section>
           <div className="sechead"><h2>What changed</h2><span className="eyebrow">Oldest first</span></div>
@@ -309,7 +310,7 @@ function RandomTimeline({ actual, ctx, players, value }: { actual: string[]; ctx
       <div className="wir-sum">
         <div className="card pad"><div className="eyebrow">Decisions changed</div><b className="mono">{t.changes.length}</b><span>that still affect today's roster</span></div>
         <div className="card pad"><div className="eyebrow">Different players</div><b className="mono">{added.size}</b><span>in, {gone.length} out</span></div>
-        <div className="card pad"><div className="eyebrow">{verdict}</div><b className={`mono ${gain >= 0 ? 'up' : 'down'}`}>{gain >= 0 ? '+' : ''}{Math.round(gain)}</b><span>top-27 value vs. real roster</span></div>
+        <div className="card pad"><div className="eyebrow">{verdict}</div><b className={`mono ${gain >= 0 ? 'up' : 'down'}`}>{gain >= 0 ? '+' : ''}{int(gain)}</b><span>top-27 value vs. real roster</span></div>
       </div>
       {t.changes.length === 0 ? <div className="card empty">This roll changed nothing that reaches today's roster. Roll again.</div> : <>
         <section>
@@ -318,11 +319,11 @@ function RandomTimeline({ actual, ctx, players, value }: { actual: string[]; ctx
         </section>
         <section>
           <div className="sechead"><h2>The roster in this timeline</h2><span className="eyebrow">Sorted by value</span></div>
-          <div className="card">{byVal(t.roster).map((pid, i) => { const p = players?.[pid]; const pos = playerPositions(players, pid)[0] ?? ''; return <PlayerRow key={pid} pid={pid} name={playerName(players, pid)} pos={pos} sub={[pos, p?.team ?? 'FA', i >= ACTIVE ? 'outside the top 27' : null].filter(Boolean).join(' · ')} tag={added.has(pid) ? <span className="tag ok-tag"> new here</span> : undefined} value={Math.round(value(pid))} valueLabel="value" />; })}</div>
+          <div className="card">{byVal(t.roster).map((pid, i) => { const p = players?.[pid]; const pos = playerPositions(players, pid)[0] ?? ''; return <PlayerRow key={pid} pid={pid} name={playerName(players, pid)} pos={pos} sub={[pos, p?.team ?? 'FA', i >= ACTIVE ? 'outside the top 27' : null].filter(Boolean).join(' · ')} tag={added.has(pid) ? <span className="tag ok-tag"> new here</span> : undefined} value={int(value(pid))} valueLabel="value" />; })}</div>
         </section>
         {gone.length > 0 && <section>
           <div className="sechead"><h2>Not on this roster</h2></div>
-          <div className="card">{byVal(gone).map((pid) => { const p = players?.[pid]; const pos = playerPositions(players, pid)[0] ?? ''; return <PlayerRow key={pid} pid={pid} name={playerName(players, pid)} pos={pos} sub={[pos, p?.team ?? 'FA'].join(' · ')} value={Math.round(value(pid))} valueLabel="value" />; })}</div>
+          <div className="card">{byVal(gone).map((pid) => { const p = players?.[pid]; const pos = playerPositions(players, pid)[0] ?? ''; return <PlayerRow key={pid} pid={pid} name={playerName(players, pid)} pos={pos} sub={[pos, p?.team ?? 'FA'].join(' · ')} value={int(value(pid))} valueLabel="value" />; })}</div>
         </section>}
       </>}
     </section>

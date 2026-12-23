@@ -9,7 +9,6 @@ import { teamIdFor } from '../lib/backend';
 import { useLeague } from '../lib/context';
 import { whole } from '../lib/format';
 import { Skeleton } from '../components/kit';
-import { ShareButton } from '../components/ShareButton';
 import { useValues } from './valueData';
 import { PROSPECTS_2027, PROSPECTS_AS_OF, PROSPECTS_CHECKED, PROSPECTS_SOURCES } from '../data/prospects2027';
 import {
@@ -169,7 +168,6 @@ export default function MockDraft({ cur, order, draftSeason, myId, label, projec
           <h3>Your {draftSeason} class</h3>
           {grade ? <p className="small" style={{ margin: '2px 0 8px' }}>{whole(grade.got)} in value, <b>{whole(Math.abs(grade.diff))} {grade.diff >= 0 ? 'more' : 'less'}</b> than those slots would usually get here (the {myPicks.length === 1 ? 'player' : 'players'} ranked at each of your pick numbers).{est && ' Estimates.'}</p>
             : rankGrade && <p className="small" style={{ margin: '2px 0 8px' }}>{Math.abs(rankGrade.avg) < 0.05 ? <>Your players were ranked <b>right at your pick numbers</b>, on average, in the prospect ranking.</> : <>Your players were ranked <b>{Math.abs(rankGrade.avg).toFixed(1)} spots {rankGrade.avg > 0 ? 'better' : 'worse'}</b> than your pick numbers, on average, in the prospect ranking.</>}</p>}
-          <ShareButton label="Share my class" make={() => ({ kicker: `${draftSeason} mock draft · ${meName}`, title: `Mock grade ${letter}`, stats: myPicks.slice(0, 4).map((p) => ({ value: p.slot.label, label: `${p.player.name} · ${p.player.pos}` })), note: `Practice draft on the GLDL site.${source === 'prospects' ? ` Prospect order: public rankings, ${PROSPECTS_AS_OF}.` : ''}`, file: `gldl-mock-${draftSeason}` })} />
         </div>
       </section>}
 
@@ -196,12 +194,12 @@ export default function MockDraft({ cur, order, draftSeason, myId, label, projec
         {Array.from({ length: rounds }, (_, r) => <div key={r}><h4>Round {r + 1}</h4><div className="md-grid">{slots.filter((s) => s.round === r + 1).map((s) => { const p = picks[s.overall - 1]; const pl = p && byId.get(p.id); return <div key={s.overall} className={`md-cell ${s.team === me ? 'me' : ''} ${pl ? '' : 'open'}`}><b>{s.label}</b><span>{pl ? pl.name : '—'}</span><small>{pl ? `${pl.pos} · ` : ''}{s.team === me ? 'You' : label(s.team)}</small></div>; })}</div></div>)}
       </details>}
 
-      <p className="small muted md-foot">
+      <details className="emb-how md-foot"><summary>Who’s in the pool, and what they’re worth</summary><p className="small muted">
         {source === 'prospects' && <>Prospects: the site’s blend of {PROSPECTS_SOURCES} rookie rankings ({PROSPECTS_AS_OF}). Players who had announced a return to college or a transfer by {PROSPECTS_CHECKED} are left out; underclassmen still deciding choose in January, so the class will change. {curve.basis === 'rank' ? 'Player values didn’t load, so the computer follows the ranking and the grade uses it too.' : `Prospect values (≈) are estimates: the nth-ranked prospect gets ${curve.basis === 'rookies' ? 'today’s value of the nth most valuable player from last year’s rookie class' : 'the value of the nth pick in past GLDL drafts'}.`} </>}
         {source === 'sleeper' && <>Rookies: players whose first NFL season is {draftSeason}, from Sleeper, with their NFL teams. </>}
         {vetsReady && <>Likely cuts: the Keeper tracker’s guess, each team keeping its best 20 by long-term value within the 5-QB limit (IR and taxi count; kickers and defenses aren’t auto-kept, D2). Free agents: the {FREE_AGENT_COUNT} most valuable players on an NFL team and no GLDL roster. Veterans rated zero (most kickers and defenses) are left out. </>}
         Values: the site’s RosterAudit-based ratings. The order is the <Link to="/draft?tab=order">Draft Central board</Link>{projected ? ', projected until the season and the lottery are final' : ''}. Practice only: nothing is saved or sent to Sleeper.
-      </p>
+      </p></details>
     </div>
   );
 }

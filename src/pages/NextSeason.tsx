@@ -26,7 +26,7 @@ export default function NextSeason() {
       <section>
         <div className="sechead"><h2>{season} schedule</h2>{s ? <span className="tag conf"> official</span> : null}</div>
         {sched.loading && !s ? <Skeleton rows={3} /> : !s ? (
-          <div className="card pad small">Not published yet. Officials build it after the annual meeting (<Link to="/rules/C2">C2</Link>), then it appears here week by week. Until then, the expected opponents below show who everyone plays.</div>
+          <div className="card pad small">Not published yet. Officials build it after the annual meeting (<Link to="/rules/C2">C2</Link>), then it appears here week by week. Who everyone plays is already known; the weeks aren’t.</div>
         ) : revealed === 0 ? (
           <div className="card pad small">Published. The weeks show here as officials reveal them, starting with Week 1, Rivalry Week.</div>
         ) : (

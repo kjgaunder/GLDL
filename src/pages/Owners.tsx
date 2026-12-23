@@ -1,11 +1,11 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, backendReady, clientId, db, type Ballot } from '../lib/backend';
 import { useAuth, OFFICE } from '../lib/auth';
 import { useAsync } from '../lib/hooks';
 import { useLeague } from '../lib/context';
 import { fmtDate, fmtTime } from '../lib/time';
-import { realError } from '../components/ui';
+import { SignInLink, realError } from '../components/ui';
 import { PEOPLE } from '../data/league';
 
 export function useUpcomingSeason() {
@@ -29,13 +29,20 @@ function Busy({ onClick, children, cls = 'chip', disabled }: { onClick: () => Pr
 }
 
 // ---------- sign in ----------
-export function SignIn() {
+/** The sign-in page. `?next=` is where you came from: signing in takes you back there. `inline` is the same form inside
+ *  a manager-only page, which opens by itself once you're in. */
+export function SignIn({ inline }: { inline?: boolean } = {}) {
   const { session, member, signOut, ready, memberReady, error } = useAuth();
   const [mode, setMode] = useState<'in' | 'join'>('in');
-  if (!backendReady) return <><div className="pagehead"><div><div className="eyebrow">Owners</div><h1>Owner sign-in</h1></div></div><NotConnected what="Signing in" /></>;
+  const [sp] = useSearchParams(); const go = useNavigate();
+  const next = sp.get('next'), back = next && /^\/(?!\/|signin)/.test(next) ? next : null;
+  const done = !inline && !!back && !!session && !!member;
+  useEffect(() => { if (done) go(back!, { replace: true }); }, [done, back, go]);
+  if (!backendReady) return <><div className="pagehead"><div><h1>Manager sign-in</h1></div></div><NotConnected what="Signing in" /></>;
+  const H = inline ? 'h2' : 'h1';
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow">Owners</div><h1>{session && !member && memberReady ? 'Finish joining' : mode === 'join' && !session ? 'Create your account' : 'Owner sign-in'}</h1></div></div>
+      <div className="pagehead"><div><H>{session && !member && memberReady ? 'Finish joining' : mode === 'join' && !session ? 'Create your account' : 'Manager sign-in'}</H>{!inline && !session && <p className="muted" style={{ margin: '4px 0 0' }}>For the league’s managers: votes, proposals, the annual meeting, weekly picks and your account. You don’t need an account to look around.</p>}</div></div>
       {!ready || (session && !memberReady) ? <div className="empty">…</div> : session && member ? (
         <div className="card pad">
           <h3>{member.display_name}</h3><div className="muted">{member.official_rank ? OFFICE[member.official_rank] : 'Owner'} · {member.email}</div>
@@ -283,7 +290,7 @@ export function Vote() {
       <div className="pagehead"><div><div className="eyebrow">A4 · one vote per team</div><h1>Votes</h1></div></div>
       <ProcessStrip step={open.length ? 4 : closed.length ? 5 : 3} />
       <p className="small" style={{ marginTop: 0 }}><b>What you can do here:</b> vote on open ballots (one per team, totals hidden until it closes) and see every result. Want to suggest a change? Use <Link to="/meeting?tab=proposals">Proposals</Link>.</p>
-      {!backendReady ? <NotConnected what="Voting" /> : !member && <div className="notice info">Voting needs an owner sign-in. <Link to="/signin">Sign in</Link>. Results below are public once a vote closes.</div>}
+      {!backendReady ? <NotConnected what="Voting" /> : !member && <div className="notice info">Voting is for managers. <SignInLink />. Results below are public once a vote closes.</div>}
       <Err e={err} />
       {member && (
         <section>
@@ -324,7 +331,7 @@ export function ResultCard({ b }: { b: Ballot }) {
     <div className="card pad" style={{ marginBottom: 8 }}>
       <div className="what">{b.title}</div>
       <div style={{ display: 'flex', gap: 14, alignItems: 'baseline', flexWrap: 'wrap', marginTop: 4 }}>
-        <b style={{ fontFamily: 'var(--head)', fontStyle: 'italic', fontSize: 24, color: r.outcome === 'failed' || r.outcome === 'no_decision' ? 'var(--red-ink)' : 'var(--ok-ink)' }}>{verdict}</b>
+        <b style={{ fontFamily: 'var(--head)', fontSize: 24, color: r.outcome === 'failed' || r.outcome === 'no_decision' ? 'var(--red-ink)' : 'var(--ok-ink)' }}>{verdict}</b>
         <span className="mono">{b.option_a} {r.a} · {b.option_b} {r.b}</span>
         {r.coin_flip && <span className="tag tent"> 5–5: coin flip</span>}
       </div>

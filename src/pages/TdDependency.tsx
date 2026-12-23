@@ -1,6 +1,7 @@
 import { liveParams } from '../lib/query';
 // Touchdown Dependency: how much each team and player leaned on touchdowns, which wins came from them, who
 // might be due for touchdown regression, and a simulator that removes or re-values touchdowns league-wide.
+import { PlayerPicker } from '../components/PlayerPicker';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAll, useMoves, usePlayers } from './exploreData';
@@ -62,7 +63,7 @@ export default function TdDependency() {
       {noTd && tab !== 'how' && <div className="card empty">This season’s Sleeper scoring has no touchdown rules, so there’s nothing to measure.</div>}
       {!noTd && teams && tab === 'teams' && <Teams rows={teams} sd={sd} me={me} sel={sp.get('team')} setSel={(v) => set('team', v)} />}
       {!noTd && S.data && tab === 'players' && <Players season={season} weeks={weeks} stats={S.data.stats} scoring={scoring} wr={moves.data?.wr} players={players.data} pos={sp.get('pos') ?? ''} sd={sd} />}
-      {!noTd && S.data && tab === 'sim' && <Sim games={inRange} raw={raw} stats={S.data.stats} scoring={scoring} keys={keys} sd={sd} allGames={all.data.games} players={players.data} weeks={weeks} />}
+      {!noTd && S.data && tab === 'sim' && <Sim games={inRange} raw={raw} stats={S.data.stats} scoring={scoring} keys={keys} sd={sd} allGames={all.data.games} weeks={weeks} />}
       {tab === 'how' && <How keys={keys} scoring={scoring} />}
     </>
   );
@@ -140,7 +141,7 @@ function Players({ season, weeks, stats, scoring, wr, players, pos, sd }: { seas
   );
 }
 
-function Sim({ games, raw, stats, scoring, keys, sd, allGames, players, weeks }: { games: Game[]; raw: Record<number, import('../lib/sleeper').SMatchup[]>; stats: Map<number, Map<string, Record<string, number>>>; scoring: Record<string, number>; keys: Record<TdGroup, string[]>; sd: import('../lib/model').SeasonData; allGames: Game[]; players: Pl; weeks: number[] }) {
+function Sim({ games, raw, stats, scoring, keys, sd, allGames, weeks }: { games: Game[]; raw: Record<number, import('../lib/sleeper').SMatchup[]>; stats: Map<number, Map<string, Record<string, number>>>; scoring: Record<string, number>; keys: Record<TdGroup, string[]>; sd: import('../lib/model').SeasonData; allGames: Game[]; weeks: number[] }) {
   const [ch, setCh] = useState<Change>({ pass: 0, rush: 0, rec: 0, def: 0 });
   const [pid, setPid] = useState('');
   const [ran, setRan] = useState<Change | null>(null);
@@ -164,7 +165,7 @@ function Sim({ games, raw, stats, scoring, keys, sd, allGames, players, weeks }:
         {GROUPS.map((g) => <button key={g} className="chip" onClick={() => preset({ [g]: 0 })}>{TD_GROUP_LABEL[g]} TDs removed</button>)}
       </div>
       <div className="td-vals">{GROUPS.filter((g) => keys[g].length).map((g) => <label key={g}><span>{TD_GROUP_LABEL[g]} TD (now {base(g)})</span><input type="number" step={0.5} value={ch[g] ?? base(g)} onChange={(e) => setCh({ ...ch, [g]: e.target.value === '' ? undefined : Number(e.target.value) })} /></label>)}</div>
-      <label className="ww-team"><span>Also remove one player’s TDs</span><select value={pid} onChange={(e) => setPid(e.target.value)}><option value="">Nobody</option>{topTd.map(([p, n]) => <option key={p} value={p}>{playerName(players, p)} ({n})</option>)}</select></label>
+      <PlayerPicker label="Also remove one player’s TDs" placeholder="Nobody" none="Nobody" pid={pid || null} only={topTd.map(([p, n]) => ({ pid: p, note: plural(n, 'TD') }))} onPick={setPid} />
       <button className="btn ds-go" onClick={() => setRan({ ...ch, players: pid ? [pid] : [] })}>Recalculate</button>
       {res && <>
         <p className="sob-say need"><b>Hypothetical.</b> {plural(res.length, 'game')} recalculated; {flips.length} change winner. Yards, catches and everything else stay as scored. Official results don’t change.</p>

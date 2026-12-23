@@ -3,7 +3,7 @@ import { plural } from '../lib/format';
 // Target & touch share: each player's slice of his NFL team's targets, carries, air yards and fantasy points.
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useTabParam } from '../components/nav';
+import { PlayerCell, useTabParam } from '../components/nav';
 import { useLeague } from '../lib/context';
 import { useMyPerson } from '../lib/gameday';
 import { usePref } from '../lib/hooks';
@@ -67,8 +67,8 @@ export default function ShareCenter() {
         </div>
       </div>
       {!U.data ? (U.loading ? <Skeleton rows={8} /> : <div className="card empty">Sleeper’s weekly stats for {season} didn’t load.</div>) : !rows.length ? <div className="card empty">No weekly stat lines from Sleeper for {season} yet.</div> : tab === 'leaders' ? (
-        <DataTable rows={rows.filter(keep)} rowKey={(r) => r.pid} initial={{ key: pos === 'RB' ? 'att' : pos === 'QB' ? 'pts' : 'tgt', dir: 'desc' }} cols={[
-          { key: 'name', label: 'Player', value: (r) => nm(r.pid), render: (r) => <span><span className={`pos ${r.pos}`}>{r.pos}</span> <Link to={`/explore/player/${r.pid}`}>{nm(r.pid)}</Link> <span className="muted small">{r.s.team}</span></span> },
+        <DataTable limit={30} rows={rows.filter(keep)} rowKey={(r) => r.pid} initial={{ key: pos === 'RB' ? 'att' : pos === 'QB' ? 'pts' : 'tgt', dir: 'desc' }} cols={[
+          { key: 'name', label: 'Player', value: (r) => nm(r.pid), render: (r) => <PlayerCell pid={r.pid} name={nm(r.pid)} pos={r.pos} line={r.s.team} /> },
           { key: 'gldl', label: 'GLDL', value: (r) => (owner.has(r.pid) ? 1 : 0), render: (r) => gldl(r.pid) },
           { key: 'g', label: 'G', num: true, value: (r) => r.s.games, hideMobile: true },
           { key: 'tgt', label: 'Tgt %', num: true, value: (r) => r.s.tgtShare ?? -1, render: (r) => <b>{pctTxt(r.s.tgtShare)}</b>, info: `Share of his NFL team’s targets, ${label}.` },

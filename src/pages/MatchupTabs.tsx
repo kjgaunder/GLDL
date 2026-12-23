@@ -1,51 +1,22 @@
-import { liveParams } from '../lib/query';
-// Matchup page tabs: the tab row and the Overview pieces (scoring by position, scoring depth).
-// Everything is worked out from the two lineups Sleeper sends; nothing is filled in when data is missing.
+// Matchup page sections: scoring by position, scoring depth, performance, lineup calls, momentum by day, history and
+// what if. Everything is worked out from the two lineups Sleeper sends; nothing is filled in when data is missing.
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { optimalLineup } from '../lib/analytics';
-import { playerName } from '../lib/allData';
-import { ProjToggle } from '../components/ui';
+import { optimalLineup, SLOT_ELIGIBLE } from '../lib/analytics';
+import { playerName, playerPositions } from '../lib/allData';
+import { ProjToggle, h2hLink } from '../components/ui';
 import { TeamBadge } from '../components/kit';
-import { useSearchParams } from 'react-router-dom';
 import type { SGame, SMatchup, SPlayer } from '../lib/sleeper';
-import type { Game } from '../lib/model';
-import { h2hLink } from '../components/ui';
 import type { LineIndex } from '../lib/weekdata';
-import { playerPositions } from '../lib/allData';
-import { teamPeopleLabel, type Team } from '../lib/model';
-import { margin, vsScore as vs2, whole, scorePair, scoreLine } from '../lib/format';
+import { shortPeople, teamPeopleLabel, type Game, type Team } from '../lib/model';
+import { margin, ordinal, plural, runLine, vsScore as vs2, whole, scorePair, scoreLine, projGap } from '../lib/format';
 import { showProj } from '../components/prefs';
 import { Bars } from '../components/Bars';
-
-export const MTABS = [
-  ['overview', 'Overview'],
-  ['lineups', 'Lineups'],
-  ['performance', 'Performance'],
-  ['decisions', 'Decisions'],
-  ['momentum', 'Momentum'],
-  ['history', 'History'],
-  ['whatif', 'What if'],
-] as const;
-export type MTab = (typeof MTABS)[number][0];
-
-export function useMatchupTab(): [MTab, (t: MTab) => void] {
-  const [sp, setSp] = useSearchParams();
-  const raw = sp.get('tab');
-  const tab = (MTABS.find(([k]) => k === raw)?.[0] ?? 'overview') as MTab;
-  return [tab, (t) => { const n = liveParams(sp); if (t === 'overview') n.delete('tab'); else n.set('tab', t); setSp(n, { replace: true }); }];
-}
-
-export function MatchupTabBar({ tab, setTab }: { tab: MTab; setTab: (t: MTab) => void }) {
-  return (
-    <div className="page-tabs m-tabs" role="tablist">
-      {MTABS.map(([k, label]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{label}</button>)}
-    </div>
-  );
-}
-
-// same slot rules as the best-lineup math in lib/analytics
-const SLOT_ELIGIBLE: Record<string, string[]> = { FLEX: ['RB', 'WR', 'TE'], WRRB_FLEX: ['RB', 'WR'], REC_FLEX: ['WR', 'TE'], SUPER_FLEX: ['QB', 'RB', 'WR', 'TE'] };
+import { gameHref, roundLabel } from '../lib/games';
+import { cap, his, verb } from '../lib/pronoun';
+import { CALL_HOW, CALL_LABEL, judge, projectedLineup, type Call } from '../lib/decide';
+import { statusOn, type NflFile } from '../lib/nfl';
+import type { SeasonEff } from '../lib/standingsExtra';
 
 const GROUPS = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'];
 
@@ -137,16 +108,24 @@ export function ScoringDepth({ A, B, proj }: { A: MSide; B: MSide; proj?: LineIn
 }
 
 /** One line under the score: who leads, who won, or who's projected to. */
-export function leadLine(A: MSide, B: MSide, pa: { actual: number; projected: number | null }, pb: { actual: number; projected: number | null }, done: boolean, upcoming: boolean): string | null {
+export function leadLine(A: MSide, B: MSide, pa: { actual: number; projected: number | null }, pb: { actual: number; projected: number | null }, done: boolean, upcoming: boolean, series?: Game | null): string | null {
   const name = (s: MSide) => teamPeopleLabel(s.t.people);
   if (upcoming) {
     if (!showProj() || pa.projected == null || pb.projected == null) return null;
-    const d = pa.projected - pb.projected; return d === 0 ? 'Projected dead even' : `${name(d > 0 ? A : B)} projected to win by ${scoreLine(pa.projected, pb.projected).margin}`;
+    const d = pa.projected - pb.projected; return d === 0 ? 'Projected dead even' : `${name(d > 0 ? A : B)} projected to win by ${projGap(pa.projected, pb.projected)}`;
   }
   const d = pa.actual - pb.actual;
   if (d === 0) return done ? 'Tied' : 'All square';
   // the margin uses the same decimals as the two big scores above it, so they always add up
-  return `${name(d > 0 ? A : B)} ${done ? 'won' : 'leads'} by ${scoreLine(pa.actual, pb.actual).margin}`;
+  const m = (done ? scoreLine : runLine)(pa.actual, pb.actual).margin, W = d > 0 ? A : B;
+  if (series && done) {
+    // one week of a two-week playoff game: the total decides it
+    const first = series.legs?.[0]; const w1 = first && Math.abs(first.a + first.b - pa.actual - pb.actual) < 0.02;
+    if (w1) return `${name(W)} led by ${m} after week one`;
+    const t = scoreLine(series.a.points, series.b.points), S = series.a.points > series.b.points ? series.a : series.b;
+    return `${name(W)} won the week by ${m}${W.t.rosterId === S.rosterId ? ', and' : `, but ${teamPeopleLabel(S.people)}`} won the round by ${t.margin}`;
+  }
+  return `${name(W)} ${done ? 'won' : verb(W.t.people, 'leads', 'lead')} by ${m}`;
 }
 
 
@@ -174,15 +153,17 @@ export function Performance({ A, B, players, proj, upcoming }: { A: MSide; B: MS
     ['Under 5 points', A.starters.filter((p) => actualOf(A, p) < 5).length, B.starters.filter((p) => actualOf(B, p) < 5).length],
   ];
   const swings = (s: MSide) => { const xs = withP(s).map((p) => [p, delta(s, p)!] as const).sort((a, b) => b[1] - a[1]); return xs.length ? [xs[0], xs[xs.length - 1]].filter((x, i, arr) => i === 0 || x[0] !== arr[0][0]) : []; };
-  // where the gap opened: the trailing team's two worst positions against projection, and its best
+  // where the gap opened, told for both teams: what beat or missed the projections, and by how much
   const totA = A.starters.reduce((t, p) => t + actualOf(A, p), 0), totB = B.starters.reduce((t, p) => t + actualOf(B, p), 0);
-  const [trail, dt] = totA < totB ? [A, da] : totB < totA ? [B, db] : [null, null];
-  let gap: string | null = null;
-  if (trail && dt) {
-    const neg = rows.filter((g) => (dt[g] ?? 0) < 0).sort((a, b) => (dt[a] ?? 0) - (dt[b] ?? 0)).slice(0, 2);
-    const best = rows.filter((g) => (dt[g] ?? 0) > 0).sort((a, b) => (dt[b] ?? 0) - (dt[a] ?? 0))[0];
-    if (neg.length) gap = `${teamPeopleLabel(trail.t.people)} fell ${margin(-neg.reduce((t, g) => t + (dt[g] ?? 0), 0))} points short of projection at ${neg.join(neg.length > 1 ? ' and ' : '')}${neg.length > 1 ? ' combined' : ''}.${best ? ` Its ${best} spots made up ${margin(dt[best] ?? 0)}.` : ''}`;
-  }
+  const gapLine = (s: MSide, d: Record<string, number | null>) => {
+    const xs = rows.map((g) => [g, d[g] ?? 0] as const).filter(([, v]) => Math.abs(v) >= 0.05), net = xs.reduce((t, [, v]) => t + v, 0); if (!xs.length) return null;
+    const names = (l: (readonly [string, number])[]) => l.map(([g]) => g).join(' and '), sum = (l: (readonly [string, number])[]) => margin(Math.abs(l.reduce((t, [, v]) => t + v, 0)));
+    const up = xs.filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]), dn = xs.filter(([, v]) => v < 0).sort((x, y) => x[1] - y[1]), W = teamPeopleLabel(s.t.people), H = cap(his(s.t.people));
+    const top = (l: typeof up) => l.filter(([, v], i) => i === 0 || (i === 1 && Math.abs(v) >= Math.abs(l[0][1]) * 0.35)).slice(0, 2);
+    if (net >= 0) return `${W} beat ${his(s.t.people)} projection by ${margin(net)}${up.length ? `, mostly at ${names(top(up))} (+${sum(top(up))})` : ''}.${dn.length && Math.abs(dn[0][1]) >= 3 ? ` ${H} ${dn[0][0]} spot${dn[0][0] === 'K' || dn[0][0] === 'DEF' ? '' : 's'} gave back ${margin(-dn[0][1])}.` : ''}`;
+    return `${W} came in ${margin(-net)} under ${his(s.t.people)} projection, mostly at ${names(top(dn))} (−${sum(top(dn))}).${up.length && up[0][1] >= 3 ? ` ${H} ${up[0][0]} spot${up[0][0] === 'K' || up[0][0] === 'DEF' ? '' : 's'} made up ${margin(up[0][1])}.` : ''}`;
+  };
+  const gaps = (totA >= totB ? [[A, da], [B, db]] as const : [[B, db], [A, da]] as const).map(([s, d]) => gapLine(s, d)).filter((x): x is string => !!x);
   return (
     <>
       <section className="card pad">
@@ -210,7 +191,7 @@ export function Performance({ A, B, players, proj, upcoming }: { A: MSide; B: MS
           ))}
         </div>
       </section>
-      {gap && <section className="card pad call"><h3>Where the gap opened</h3><p>{gap}</p></section>}
+      {gaps.length > 0 && <section className="card pad call"><h3>Where the gap opened</h3>{gaps.map((g) => <p key={g}>{g}</p>)}</section>}
     </>
   );
 }
@@ -244,11 +225,20 @@ export function lineupScore(s: MSide, allSlots: string[], players: Record<string
 
 const SLOT_SHORT: Record<string, string> = { SUPER_FLEX: 'SF', FLEX: 'FLEX', REC_FLEX: 'WT', WRRB_FLEX: 'WR/RB' };
 
-export function Decisions({ A, B, players, slots, allSlots, upcoming, done }: { A: MSide; B: MSide; players?: Record<string, SPlayer>; slots: string[]; allSlots: string[]; upcoming: boolean; done: boolean }) {
+const TAG: Record<Call, string> = { hindsight: 'cl-h', questionable: 'cl-q', mistake: 'cl-m' };
+/** Hindsight, Questionable or Mistake, with what it means on hover or tap. */
+export const CallTag = ({ call }: { call: Call }) => <span className={`cl-tag ${TAG[call]}`} title={CALL_HOW[call]}>{CALL_LABEL[call]}</span>;
+
+export function Decisions({ A, B, players, slots, allSlots, upcoming, done, proj, hist, week, season, effs, decides = true }: { A: MSide; B: MSide; players?: Record<string, SPlayer>; slots: string[]; allSlots: string[]; upcoming: boolean; done: boolean; proj?: LineIndex; hist?: NflFile | null; week: number; season: string; /** lineup efficiency over the whole season */ effs?: Map<number, SeasonEff>; /** false for one week of a two-week playoff game */ decides?: boolean }) {
   if (!A.starters.length && !B.starters.length) return <div className="card empty">Sleeper didn’t send lineups for this week, so lineup decisions can’t be checked.</div>;
   if (upcoming) return <div className="card empty">Lineup decisions can be judged once games are played.</div>;
   if (!players || !A.m.players_points) return <div className="card empty">Player points aren’t loaded yet.</div>;
-  const sc = [A, B].map((s) => ({ s, ...lineupScore(s, allSlots, players), swaps: missedSwaps(s, slots, players) }));
+  const known = !!proj?.size;
+  const sc = [A, B].map((s) => {
+    const swaps = missedSwaps(s, slots, players).map((w) => ({ ...w, ...judge({ startProj: known ? projOf(proj, w.out) ?? null : null, benchProj: known ? projOf(proj, w.in) ?? null : null, startSt: hist && done ? statusOn(hist, w.out, week) : undefined, pos: playerPositions(players, w.out)[0] }) }));
+    const fair = known ? projectedLineup({ players: s.m.players ?? [], starters: s.starters, slots: allSlots, positions: (p) => playerPositions(players, p), proj: (p) => projOf(proj, p) ?? null, pts: (p) => actualOf(s, p) }) : null;
+    return { s, ...lineupScore(s, allSlots, players), swaps, fair };
+  });
   const [a, b] = sc;
   const winner = a.actual >= b.actual ? a : b, loser = winner === a ? b : a;
   // could the losing side's swaps (biggest first) have flipped it?
@@ -264,7 +254,9 @@ export function Decisions({ A, B, players, slots, allSlots, upcoming, done }: { 
             <div className={`side-h ${x.s === A ? 'sa' : 'sb'}`}>{N(x.s)}</div>
             <div className="eff-pct">{Math.round(pct)}%<small>{done ? 'lineup efficiency' : 'lineup efficiency so far'}</small></div>
             <div className="eff-bar"><i className={x.s === A ? 'sa' : 'sb'} style={{ width: `${pct}%` }} /></div>
+            {effs?.get(x.s.t.rosterId) && (() => { const e = effs.get(x.s.t.rosterId)!; return <Link className="eff-season" to={`/team/${season}/${x.s.t.rosterId}?tab=lineups`}>{season} season: <b>{Math.round(e.pct * 100)}%</b>, {ordinal(e.rank)} of {e.of} ›</Link>; })()}
             <div className="ev"><span>Best possible score</span><b>{whole(x.optimal)}</b></div>
+            {x.fair && done && <div className="ev" title="What the lineup the projections pointed to would really have scored"><span>Best by the projections</span><b>{whole(x.fair.actual)}</b></div>}
             <div className="ev"><span>Points left on bench</span><b>{margin(x.left)}</b></div>
             <div className="ev"><span>Starters in the best lineup</span><b>{x.inOpt}/{x.slotsN}</b></div>
           </section>
@@ -272,23 +264,24 @@ export function Decisions({ A, B, players, slots, allSlots, upcoming, done }: { 
       </div>
       <section>
         <div className="sechead"><h2>Missed opportunities</h2>{!done && <span className="eyebrow">So far</span>}</div>
-        {a.swaps.length || b.swaps.length ? <div className="card" style={{ overflowX: 'auto' }}>
-          <table className="tbl missed">
-            <thead><tr><th>Slot</th><th>Started</th><th>Bench option</th><th className="num">Gain</th></tr></thead>
-            {sc.map((x) => x.swaps.length ? (
-              <tbody key={x.s.t.key} className={x.s === A ? 'sa' : 'sb'}>
-                <tr className="grp"><td colSpan={4}>{N(x.s)}</td></tr>
-                {x.swaps.map((w) => <tr key={w.out}><td><span className={`pos ${w.slot}`}>{SLOT_SHORT[w.slot] ?? w.slot}</span></td><td><PLink pid={w.out} players={players} /><small>{whole(w.outPts)} pts</small></td><td><PLink pid={w.in} players={players} /><small>{whole(w.inPts)} pts</small></td><td className="num g">+{margin(w.gain)}</td></tr>)}
-              </tbody>
-            ) : null)}
-          </table>
+        {a.swaps.length || b.swaps.length ? <div className="card mo">
+          {sc.map((x) => x.swaps.length ? (
+            <div key={x.s.t.key} className={x.s === A ? 'sa' : 'sb'}>
+              <div className={`side-h ${x.s === A ? 'sa' : 'sb'}`}>{N(x.s)}</div>
+              {x.swaps.map((w) => <div key={w.out} className="mo-r">
+                <span className={`pos ${w.slot}`}>{SLOT_SHORT[w.slot] ?? w.slot}</span>
+                <span className="mo-w"><span><PLink pid={w.in} players={players} /> <small>{whole(w.inPts)}</small> over <PLink pid={w.out} players={players} /> <small>{whole(w.outPts)}</small></span>{known && <span className="cl-why"><CallTag call={w.call} /> {w.why}</span>}</span>
+                <b className="g">+{margin(w.gain)}</b>
+              </div>)}
+            </div>
+          ) : null)}
         </div> : <div className="card empty">Both teams started their best possible lineups.</div>}
-        <div className="small muted" style={{ marginTop: 6 }}>Each line is one bench player who outscored a starter he could have replaced. A bench player is only counted once.</div>
+        <div className="small muted" style={{ marginTop: 6 }}>Each line is one bench player who outscored a starter he could have replaced, counted once.{known ? ' Hindsight: nothing before kickoff pointed to it. Questionable: the bench player was projected higher. Mistake: a clearly better option was there.' : ''}</div>
       </section>
-      {winner.actual !== loser.actual && <section className="card pad call">
+      {decides && winner.actual !== loser.actual && <section className="card pad call">
         <h3>Could {flip && flip.n <= 3 ? (flip.n === 1 ? 'one swap' : `${flip.n === 2 ? 'two' : 'three'} swaps`) : 'better choices'} flip it?</h3>
         {flip && flip.n <= 3 ? <>
-          <p>{loser.swaps.slice(0, flip.n).map((w) => playerName(players, w.in)).join(' and ')} would have put {N(loser.s)} ahead by {margin(flip.score - winner.actual)}.</p>
+          <p>{loser.swaps.slice(0, flip.n).map((w) => playerName(players, w.in)).join(' and ')} would have put {N(loser.s)} ahead by {margin(flip.score - winner.actual)}.{known ? ` ${loser.swaps.slice(0, flip.n).every((w) => w.call === 'hindsight') ? `Nobody could fault ${N(loser.s)} for it: before kickoff nothing pointed that way.` : loser.swaps.slice(0, flip.n).some((w) => w.call === 'mistake') ? 'At least one of those was a clear mistake at the time.' : 'The projections had leaned that way, too.'}` : ''}</p>
           <div className="flip-row"><span className={winner.s === A ? 'sa' : 'sb'}>{N(winner.s)} <b>{whole(winner.actual)}</b></span><span className="mono">vs</span><span className={loser.s === A ? 'sa' : 'sb'}>{N(loser.s)} <b>{whole(flip.score)}</b></span></div>
         </> : <p>No. Even {N(loser.s)}’s best possible lineup ({whole(loser.optimal)}) {loser.optimal > winner.actual ? 'would have needed more than three swaps to win.' : `comes up ${margin(winner.actual - loser.optimal)} short.`}</p>}
         <p className="small muted" style={{ marginBottom: 0 }}>With both lineups at their best: {bothDiff === 0 ? 'a tie' : `${N(bothDiff > 0 ? A : B)} by ${margin(Math.abs(bothDiff))}`} ({whole(a.optimal)} to {whole(b.optimal)}).</p>
@@ -301,11 +294,6 @@ export function Decisions({ A, B, players, slots, allSlots, upcoming, done }: { 
 /** A margin with a colour mark for the side that's ahead; the name shows on wider screens. */
 function Edge({ s, A, by }: { s: MSide; A: MSide; by: number }) {
   return <span className="edge"><i className={s === A ? 'sa' : 'sb'} /><span className="edge-nm">{teamPeopleLabel(s.t.people)} </span>+{margin(by)}</span>;
-}
-
-/** A table column for one team: colour mark always, name on wider screens. */
-function ColHead({ s, A }: { s: MSide; A: MSide }) {
-  return <span className="edge"><i className={s === A ? 'sa' : 'sb'} /><span className="edge-nm">{teamPeopleLabel(s.t.people)}</span></span>;
 }
 
 // ---- Momentum: starter points grouped by the day each NFL game was played ----
@@ -338,7 +326,7 @@ export function Momentum({ A, B, players, idx, games, week, upcoming, loading }:
   if (!A.starters.length && !B.starters.length) return <div className="card empty">Sleeper didn’t send lineups for this week, so there’s no game-by-game story.</div>;
   if (upcoming) return <div className="card empty">Momentum fills in once games start.</div>;
   if (!games) return <div className="card empty">{loading ? 'Loading the NFL schedule…' : 'The NFL schedule for this week didn’t load, so points can’t be placed by day.'}</div>;
-  const teamOf = (pid: string) => idx?.get(pid)?.line.team ?? players?.[pid]?.team ?? (/^[A-Z]{2,3}$/.test(pid) ? pid : undefined);
+  const teamOf = (pid: string) => idx?.get(pid)?.line.team ?? (/^[A-Z]{2,3}$/.test(pid) ? pid : players?.[pid]?.team ?? undefined);
   const { steps, unplaced } = dayTotals(A, B, games, week, teamOf);
   if (!steps.length) return <div className="card empty">No NFL games found for this week.</div>;
   const N = (s: MSide) => teamPeopleLabel(s.t.people);
@@ -395,11 +383,11 @@ export function SeriesHistory({ A, B, games, season, week, loading }: { A: MSide
   let streak = 0; for (let i = rows.length - 1; i >= 0 && rows[i].w === last.w && last.w !== 't'; i--) streak++;
   const lastPost = post[post.length - 1];
   const story: string[] = [];
-  if (lastPost) { const w = lastPost.w === 'a' ? A : lastPost.w === 'b' ? B : null; story.push(w ? `${N(w)} won their ${lastPost.g.season} ${lastPost.g.type === 'playoff' ? 'playoff' : 'consolation'} meeting${lastPost.g.label ? ` (${lastPost.g.label})` : ''} by ${margin(Math.abs(lastPost.a - lastPost.b))}.` : `Their ${lastPost.g.season} playoff meeting ended in a tie.`); }
-  if (streak >= 2) story.push(`${N(last.w === 'a' ? A : B)} has won the last ${streak} meetings.`);
+  if (lastPost) { const w = lastPost.w === 'a' ? A : lastPost.w === 'b' ? B : null; story.push(w ? `${N(w)} won their ${lastPost.g.season} ${lastPost.g.type === 'playoff' ? 'playoff' : 'consolation'} meeting (${roundLabel(lastPost.g)}) by ${margin(Math.abs(lastPost.a - lastPost.b))}.` : `Their ${lastPost.g.season} playoff meeting ended in a tie.`); }
+  if (streak >= 2) story.push(`${N(last.w === 'a' ? A : B)} ${verb((last.w === 'a' ? A : B).t.people, 'has', 'have')} won the last ${streak} meetings.`);
   else if (last.w !== 't') story.push(`${N(last.w === 'a' ? A : B)} won the last meeting, ${last.g.season} Week ${last.g.weeks.join('–')}, by ${margin(Math.abs(last.a - last.b))}.`);
   const title = lastPost ? 'A playoff history' : streak >= 2 ? 'On a run' : 'Last time';
-  const wk = (g: Game) => (g.label && g.type !== 'regular' ? g.label : `Week ${g.weeks.join('–')}`);
+  const wk = (g: Game) => (g.type !== 'regular' ? roundLabel(g) : `Week ${g.weeks.join('–')}`);
   return (
     <>
       <section className="card pad h2h-top">
@@ -420,7 +408,7 @@ export function SeriesHistory({ A, B, games, season, week, loading }: { A: MSide
         <div className="sechead"><h2>Last {Math.min(5, rows.length) === 1 ? 'meeting' : `${Math.min(5, rows.length)} meetings`}</h2><Link to={h2hLink(A.t.people, B.t.people)} className="eyebrow">View all ›</Link></div>
         <div className="card" style={{ overflowX: 'auto' }}>
           <table className="tbl missed"><thead><tr><th>Season</th><th>Week</th><th className="num">{N(A)}</th><th className="num">{N(B)}</th><th className="num">Margin</th></tr></thead>
-            <tbody>{rows.slice(-5).reverse().map((r) => <tr key={r.g.id}><td>{r.g.season}</td><td>{wk(r.g)}</td><td className={`num ${r.w === 'a' ? 'win' : ''}`}>{vs2(r.a, r.b)}</td><td className={`num ${r.w === 'b' ? 'win' : ''}`}>{vs2(r.b, r.a)}</td><td className="num"><b>{r.w === 't' ? 'Tie' : <Edge s={r.w === 'a' ? A : B} A={A} by={Math.abs(r.a - r.b)} />}</b></td></tr>)}</tbody>
+            <tbody>{rows.slice(-5).reverse().map((r) => <tr key={r.g.id}><td>{r.g.season}</td><td><Link to={gameHref(r.g)}>{wk(r.g)}</Link></td><td className={`num ${r.w === 'a' ? 'win' : ''}`}>{vs2(r.a, r.b)}</td><td className={`num ${r.w === 'b' ? 'win' : ''}`}>{vs2(r.b, r.a)}</td><td className="num"><b>{r.w === 't' ? 'Tie' : <Edge s={r.w === 'a' ? A : B} A={A} by={Math.abs(r.a - r.b)} />}</b></td></tr>)}</tbody>
           </table>
         </div>
       </section>
@@ -443,50 +431,63 @@ export function swapOptions(s: MSide, slots: string[], players: Record<string, S
   return out.sort((a, b) => b.gain - a.gain);
 }
 
-type Scen = 'reasonable' | 'proj' | 'optimal' | 'custom';
+type Scen = 'swap' | 'proj' | 'optimal' | 'loser' | 'td' | 'custom';
+/** What a touchdown is worth that season: running or catching one, throwing one, and the 50+ yard bonus (0 when there wasn't one). */
+export interface TdPts { rush: number; pass: number; bonus: number }
+/** How many more touchdowns the losing side needed to win. */
+export const tdsToFlip = (gap: number, per: number) => (per > 0 ? Math.floor(gap / per + 1e-9) + 1 : Infinity);
 
-export function WhatIf({ A, B, players, proj, slots, allSlots, upcoming, done }: { A: MSide; B: MSide; players?: Record<string, SPlayer>; proj?: LineIndex; slots: string[]; allSlots: string[]; upcoming: boolean; done: boolean }) {
-  const [scen, setScen] = useState<Scen>('reasonable');
+export function WhatIf({ A, B, players, proj, slots, allSlots, upcoming, done, td }: { A: MSide; B: MSide; players?: Record<string, SPlayer>; proj?: LineIndex; slots: string[]; allSlots: string[]; upcoming: boolean; done: boolean; td: TdPts }) {
+  const [scen, setScen] = useState<Scen>('swap');
   const [custom, setCustom] = useState<Record<string, Pair[]>>({});
+  const [n, setN] = useState(1); const [kind, setKind] = useState<'rush' | 'pass'>('rush'); const [long, setLong] = useState(false);
   if (!A.starters.length && !B.starters.length) return <div className="card empty">Sleeper didn’t send lineups for this week, so there’s nothing to replay.</div>;
   if (upcoming) return <div className="card empty">What if opens once games are played.</div>;
   if (!players || !A.m.players_points) return <div className="card empty">Player points aren’t loaded yet.</div>;
-  const N = (s: MSide) => teamPeopleLabel(s.t.people);
+  const N = (s: MSide) => teamPeopleLabel(s.t.people), S = (s: MSide) => shortPeople(s.t.people);
   const projOk = !!proj?.size && showProj();
   const sc = [A, B].map((s) => ({ s, ...lineupScore(s, allSlots, players), best: missedSwaps(s, slots, players)[0], opts: swapOptions(s, slots, players) }));
   const [a, b] = sc;
   const projTotal = (s: MSide) => { const xs = s.starters.map((p) => projOf(proj, p)); return xs.every((v) => v != null) ? xs.reduce((t, v) => t + v!, 0) : null; };
   const customGain = (x: (typeof sc)[number]) => (custom[x.s.t.key] ?? []).reduce((t, pr) => t + (x.opts.find((o) => o.out === pr.out && o.in === pr.in)?.gain ?? 0), 0);
-  const loser = a.actual < b.actual ? a : b.actual < a.actual ? b : null;
-  const rows: { key: Scen | 'actual' | 'loser'; label: string; a: number | null; b: number | null }[] = [
+  const loser = a.actual < b.actual ? a : b.actual < a.actual ? b : null, winner = loser === a ? b : a;
+  const per = (kind === 'pass' ? td.pass : td.rush) + (long ? td.bonus : 0), gap = loser ? winner.actual - loser.actual : 0, need = tdsToFlip(gap, per);
+  const bump = (g: number) => ({ a: loser === a ? a.actual + g : a.actual, b: loser === b ? b.actual + g : b.actual });
+  const tdName = `${n === 1 ? 'one more' : `${n} more`} ${kind === 'pass' ? 'passing ' : ''}TD${n > 1 ? 's' : ''}${long ? ' of 50+ yards' : ''}`;
+  type Row = { key: Scen | 'actual'; label: string; a: number | null; b: number | null };
+  const rows: Row[] = [
     { key: 'actual', label: done ? 'Actual' : 'Actual so far', a: a.actual, b: b.actual },
-    { key: 'reasonable', label: 'Reasonable swaps', a: a.actual + (a.best?.gain ?? 0), b: b.actual + (b.best?.gain ?? 0) },
+    { key: 'swap', label: 'One best swap each', a: a.actual + (a.best?.gain ?? 0), b: b.actual + (b.best?.gain ?? 0) },
     ...(projOk ? [{ key: 'proj' as const, label: 'Everyone hits projection', a: projTotal(A), b: projTotal(B) }] : []),
-    { key: 'optimal', label: 'Both teams optimize', a: a.optimal, b: b.optimal },
-    ...(loser ? [{ key: 'loser' as const, label: `${N(loser.s)} optimizes`, a: loser === a ? a.optimal : a.actual, b: loser === b ? b.optimal : b.actual }] : []),
+    { key: 'optimal', label: 'Both optimize', a: a.optimal, b: b.optimal },
+    ...(loser ? [{ key: 'loser' as const, label: `${S(loser.s)} ${verb(loser.s.t.people, 'optimizes', 'optimize')}`, a: loser === a ? a.optimal : a.actual, b: loser === b ? b.optimal : b.actual }, { key: 'td' as const, label: `${S(loser.s)} ${verb(loser.s.t.people, 'scores', 'score')} ${tdName}`, ...bump(n * per) }] : []),
     ...(Object.values(custom).some((v) => v.length) ? [{ key: 'custom' as const, label: 'Your swaps', a: a.actual + customGain(a), b: b.actual + customGain(b) }] : []),
   ];
   const cur = scen === 'custom' ? { a: a.actual + customGain(a), b: b.actual + customGain(b) } : rows.find((r) => r.key === scen) ?? rows[1];
   const notes = (x: (typeof sc)[number]) => {
-    if (scen === 'reasonable') return x.best ? <>{playerName(players, x.best.out)} → {playerName(players, x.best.in)} <b className="g">+{margin(x.best.gain)}</b></> : 'Already started the best options';
-    if (scen === 'optimal') return x.left > 0 ? <>Best lineup, <b className="g">+{margin(x.left)}</b></> : 'Already the best lineup';
+    if (scen === 'swap') return x.best ? <>{playerName(players, x.best.out)} → {playerName(players, x.best.in)} <b className="g">+{margin(x.best.gain)}</b></> : 'Already started the best options';
+    if (scen === 'optimal' || (scen === 'loser' && x === loser)) return x.left > 0 ? <>Best lineup, <b className="g">+{margin(x.left)}</b></> : 'Already the best lineup';
+    if (scen === 'td' && x === loser) return <>{cap(tdName)}, <b className="g">+{margin(n * per)}</b></>;
+    if (scen === 'loser' || scen === 'td') return 'No change';
     if (scen === 'proj') { const t = projTotal(x.s); return t == null ? 'Some starters have no projection' : <>Projected {whole(t)}</>; }
-    const g = customGain(x); return (custom[x.s.t.key] ?? []).length ? <>{(custom[x.s.t.key] ?? []).length} swap{(custom[x.s.t.key] ?? []).length > 1 ? 's' : ''} <b className={g >= 0 ? 'g' : 'r2'}>{signed(g)}</b></> : 'No swaps yet';
+    const g = customGain(x); return (custom[x.s.t.key] ?? []).length ? <>{plural((custom[x.s.t.key] ?? []).length, 'swap')} <b className={g >= 0 ? 'g' : 'r2'}>{signed(g)}</b></> : 'No swaps yet';
   };
   const ca = cur.a, cb = cur.b;
-  const gapNow = a.actual - b.actual, gapNew = ca != null && cb != null ? ca - cb : null;
+  const gapNow = a.actual - b.actual, gapNew = ca != null && cb != null ? Math.round((ca - cb) * 100) / 100 : null;
   const result = gapNew == null ? null : gapNew === 0 ? 'It would be a tie' : `${N(gapNew > 0 ? A : B)} ${Math.sign(gapNew) === Math.sign(gapNow) ? (done ? 'still wins' : 'still leads') : (done ? 'would win' : 'would lead')} by ${margin(Math.abs(gapNew))}`;
   const shift = gapNew == null || gapNow === 0 || Math.sign(gapNew) !== Math.sign(gapNow) ? null : Math.abs(gapNew) - Math.abs(gapNow);
-  const scens: [Scen, string, boolean][] = [['reasonable', 'Reasonable swaps', true], ['proj', 'Everyone hits projection', projOk], ['optimal', 'Both teams optimize', true], ['custom', 'Custom swaps', true]];
+  const L = loser ? S(loser.s) : '';
+  const scens: [Scen, string, boolean][] = [['swap', 'One best swap each', true], ['optimal', 'Both optimize', true], ['loser', `${L} ${loser ? verb(loser.s.t.people, 'optimizes', 'optimize') : ''}`, !!loser], ['td', `${L} ${loser ? verb(loser.s.t.people, 'scores', 'score') : ''} one more TD`, !!loser], ['proj', 'Everyone hits projection', projOk], ['custom', 'Pick your own swaps', true]];
+  const says: Record<Scen, string> = { swap: 'The one best bench swap for each team', optimal: 'Both teams start their best possible lineup', loser: 'Only the losing side starts its best possible lineup', td: 'Only the losing side gets the extra touchdown', proj: 'Every starter scores exactly his projection', custom: 'Swaps you pick below' };
   const addSwap = (key: string, v: string) => { if (!v) return; const [out, inn] = v.split('|'); setCustom((c) => ({ ...c, [key]: [...(c[key] ?? []), { out, in: inn }] })); setScen('custom'); };
   return (
     <>
       <section>
-        <div className="sechead"><h2>What if…</h2>{(scen === 'custom' && Object.values(custom).some((v) => v.length)) && <button className="chip" onClick={() => setCustom({})}>Reset swaps</button>}</div>
+        {(scen === 'custom' && Object.values(custom).some((v) => v.length)) && <div className="chips" style={{ justifyContent: 'flex-end' }}><button className="chip" onClick={() => setCustom({})}>Reset swaps</button></div>}
         <div className="scen">{scens.filter(([, , ok]) => ok).map(([k, l]) => <button key={k} className={scen === k ? 'on' : ''} aria-pressed={scen === k} onClick={() => setScen(k)}>{l}</button>)}</div>
       </section>
       <section className="card pad sim">
-        <div className="sim-h"><h3>Simulated score</h3><span className="muted small">{scen === 'reasonable' ? 'The one best bench swap for each team' : scen === 'optimal' ? 'Both teams start their best possible lineup' : scen === 'proj' ? 'Every starter scores exactly his projection' : 'Swaps you pick below'}</span></div>
+        <div className="sim-h"><h3>Simulated score</h3><span className="muted small">{says[scen]}</span></div>
         <div className="sim-grid">
           {[[A, ca, sc[0]], [B, cb, sc[1]]].map(([s, v, x], i) => (
             <div key={i} className={`sim-side ${i ? 'r' : ''}`}>
@@ -498,6 +499,13 @@ export function WhatIf({ A, B, players, proj, slots, allSlots, upcoming, done }:
         </div>
         {result && <div className="sim-res">{result}</div>}
         {shift != null && shift !== 0 && <div className="small muted" style={{ textAlign: 'center' }}>The gap {shift < 0 ? 'shrinks' : 'grows'} by {margin(Math.abs(shift))} points.</div>}
+        {scen === 'td' && loser && <div className="td-ctl">
+          <div className="seg" role="group" aria-label="Kind of touchdown"><button className={kind === 'rush' ? 'on' : ''} aria-pressed={kind === 'rush'} onClick={() => setKind('rush')}>Run or catch +{td.rush}</button><button className={kind === 'pass' ? 'on' : ''} aria-pressed={kind === 'pass'} onClick={() => setKind('pass')}>Pass +{td.pass}</button></div>
+          {td.bonus > 0 && <label className="td-long"><input type="checkbox" checked={long} onChange={(e) => setLong(e.target.checked)} /> 50+ yards, +{td.bonus} bonus</label>}
+          <div className="seg td-n" role="group" aria-label="How many touchdowns"><button onClick={() => setN(Math.max(1, n - 1))} disabled={n <= 1} aria-label="One fewer">−</button><span aria-live="polite">{n}</span><button onClick={() => setN(Math.min(12, n + 1))} disabled={n >= 12} aria-label="One more">+</button></div>
+          <p>{need === 1 ? `One would have been enough: ${N(loser.s)} lost by ${margin(gap)}.` : `${N(loser.s)} needed ${need} of these to win, ${margin(gap)} points back.`}{need !== n && need <= 12 && <> <button className="linkish" onClick={() => setN(need)}>Show {need}</button></>}</p>
+          <p className="small muted">Counts only the touchdown itself, not the yards or the catch that come with it.</p>
+        </div>}
         {scen === 'custom' && <div className="grid g2e" style={{ marginTop: 12 }}>
           {sc.map((x) => { const used = custom[x.s.t.key] ?? []; const free = x.opts.filter((o) => !used.some((u) => u.out === o.out || u.in === o.in)); return (
             <div key={x.s.t.key}>
@@ -513,8 +521,8 @@ export function WhatIf({ A, B, players, proj, slots, allSlots, upcoming, done }:
       </section>
       <section>
         <div className="sechead"><h2>Compare outcomes</h2></div>
-        <div className="card" style={{ overflowX: 'auto' }}>
-          <table className="tbl missed"><thead><tr><th>Scenario</th><th className="num"><ColHead s={A} A={A} /></th><th className="num"><ColHead s={B} A={A} /></th><th className="num">Winner</th></tr></thead>
+        <div className="card tbl-wrap">
+          <table className="tbl wi-tbl"><thead><tr><th>Scenario</th><th className="num">{S(A)}</th><th className="num">{S(B)}</th><th className="num">Winner</th></tr></thead>
             <tbody>{rows.map((r) => <tr key={r.key} className={r.key === scen ? 'hl' : ''}><td>{r.label}</td><td className="num">{r.a == null ? '—' : vs2(r.a, r.b ?? 0)}</td><td className="num">{r.b == null ? '—' : vs2(r.b, r.a ?? 0)}</td><td className="num"><b>{r.a == null || r.b == null ? '—' : r.a === r.b ? 'Tie' : <Edge s={r.a > r.b ? A : B} A={A} by={Math.abs(r.a - r.b)} />}</b></td></tr>)}</tbody>
           </table>
         </div>

@@ -1,5 +1,5 @@
 import { liveParams } from '../lib/query';
-import { num } from '../lib/format';
+import { int, num } from '../lib/format';
 import { MarketNote } from './ValuesPage';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -9,7 +9,7 @@ import { useValues } from './valueData';
 import { demand, VPOS, type PVal, type VPos } from '../lib/values';
 import { playerName } from '../lib/allData';
 import { teamPeopleLabel, type SeasonData, type Team } from '../lib/model';
-import { DataTable, Skeleton, TeamBadge, Fold } from '../components/kit';
+import { TeamPick, DataTable, Skeleton, TeamBadge, Fold } from '../components/kit';
 import { DataStatus, RuleLinks } from '../components/ui';
 import type { SPlayer } from '../lib/sleeper';
 import { auditRoster, crossRosterDuplicates, D1, IR_OK, type PosCount } from '../lib/rosterAudit';
@@ -83,13 +83,13 @@ export default function Rosters() {
 
 function StrengthTable({ str }: { str: Strength[] }) {
   const n = str.length;
-  const cell = (r: Strength, p: VPos) => <span className="heat" style={{ background: heat(r.rank[p], n) }}>{Math.round(r.pos[p].start)}<small>{ord(r.rank[p])}</small></span>;
+  const cell = (r: Strength, p: VPos) => <span className="heat" style={{ background: heat(r.rank[p], n) }}>{int(r.pos[p].start)}<small>{ord(r.rank[p])}</small></span>;
   return (
     <>
       <DataTable rows={str} rowKey={(r) => r.team.key} initial={{ key: 'winNow', dir: 'desc' }} cols={[
-        { key: 'mgr', label: 'Team', value: (r) => r.team.teamName, render: (r) => <Link to={`/team/${r.team.season}/${r.team.rosterId}`} className="who" style={{ color: 'inherit', textDecoration: 'none' }}><TeamBadge people={r.team.people} size="sm" /><span><b>{r.team.teamName}</b><span className="sub" style={{ display: 'block' }}>{teamPeopleLabel(r.team.people)}</span></span></Link> },
+        { key: 'mgr', label: 'Team', value: (r) => r.team.teamName, render: (r) => <Link to={`/team/${r.team.season}/${r.team.rosterId}`} className="who" style={{ color: 'inherit', textDecoration: 'none' }}><TeamBadge people={r.team.people} size="sm" /><span className="mgr"><b>{teamPeopleLabel(r.team.people)}</b><span className="sub">{r.team.teamName}</span></span></Link> },
         ...(['QB', 'RB', 'WR', 'TE', 'K', 'DEF'] as VPos[]).map((p) => ({ key: p, label: p === 'DEF' ? 'DEF' : p, num: true, value: (r: Strength) => r.pos[p].start, render: (r: Strength) => cell(r, p), info: p === 'K' || p === 'DEF' ? `This-season value of the team’s starting ${p === 'K' ? 'kicker' : 'defense'}. Rank among the ${n} teams underneath.` : `Value of the team’s starting ${p}s (as many as GLDL lineups start on average). Rank underneath.` })),
-        { key: 'starters', label: 'Starters', num: true, value: (r) => r.starters, render: (r) => <span className="heat" style={{ background: heat(r.startersRank, n) }}>{Math.round(r.starters)}<small>{ord(r.startersRank)}</small></span>, info: 'Combined value of every position’s starters.' },
+        { key: 'starters', label: 'Starters', num: true, value: (r) => r.starters, render: (r) => <span className="heat" style={{ background: heat(r.startersRank, n) }}>{int(r.starters)}<small>{ord(r.startersRank)}</small></span>, info: 'Combined value of every position’s starters.' },
         { key: 'depth', label: 'Backups', num: true, value: (r) => r.depth, render: (r) => <span className="heat" style={{ background: heat(r.depthRank, n) }}>{Math.round(r.depth)}<small>{ord(r.depthRank)}</small></span>, info: 'Combined value of everyone behind the starters: injury cover and trade chips.' },
         { key: 'winNow', label: 'Win now', num: true, value: (r) => r.winNow, render: (r) => <span><b>{Math.round(r.winNow)}</b><small className="muted"> {ord(r.winNowRank)}</small></span>, info: 'This season: the best legal lineup (flex and superflex included) by this-season value, from players who can start. IR players don’t count.' },
         { key: 'longTerm', label: 'Long term', num: true, value: (r) => r.longTerm, render: (r) => <span><b>{Math.round(r.longTerm)}</b><small className="muted"> {ord(r.longTermRank)}</small></span>, info: 'Long-term value of the whole roster, IR included: the best lineup counts fully, everyone else half.' },
@@ -119,7 +119,7 @@ function CompareTeams({ str, cur, players, vals }: { str: Strength[]; cur: Seaso
   return (
     <>
       <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>Pick two to four teams.</p>
-      <div className="chips">{cur.teams.map((t) => <button key={t.rosterId} className={`chip ${sel.includes(t.rosterId) ? 'on' : ''}`} aria-pressed={sel.includes(t.rosterId)} onClick={() => toggle(t.rosterId)}>{teamPeopleLabel(t.people)}</button>)}</div>
+      <TeamPick teams={cur.teams} on={(t) => sel.includes(t.rosterId)} pick={(t) => toggle(t.rosterId)} label="Teams to compare" />
       <div className="cmp-grid" style={{ gridTemplateColumns: `repeat(${rows.length}, minmax(150px, 1fr))` }}>
         {rows.map((r) => (
           <div key={r.team.key} className="card pad">
@@ -133,7 +133,7 @@ function CompareTeams({ str, cur, players, vals }: { str: Strength[]; cur: Seaso
             {VPOS.map((p) => (
               <div key={p} style={{ marginTop: 6 }}>
                 <div className="eyebrow">{p} · {ord(r.rank[p])}</div>
-                {topAt(r.team.rosterId, p).map((v) => <div key={v.pid} style={{ fontSize: 12.5, display: 'flex', justifyContent: 'space-between', gap: 6 }}><Link to={`/explore/player/${v.pid}`}>{playerName(players, v.pid)}</Link><span className="mono">{Math.round(v.value)}</span></div>)}
+                {topAt(r.team.rosterId, p).map((v) => <div key={v.pid} style={{ fontSize: 12.5, display: 'flex', justifyContent: 'space-between', gap: 6 }}><Link to={`/explore/player/${v.pid}`}>{playerName(players, v.pid)}</Link><span className="mono">{int(v.value)}</span></div>)}
               </div>
             ))}
           </div>
