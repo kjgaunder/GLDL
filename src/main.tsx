@@ -9,9 +9,11 @@ import './styles.css';
 import App from './App';
 import { authInUrl, db } from './lib/backend';
 import { startPwa } from './lib/pwa';
+import { startFreshness } from './lib/freshness';
 
 installAutoSort();
 startPwa();
+startFreshness();
 const start = () => createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
 // An email sign-in link puts its hand-off in the address; let the sign-in library read it before the page router changes it.
 if (authInUrl()) db().then((c) => c.auth.getSession()).catch(() => {}).finally(start); else start();

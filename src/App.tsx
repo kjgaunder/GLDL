@@ -1,3 +1,4 @@
+import { ReportProblem } from './components/ReportProblem';
 import { seenText } from './lib/seen';
 import { PageErrorBoundary } from './components/ErrorBoundary';
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
@@ -17,6 +18,8 @@ const PlayerMovement = lazy(() => import('./pages/Merged').then((m) => ({ defaul
 const MyTeam = lazy(() => import('./pages/MyTeam'));
 const SectionHub = lazy(() => import('./pages/SectionHub'));
 const C = (n: string) => lazy(() => import('./pages/Combined').then((m) => ({ default: (m as unknown as Record<string, React.ComponentType>)[n] })));
+const ProspectPage = lazy(() => import('./pages/Prospect'));
+const Season2021Page = lazy(() => import('./pages/Season2021'));
 const [TeamsPage, ScoresPage, PlayPage, PlayersPage, ValuesAllPage, StatsAllPage, WaiversPage, MeetingPage] = ['TeamsPage', 'ScoresPage', 'PlayPage', 'PlayersPage', 'ValuesAllPage', 'StatsAllPage', 'WaiversPage', 'MeetingPage'].map(C);
 const [StartSitPage, StandingsPage, StoriesPage, TradeHistoryPage, RecordBookPage, WhatIfAllPage] = ['StartSitPage', 'StandingsPage', 'StoriesPage', 'TradeHistoryPage', 'RecordBookPage', 'WhatIfAllPage'].map(C);
 // fourth round (Dec 22, 2026)
@@ -250,6 +253,8 @@ function Shell() {
           <Route path="/explore/trades" element={<TradeHistoryPage />} />
           <Route path="/explore/trade/:id" element={<TradePage />} />
           <Route path="/explore/player/:pid" element={<PlayerPage />} />
+          <Route path="/explore/prospect/:slug" element={<ProspectPage />} />
+          <Route path="/explore/season-2021" element={<Season2021Page />} />
           <Route path="/explore/drafts" element={<ToDraftHistory />} />
           <Route path="/explore/power" element={<ToStrength />} />
           <Route path="/explore/dynasty" element={<ToPart to="/teams" section="teams" embed="dp" />} />
@@ -344,7 +349,7 @@ function Shell() {
         </PageErrorBoundary>
         </OwnerGate>
       </main>
-      <footer className="foot">GLDL · Est. 2021 · Stevensville, MI · Data from Sleeper (read-only) · Lineups, trades and the draft stay in Sleeper · <Link to="/status">Connection check</Link> · <Link to="/signin">Manager sign-in</Link></footer>
+      <footer className="foot">GLDL · Est. 2021 · Stevensville, MI · Data from Sleeper (read-only) · Lineups, trades and the draft stay in Sleeper · <Link to="/status">Connection check</Link> · <Link to="/signin">Manager sign-in</Link> · <ReportProblem /></footer>
       <BottomNav />
     </>
   );
