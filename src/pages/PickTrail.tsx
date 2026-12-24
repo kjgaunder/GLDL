@@ -43,7 +43,7 @@ export default function PickTrail() {
   const drafts = [...new Set(rows.map((r) => r.season))].sort().reverse();
   const season = sp.get('draft') ?? drafts[0] ?? cur.season;
   const inDraft = rows.filter((r) => r.season === season);
-  const rounds = [...new Set(inDraft.map((r) => r.round))].sort((a, b) => (a || 99) - (b || 99)); // supplemental picks last
+  const rounds = [...new Set(inDraft.map((r) => r.round))].sort((a, b) => (a || 99) - (b || 99)); // compensation picks last
   const round = Number(sp.get('round') ?? rounds[0] ?? 1);
   const inRound = inDraft.filter((r) => r.round === round).sort((a, b) => a.slot - b.slot);
   const pick = inRound.find((r) => pl(r) === sp.get('pick')) ?? inRound[0];
@@ -57,7 +57,7 @@ export default function PickTrail() {
       {tab !== 'owner' && !drafts.length && <div className="card empty">No draft picks recorded from Sleeper yet.</div>}
       {tab !== 'owner' && drafts.length > 0 && <div className="pp-sel">
         <select aria-label="Draft" value={season} onChange={(e) => reset({ draft: e.target.value, tab, round: null, pick: null })}>{drafts.map((d) => <option key={d} value={d}>Draft {d}</option>)}</select>
-        <select aria-label="Round" value={round} onChange={(e) => { set('round', e.target.value); set('pick', null); }}>{rounds.map((r) => <option key={r} value={r}>{r ? `Round ${r}` : 'Supplemental picks'}</option>)}</select>
+        <select aria-label="Round" value={round} onChange={(e) => { set('round', e.target.value); set('pick', null); }}>{rounds.map((r) => <option key={r} value={r}>{r ? `Round ${r}` : 'Compensation picks'}</option>)}</select>
         {tab === 'trail' && <select aria-label="Pick" value={pick ? pl(pick) : ''} onChange={(e) => set('pick', e.target.value)}>{inRound.map((r) => <option key={r.pickNo} value={pl(r)}>Pick {pl(r)}</option>)}</select>}
       </div>}
       {tab === 'trail' && drafts.length > 0 && (pick ? <Trail r={pick} chain={chains.get(pick.e.draft!.pick) ?? []} nameAt={nameAt} players={V.players.data} round={inRound} set={set} /> : <div className="card empty">No picks recorded for this draft.</div>)}
@@ -85,8 +85,8 @@ function Trail({ r, chain, nameAt, players, round, set }: { r: PickRow; chain: {
         {chain.map((c, i) => <div key={c.e.id + i} className="pt-step"><span>Traded to · {c.e.season}{c.e.leg ? ` Week ${c.e.leg}` : ''}</span><b>{nameAt(c.e.season, c.to)}</b><Link to={`/explore/trade/${c.e.id}`}>View full trade ›</Link></div>)}
         <div className="pt-step"><span>Drafted at {pl(r)} by {nameAt(r.season, r.to)}</span><b>{playerName(players, r.pid)} · {playerPositions(players, r.pid)[0] ?? ''}</b><Link to={`/explore/player/${r.pid}?tab=history`}>Player history ›</Link></div>
       </div>
-      {gap ? <p className="muted small">Sleeper has no record of how this pick got from {last ? nameAt(last.e.season, last.to) : nameAt(r.season, orig)} to {nameAt(r.season, r.to)}.</p> : !chain.length && <p className="muted small">{r.round ? 'This pick was never traded.' : 'A supplemental pick, for a player lost in the expansion draft. Never traded.'}</p>}
-      <div className="sechead"><h2>{r.round ? `Round ${r.round} redraft` : 'Supplemental picks'}</h2><span className="muted small">by value today</span></div>
+      {gap ? <p className="muted small">Sleeper has no record of how this pick got from {last ? nameAt(last.e.season, last.to) : nameAt(r.season, orig)} to {nameAt(r.season, r.to)}.</p> : !chain.length && <p className="muted small">{r.round ? 'This pick was never traded.' : 'A compensation pick, for a player lost in the supplemental draft. Never traded.'}</p>}
+      <div className="sechead"><h2>{r.round ? `Round ${r.round} redraft` : 'Compensation picks'}</h2><span className="muted small">by value today</span></div>
       <div className="card mr-tbl">
         <div className="mr-row head pt3"><span>Player</span><span>Pick</span><span>Value</span></div>
         {ranked.slice(0, 3).concat(rank > 3 ? [r] : []).map((x) => <button key={x.pickNo} className={`mr-row pt3 btnrow ${x === r ? 'me' : ''}`} onClick={() => set('pick', pl(x))}><b>{playerName(players, x.pid)}</b><span>{pl(x)}</span><span>{fv(x.value)}</span></button>)}
@@ -103,7 +103,7 @@ function Results({ rows, players, sel, nameAt, round, season }: { rows: PickRow[
   const list = [...rows].sort((a, b) => (sort === 'value' ? b.value - a.value : sort === 'pts' ? b.counted - a.counted : a.slot - b.slot));
   return (
     <>
-      <div className="sechead"><h2>{round ? `Round ${round} redraft` : 'Supplemental picks'} · {season}</h2><select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}><option value="value">Sort by value</option><option value="pts">Sort by points started</option><option value="pick">Sort by pick</option></select></div>
+      <div className="sechead"><h2>{round ? `Round ${round} redraft` : 'Compensation picks'} · {season}</h2><select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}><option value="value">Sort by value</option><option value="pts">Sort by points started</option><option value="pick">Sort by pick</option></select></div>
       <div className="card mr-tbl">
         <div className="mr-row head pt4"><span>#</span><span>Player</span><span>Pick</span><span>Value</span></div>
         {list.map((x, i) => <div key={x.pickNo} className={`mr-row pt4 ${x === sel ? 'me' : ''}`}><span>{i + 1}</span><span><Link to={`/explore/player/${x.pid}`}>{playerName(players, x.pid)}</Link><small className="muted"> {shortLabel(nameAt(x.season, x.to))}</small></span><span>{pl(x)}</span><span>{sort === 'pts' ? int(x.counted) : fv(x.value)}</span></div>)}

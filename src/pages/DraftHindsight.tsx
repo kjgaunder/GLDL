@@ -30,7 +30,7 @@ export function usePickRows() {
       return { e, pid, season: e.season, round: e.draft!.round, slot: e.draft!.slot, pickNo: e.draft!.pickNo, people: t?.people ?? [], teamName: t?.teamName ?? '', orig: e.draft!.orig, to, counted, total: Math.round(total * 100) / 100, value, expected, over: value - expected, specialist: ['K', 'DEF'].includes(playerPositions(V.players.data, pid)[0] ?? (/^[A-Z]{2,3}$/.test(pid) ? 'DEF' : '')) };
     });
   }, [V.moves.data, V.all.data, V.vals, V.curve, V.players.data]);
-  // the 2026 supplemental picks are listed on their own: they were compensation, not a round, so nothing grades them
+  // the 2026 compensation picks are listed on their own: they were compensation, not a round, so nothing grades them
   const rows = useMemo(() => every.filter((r) => r.round > 0), [every]), supp = useMemo(() => every.filter((r) => r.round === 0), [every]);
   return { ...V, rows, supp };
 }

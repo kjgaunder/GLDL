@@ -93,7 +93,7 @@ export function draftClass(c: StoryCtx, events: MoveEvent[], thruWeek: number) {
     for (const w of c.wr) if (w.season === season && w.week <= Math.min(wk, c.regWeeks) && w.players.includes(pid) && !seen.has(w.week)) seen.set(w.week, w.pp[pid] ?? 0);
     return [...seen.values()];
   };
-  const drafts = events.filter((e) => e.kind === 'draft' && e.draft && e.draft.round > 0); // supplemental picks aren't graded
+  const drafts = events.filter((e) => e.kind === 'draft' && e.draft && e.draft.round > 0); // compensation picks aren't graded
   const picks = drafts.filter((e) => e.season === c.season);
   const earlier = drafts.filter((e) => e.season < c.season);
   const earlierPts = earlier.map((e) => ({ n: e.draft!.n, pts: ptsOf(e.legs[0].asset.slice(7), e.season, thruWeek).reduce((a, b) => a + b, 0) }));

@@ -105,7 +105,7 @@ function AssetLink({ a, players, all, season }: { a: AssetId; players: Players; 
   return isPick(a) ? <span>{assetLabel(a, players, all, season)}</span> : <Link to={`/explore/player/${a.slice(7)}`}>{assetLabel(a, players, all, season)}</Link>;
 }
 const when = (e: MoveEvent) => `${e.ts > 1e11 ? fmtDate(new Date(e.ts), { month: 'short', day: 'numeric', year: 'numeric' }) : e.season}${e.kind !== 'draft' && e.leg && !preseason(e) ? `, Week ${e.leg}` : ''}`;
-const KIND: Record<string, string> = { trade: 'Trade', waiver: 'Waiver claim', free_agent: 'Free agent', commissioner: 'Commissioner move', expansion_cut: '2026 expansion roster cut', offseason_cut: '2026 offseason cut (keeper cutdown and expansion)', draft: 'Draft', import: 'Roster import (Jul 5, 2022)', admin_pick: 'Administrative pick change', expansion: 'Expansion draft (Feb 2026)' };
+const KIND: Record<string, string> = { trade: 'Trade', waiver: 'Waiver claim', free_agent: 'Free agent', commissioner: 'Commissioner move', expansion_cut: '2026 expansion roster cut', offseason_cut: '2026 offseason cut (keeper cutdown and expansion)', draft: 'Draft', import: 'Roster import (Jul 5, 2022)', admin_pick: 'Administrative pick change', expansion: 'Supplemental draft (Feb 2026)' };
 
 function Loading({ all, moves, need }: { all: ReturnType<typeof useAll>; moves?: ReturnType<typeof useMoves>; need: string }) {
   const err = realError(all) || (moves && realError(moves));
@@ -209,10 +209,10 @@ function PlayerTimeline({ pid, events, all }: { pid: string; events: MoveEvent[]
         let text: ReactNode;
         if (e.kind === 'draft' && e.draft) text = <>Drafted by {O(e.season, leg.to)} with pick {pickLabel(e.draft)} in the {e.season} rookie draft.</>;
         else if (e.kind === 'import') text = <>On {O(e.season, leg.to)}’s original roster from the 2021 startup draft.</>;
-        else if (e.kind === 'expansion') text = <>Taken by {O(e.season, leg.to)} in the in-person expansion draft.</>;
+        else if (e.kind === 'expansion') text = <>Taken by {O(e.season, leg.to)} in the in-person supplemental draft.</>;
         else if (e.kind === 'trade') text = <>Traded from {O(e.season, leg.from)} to {O(e.season, leg.to)}{others ? ` in a deal with ${others} other piece${others > 1 ? 's' : ''} coming back` : ''}. <Link to={`/explore/trade/${e.id}`}>See the trade ›</Link></>;
         else if (leg.to != null && leg.from == null) text = <>Picked up by {O(e.season, leg.to)} {e.kind === 'waiver' ? 'off waivers' : e.kind === 'free_agent' ? 'as a free agent' : 'by a commissioner move'}.</>;
-        else if (leg.to == null) text = e.kind === 'expansion_cut' ? <>Cut from {O(e.season, leg.from)}’s roster in the 2026 expansion (required by the league before the expansion draft).</> : e.kind === 'offseason_cut' ? <>Cut from {O(e.season, leg.from)}’s roster in the 2026 offseason: the move took the roster from above the 20-keeper limit to below it, so it holds both keeper cuts and league-required expansion cuts (Sleeper doesn’t say which player was which).</> : <>Dropped by {O(e.season, leg.from)}.</>;
+        else if (leg.to == null) text = e.kind === 'expansion_cut' ? <>Cut from {O(e.season, leg.from)}’s roster in the 2026 expansion (required by the league before the supplemental draft).</> : e.kind === 'offseason_cut' ? <>Cut from {O(e.season, leg.from)}’s roster in the 2026 offseason: the move took the roster from above the 20-keeper limit to below it, so it holds both keeper cuts and league-required expansion cuts (Sleeper doesn’t say which player was which).</> : <>Dropped by {O(e.season, leg.from)}.</>;
         else text = <>Moved from {O(e.season, leg.from)} to {O(e.season, leg.to)} ({KIND[e.kind] ?? e.kind}).</>;
         return <li key={e.id} className={`ptl-${e.kind}`}><span className="ptl-when">{when(e)}</span><span>{text}</span></li>;
       })}
@@ -817,14 +817,14 @@ export function Drafts() {
   );
 }
 
-/** The 26 supplemental picks of the 2026 draft: one for each player an existing team lost in the expansion draft. Not graded. */
+/** The 26 compensation picks of the 2026 draft: one for each player an existing team lost in the supplemental draft. Not graded. */
 function SupplementalPicks() {
   const { supp, players, all } = usePickRows();
   if (!supp.length) return null;
   return (
     <section>
-      <div className="sechead"><h2>2026 supplemental picks</h2><span className="eyebrow">{supp.length} picks, not graded</span></div>
-      <p className="muted small" style={{ marginTop: 0 }}>Each existing team got one supplemental pick for every player it lost in the expansion draft. They were made between the regular rounds and aren’t part of any round, so they stay out of steals, hit rates, class comparisons and what a slot is worth. Sleeper shows them as extra picks in rounds 4 to 10.</p>
+      <div className="sechead"><h2>2026 compensation picks</h2><span className="eyebrow">{supp.length} picks, not graded</span></div>
+      <p className="muted small" style={{ marginTop: 0 }}>Each existing team got one compensation pick for every player it lost in the supplemental draft. They were made between the regular rounds and aren’t part of any round, so they stay out of steals, hit rates, class comparisons and what a slot is worth. Sleeper shows them as extra picks in rounds 4 to 10.</p>
       <DataTable rows={[...supp].sort((a, b) => a.pickNo - b.pickNo)} rowKey={(r) => r.e.id} cols={[
         { key: 'n', label: 'Pick', value: (r) => r.slot, render: (r) => <span className="rk">{pickLabel(r)}</span> },
         { key: 'player', label: 'Player', value: (r) => playerName(players.data, r.pid), render: (r) => <PlayerCell pid={r.pid} name={playerName(players.data, r.pid)} pos={playerPositions(players.data, r.pid)[0] ?? ''} line={players.data?.[r.pid]?.team} /> },
@@ -836,7 +836,7 @@ function SupplementalPicks() {
   );
 }
 
-/** Feb 2026 expansion draft for the three new teams, held in person and entered in Sleeper afterward. */
+/** Feb 2026 supplemental draft for the three new teams, held in person and entered in Sleeper afterward. */
 function ExpansionDraft() {
   const all = useAll(); const moves = useMoves(all.data); const players = usePlayers(); const V = useValues();
   const evs = (moves.data?.events ?? []).filter((e) => e.kind === 'expansion');
@@ -845,7 +845,7 @@ function ExpansionDraft() {
   const tot = (pid: string, to: number, e: MoveEvent) => production(moves.data!.wr, pid, to, e);
   return (
     <section>
-      <div className="sechead"><h2>2026 expansion draft</h2><span className="eyebrow">Colin · Curtis & Josiah · Creighton</span></div>
+      <div className="sechead"><h2>2026 supplemental draft</h2><span className="eyebrow">Colin · Curtis & Josiah · Creighton</span></div>
       <p className="muted small" style={{ marginTop: 0 }}>Held in person in February 2026 to stock the three new teams; the commissioner entered the picks in Sleeper afterward. The order below is the order they were entered, which may not be the order they were picked.</p>
       <DataTable rows={rows} rowKey={(r) => r.e.id + r.pid} cols={[
         { key: 'n', label: '#', num: true, value: (r) => rows.indexOf(r) + 1 },

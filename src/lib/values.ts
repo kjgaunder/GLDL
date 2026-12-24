@@ -63,7 +63,7 @@ export function playerValues(players: Record<string, SPlayer>, cur: SStatLine[] 
 
 /** Value by overall pick number, learned from GLDL's own drafts: what players taken near that pick are worth now. */
 export function pickCurve(events: MoveEvent[], vals: Map<string, PVal>, picksPerRound = 10, rounds = 7) {
-  const drafts = events.filter((e) => e.kind === 'draft' && e.draft && e.draft.round > 0); // supplemental picks aren't graded
+  const drafts = events.filter((e) => e.kind === 'draft' && e.draft && e.draft.round > 0); // compensation picks aren't graded
   const byPick = new Map<number, number[]>();
   for (const e of drafts) { const v = vals.get(e.legs[0].asset.slice(7))?.value ?? 0; const n = e.draft!.n; byPick.set(n, [...(byPick.get(n) ?? []), v]); }
   const total = picksPerRound * rounds;

@@ -44,7 +44,6 @@ export default function PlayersHub() {
           </Link>); })}</div>}
         {q.trim().length >= 2 && findRookies(q).slice(0, 5).map((p) => <Link key={p.name} to={prospectHref(p.name)} className="sbs-p"><span><span className={`pos ${p.pos}`}>{p.pos}</span> {p.name} <span className="muted" style={{ fontSize: 12 }}>{p.school}</span></span><span className="muted" style={{ fontSize: 12.5 }}>2027 rookie</span></Link>)}
       </div>
-      {q.trim().length < 2 && <ProspectStrip max={3} />}
       <PlayersForYou />
       <section>
         <div className="sechead"><h2>Top 10 on GLDL rosters</h2><Link to="/players/values" className="eyebrow">Full rankings ›</Link></div>
@@ -63,6 +62,7 @@ export default function PlayersHub() {
         )}
         <ValueNote />
       </section>
+      {q.trim().length < 2 && <ProspectStrip max={3} />}
     </>
   );
 }

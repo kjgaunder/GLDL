@@ -67,7 +67,6 @@ export default function ValuesPage() {
     <>
       <div className="pagehead"><div><div className="eyebrow">Values · model {MODEL.version}</div><h1>Player values</h1></div><DataStatus states={states} /></div>
       {bar}
-      {part === 'list' && !ql0(q) && pos !== 'K' && pos !== 'DEF' && page === 1 && <ProspectStrip pos={pos === 'ALL' ? 'All' : pos} max={3} />}
       {part === 'list' && <><div className="vf">
         <input type="search" placeholder="Search any player" aria-label="Search players" value={q} onChange={(e) => setQ(e.target.value)} />
         <span className="seg" role="tablist" aria-label="Rating">{(['trade', 'win', 'dyn'] as Rating[]).map((r) => <button key={r} type="button" role="tab" aria-selected={rating === r} className={rating === r ? 'on' : ''} onClick={() => set('r', r, 'trade')}>{RLABEL[r]}</button>)}</span>
@@ -105,6 +104,7 @@ export default function ValuesPage() {
             <span className="mono" style={{ alignSelf: 'center' }}>{pg} / {pages}</span>
             <button className="chip" disabled={pg >= pages} onClick={() => set('page', String(pg + 1), '1')}>Next ›</button>
           </div></>}
+          {part === 'list' && !ql0(q) && pos !== 'K' && pos !== 'DEF' && page === 1 && <ProspectStrip pos={pos === 'ALL' ? 'All' : pos} max={3} />}
           {part === 'teams' && <TeamValues />}
           {part === 'top' && <TopRatings nm={nm} team={(pid) => team(ownerOf.get(pid))} />}
           {part === 'list' && official && <Diagnostics vals={vals} nm={nm} players={players.data!} />}

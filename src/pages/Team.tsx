@@ -42,7 +42,7 @@ import { DraftCapital, FutureOutlook, PositionStrength, RosterConstruction, Scor
 import { TeamForm } from '../components/FormStrip';
 import { ManagerShelf, TeamShelf } from '../components/Badges';
 
-const KIND: Record<string, string> = { trade: 'Trade', waiver: 'Waiver claim', free_agent: 'Free agent', commissioner: 'Commissioner move', expansion_cut: '2026 expansion roster cut', offseason_cut: '2026 offseason cut (keeper cutdown and expansion)', draft: 'Draft', admin_pick: 'Administrative change', expansion: 'Expansion draft (Feb 2026)' };
+const KIND: Record<string, string> = { trade: 'Trade', waiver: 'Waiver claim', free_agent: 'Free agent', commissioner: 'Commissioner move', expansion_cut: '2026 expansion roster cut', offseason_cut: '2026 offseason cut (keeper cutdown and expansion)', draft: 'Draft', admin_pick: 'Administrative change', expansion: 'Supplemental draft (Feb 2026)' };
 
 /** How a player came to this roster: latest add to it, or the 2021 startup roster as seen in 2022 Week 1. */
 export function acquisition(pid: string, t: Team, events: MoveEvent[] | undefined, wr: WeekRoster[] | undefined, seasons: SeasonData[]) {
@@ -51,7 +51,7 @@ export function acquisition(pid: string, t: Team, events: MoveEvent[] | undefine
   const ev = [...(events ?? [])].reverse().find((e) => e.season <= t.season && e.legs.some((l) => l.asset === `player:${pid}` && mine(e.season, l.to)));
   if (ev) {
     if (ev.kind === 'import') return { label: 'Original roster', sub: '2021 startup · imported Jul 5, 2022', order: 202100 };
-    if (ev.kind === 'expansion') return { label: 'Expansion draft', sub: 'Feb 2026 · held in person', order: 202600 };
+    if (ev.kind === 'expansion') return { label: 'Supplemental draft', sub: 'Feb 2026 · held in person', order: 202600 };
     const d = ev.kind === 'draft' && ev.draft ? ` ${pickLabel(ev.draft)}` : '';
     return { label: `${KIND[ev.kind] ?? ev.kind}${d}`, sub: `${ev.season}${ev.kind === 'draft' ? '' : ` · Wk ${ev.leg}`}`, id: ev.kind === 'trade' ? ev.id : undefined, order: Number(ev.season) * 100 + ev.leg };
   }

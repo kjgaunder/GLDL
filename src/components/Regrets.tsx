@@ -18,7 +18,7 @@ const PART = ['Value lost', 'Points lost', 'Damage done', 'Could be seen'], MAX 
 /** The sentence that says what happened. */
 export function regretLine(x: Regret, name: (p: string) => string): string {
   const who = mShort(x.m), W = pw(x.pid), end = [x.titles.length ? `won ${x.titles.length === 1 ? `the ${x.titles[0].season} title` : `${x.titles.length} titles`} elsewhere` : '', x.vs.outs ? `knocked ${who} out of the playoffs${x.vs.outs > 1 ? ` ${x.vs.outs === 2 ? 'twice' : `${x.vs.outs} times`}` : ''}` : ''].filter(Boolean).join(' and ');
-  const start = x.type === 'draft' ? `${who} passed on ${W.him} at ${x.label} in ${x.season}` : x.type === 'wire' ? `${who} added ${x.instead.assets[0] ? name(x.instead.assets[0].slice(7)) : 'someone else'} while ${W.he} was a free agent` : x.type === 'trade' ? `${who} traded ${W.him} away in ${x.season}` : x.type === 'expansion' ? `The expansion draft took ${W.him} from ${who}` : `${who} cut ${W.him} in ${x.season}`;
+  const start = x.type === 'draft' ? `${who} passed on ${W.him} at ${x.label} in ${x.season}` : x.type === 'wire' ? `${who} added ${x.instead.assets[0] ? name(x.instead.assets[0].slice(7)) : 'someone else'} while ${W.he} was a free agent` : x.type === 'trade' ? `${who} traded ${W.him} away in ${x.season}` : x.type === 'expansion' ? `The supplemental draft took ${W.him} from ${who}` : `${who} cut ${W.him} in ${x.season}`;
   return `${dot(start)}${x.after >= 40 ? ` ${W.He} has started for ${n0(x.after)} points on other GLDL teams since${end ? `, ${end.startsWith('won') ? end : `and ${end}`}` : ''}.` : end ? ` ${W.He} ${end}.` : ''}`;
 }
 export function RegretCard({ x, showWho, open: o0 }: { x: Regret; showWho?: boolean; open?: boolean }) {

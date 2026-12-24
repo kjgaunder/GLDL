@@ -102,7 +102,7 @@ function Card({ f, m, name }: { f: GmFile; m: string; name: (p: string) => strin
       <details className="emb-how"><summary>How the grades work</summary>
         <p className="small">Every grade is half how the choices looked on the day and half how they turned out, each measured against all {f.managers.length} managers in GLDL history. The line in the middle of a bar is the average; blue to the right is better, orange to the left is worse. A B is average, and each full step above or below is about two thirds of a standard deviation.</p>
         <dl className="gmc-how">{GRADES.map((k) => <div key={k}><dt>{GRADE_NAME[k]} <span className="muted">{Math.round(WEIGHT[k] * 100)}% of the overall grade</span></dt><dd><b>On the day:</b> {GRADE_HOW[k].looked}. <b>Turned out:</b> {GRADE_HOW[k].turned}.</dd></div>)}</dl>
-        <p className="small">Left out: commissioner fixes, a cut undone within three days, the 2025 roster released when its manager left, the 2026 supplemental picks, and players taken in the expansion draft.</p>
+        <p className="small">Left out: commissioner fixes, a cut undone within three days, the 2025 roster released when its manager left, the 2026 compensation picks, and players taken in the supplemental draft.</p>
       </details>
     </>
   );
@@ -242,7 +242,7 @@ const cutWhy = (x: Exit, name: (p: string) => string) => {
   if (x.next) bits.push(`${mShort(x.next.m)} had him next.`);
   return bits.join(' ');
 };
-const KIND: Record<Exit['kind'], string> = { cut: 'Cut', keeper: 'Cut before the draft', forced: 'Cut for the expansion', expansion: 'Taken in the expansion draft', trade: 'Traded' };
+const KIND: Record<Exit['kind'], string> = { cut: 'Cut', keeper: 'Cut before the draft', forced: 'Cut for the expansion', expansion: 'Taken in the supplemental draft', trade: 'Traded' };
 function Cuts({ f, m, name }: { f: GmFile; m: string; name: (p: string) => string }) {
   const [fl, setFl] = useState<Fl>('all'), [n, setN] = useState(10), list = mine(f.exits, m).filter((x) => x.kind !== 'trade').sort((a, b) => b.since - a.since), shown = list.filter((x) => keepFl(x.call, fl)); if (!list.length) return <div className="card empty">No cuts that mattered yet.</div>;
   return (

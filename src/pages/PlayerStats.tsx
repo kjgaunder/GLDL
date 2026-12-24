@@ -89,7 +89,6 @@ export default function PlayerStats() {
           <input type="search" placeholder="Find a player" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1, minWidth: 140 }} />
         </div>
       </div>
-      {who !== 'rostered' && <ProspectStrip pos={pos} q={q} max={q ? 6 : 4} />}
       {weeks.loading && !weeks.data ? <Skeleton rows={8} /> : (
         <>
         <div className="chips seg2" role="radiogroup" aria-label="View" style={{ margin: '0 0 8px' }}><button role="radio" aria-checked={view === 'stats'} className={`chip ${view === 'stats' ? 'on' : ''}`} onClick={() => setView('stats')}>Production</button><button role="radio" aria-checked={view === 'values'} className={`chip ${view === 'values' ? 'on' : ''}`} onClick={() => setView('values')}>Trade value</button></div>
@@ -122,6 +121,8 @@ export default function PlayerStats() {
         ]} />
         </>
       )}
+      {/* next season's rookies sit under the table, not above it (Kyle, Dec 24, 2026) */}
+      {who !== 'rostered' && <ProspectStrip pos={pos} q={q} max={q ? 6 : 4} />}
       <p className="muted small">From Sleeper’s weekly stat lines, scored with GLDL settings. “Last N” counts the games he played, skipping byes and missed games. Colours go by his per-game numbers for his position: deep green a big number, red a poor one. Shares: <Link to="/players/stats?tab=share">Target & touch share</Link>. The Values view shows the same players by trade value; tiers, team totals and risers are on <Link to="/players/values">Values</Link>.</p>
     </>
   );

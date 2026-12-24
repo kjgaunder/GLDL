@@ -12,7 +12,7 @@ import { isPick, type MoveEvent } from './moves';
 import { gameHref } from './games';
 
 export type RegretType = 'draft' | 'trade' | 'cut' | 'keeper' | 'expansion' | 'wire';
-export const REGRET_TYPE: Record<RegretType, string> = { draft: 'Passed over in the draft', trade: 'Traded away', cut: 'Cut', keeper: 'Cut before a draft', expansion: 'Lost in the expansion draft', wire: 'Left on waivers' };
+export const REGRET_TYPE: Record<RegretType, string> = { draft: 'Passed over in the draft', trade: 'Traded away', cut: 'Cut', keeper: 'Cut before a draft', expansion: 'Lost in the supplemental draft', wire: 'Left on waivers' };
 export interface Regret {
   id: string; type: RegretType; m: string; season: string; leg: number; ts: number; pid: string; /** the draft pick, for a pass */ label?: string;
   then: number; since: number; peak: number; peakTs: number; now: number; /** started points for this manager before, and in other GLDL lineups after */ before: number; after: number; /** points over a replacement since, in every NFL game */ par: number;

@@ -3972,3 +3972,4 @@ h1 .kit-art, h3 .kit-art { margin-right: 6px; vertical-align: -0.2em; } .eyebrow
 .riv-mark { display: block; width: min(124px, 30vw); margin: 4px 0 8px; color: #fff; } .riv-mark svg { display: block; width: 100%; height: auto; }
 .riv-helmets .tb.lg { margin: 4px 0 8px; }
 .hof-banner { flex: none; width: 156px; max-width: 42%; } .hof-banner .banner { display: block; } .banner.open .banner-cloth { opacity: .55; }
+.rk-strip, .rk-off { margin-top: 14px; }

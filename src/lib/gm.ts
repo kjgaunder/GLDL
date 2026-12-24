@@ -125,7 +125,7 @@ export function tradeCalls(G: GmIn, T: GmTools): TradeSide[] {
   return out;
 }
 
-/** Every player who left a roster by a manager's own choice (cut or traded), and the ones taken in the expansion draft.
+/** Every player who left a roster by a manager's own choice (cut or traded), and the ones taken in the supplemental draft.
  *  Left out: commissioner fixes, a cut undone within three days, the 2025 roster released when its manager left, and small
  *  names that never came to anything. */
 export function exits(G: GmIn, T: GmTools): Exit[] {
@@ -154,7 +154,7 @@ export function exits(G: GmIn, T: GmTools): Exit[] {
         else if (then >= 500 && gap >= 350) { call = right ? 'fair' : 'questionable'; why = `Worth ${fmt(then)} that day, more than a player who stayed (${fmt(kept!.then)})${right ? ', but that one has been worth more since' : ''}.${must}`; }
         else if (pk.v >= then + 1500 || par >= 80) { call = 'hindsight'; why = (then ? `Worth only ${fmt(then)} that day; nobody was asking for him yet.` : 'Not on the market’s list that day; nobody was asking for him yet.') + must; }
         else why = 'Little value then or since.' + must;
-      } else if (kind === 'expansion') why = 'Taken by a new team in the 2026 expansion draft.';
+      } else if (kind === 'expansion') why = 'Taken by a new team in the 2026 supplemental draft.';
       out.push({ id: e.id, kind, season: e.season, leg: e.leg, ts: e.ts, m, rid, pid, then, since, peak: pk.v, peakTs: pk.ts, now: G.book.at(pid, G.now), before: T.startedBy(pid, 0, e.ts, (w) => T.mgr(w.season, w.roster) === m), after: par, kept, ...(hurt ? { hurt: true as const } : {}), next: taker?.m ? taker : null, call, why });
     }
   }
