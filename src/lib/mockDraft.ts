@@ -106,6 +106,11 @@ export function cpuPick(pool: PoolPlayer[], taken: Set<string>, has: TeamCount, 
   const any = ok.length ? ok : pool.filter((p) => !taken.has(p.id) && room(p));
   if (!any.length) return null;
   const adj = (p: PoolPlayer) => p.value * (p.pos === 'QB' && has.QB < 3 ? 1.12 : 1);
+  // the class's No. 1 prospect never falls (Kyle, Dec 24, 2026: "even in full chaos Smith is getting taken first"): while
+  // he is there and nobody left is worth more, the team on the clock takes him, whatever the surprise setting and
+  // whatever it needs at quarterback
+  const one = any.find((p) => p.rookie && p.rank === 1);
+  if (one && !any.some((p) => p.value > one.value)) return one;
   const board = [...any].sort((a, b) => adj(b) - adj(a)), top = board.slice(0, 3), lv = level(surprises);
   if (!lv || top.length === 1) return top[0];
   const x = rng();

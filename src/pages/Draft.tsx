@@ -57,7 +57,7 @@ export default function Draft() {
 
   return (
     <>
-      {stage && <LotteryStage results={stage.results} title={stage.title} label={label} onClose={() => setStage(null)} />}
+      {stage && <LotteryStage results={stage.results} title={stage.title} label={label} people={(id) => cur?.teams.find((t) => teamIdFor(t.people) === id)?.people ?? []} onClose={() => setStage(null)} />}
       <div className="pagehead"><div><div className="eyebrow">Draft Central</div><h1>{dc ? `${dc.draftSeason} draft` : 'Draft'}</h1></div><DataStatus states={[current]} /></div>
       {tabBar}
       <div className={tab === 'hub' ? 'grid g2' : undefined}>

@@ -158,7 +158,9 @@ describe('mock draft screen', () => {
     await waitFor(() => expect(screen.getByLabelText(/^Grade [A-F]$/)).toBeTruthy());
     expect(screen.getByText(/than those slots would usually get here/)).toBeTruthy();
     expect(screen.getAllByText(/Estimates/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/Full board \(20 of 20 picks\)/)).toBeTruthy();
+    // every pick is listed once the draft is over: 20 rows, each with the player and who took him
+    expect(screen.getByText('Every pick')).toBeTruthy();
+    expect(document.querySelectorAll('.md-pk').length).toBe(20); expect(document.querySelectorAll('.md-pk.open').length).toBe(0);
   });
 
   it('always puts the likely cuts and current free agents in the pool with the prospects, and can show each group', async () => {

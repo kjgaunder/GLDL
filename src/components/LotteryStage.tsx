@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { usePrefersReducedMotion } from '../lib/hooks';
 import type { DrawResult } from '../lib/lottery';
-import { LotteryBall } from './art';
+import { shortTeam } from '../lib/model';
+import { addBall, drain, ease, exitPoint, hold, makeMachine, nearestBall, PACE, step, type Machine } from '../lib/lotteryMachine';
+import { TeamMarkArt, hasTeamMark } from './art';
+import { initials, TeamBadge, teamColor, teamInk } from './kit';
 
 /** Tiny WebAudio kit: drumroll, hit, whoosh. Built in code, no files, nothing loaded from elsewhere. */
 function useSound(muted: boolean) {
@@ -49,43 +52,128 @@ function useSound(muted: boolean) {
   return { drumroll, hit, tick };
 }
 
-const LINES = ['Somebody’s offseason is about to get better.', 'Ping-pong balls do not care about your feelings.', 'Entries were counted. Twice.', 'Results are final. Complaints are not.'];
+/** One lottery pick as the machine sees it: whose balls, how many, and what they look like. */
+interface Entry { id: string; team: string; from: string; people: string[]; n: number; color: string; ring: string | null; ink: string }
+
+/** Draw the machine: tube, glass, balls, base. Sizes come from the canvas; colours from the teams. */
+function paint(ctx: CanvasRenderingContext2D, W: number, m: Machine, E: Entry[], glow: number) {
+  const tubeH = W * 0.16, Rp = W * 0.44, cx = W / 2, cy = tubeH + Rp, rp = m.r * Rp, H = W * 1.12;
+  ctx.clearRect(0, 0, W, H);
+  // base
+  ctx.fillStyle = 'rgba(255,255,255,.10)'; ctx.beginPath(); ctx.moveTo(cx - Rp * 0.42, cy + Rp * 0.9); ctx.lineTo(cx + Rp * 0.42, cy + Rp * 0.9); ctx.lineTo(cx + Rp * 0.62, H - W * 0.03); ctx.lineTo(cx - Rp * 0.62, H - W * 0.03); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(cx - Rp * 0.78, H - W * 0.03, Rp * 1.56, W * 0.022);
+  // tube
+  const tw = rp * 1.45;
+  ctx.fillStyle = 'rgba(255,255,255,.06)'; ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = Math.max(1.5, W * 0.006);
+  ctx.beginPath(); ctx.rect(cx - tw, W * 0.01, tw * 2, tubeH + rp * 0.6); ctx.fill(); ctx.stroke();
+  // glass
+  const g = ctx.createRadialGradient(cx - Rp * 0.3, cy - Rp * 0.35, Rp * 0.1, cx, cy, Rp);
+  g.addColorStop(0, 'rgba(255,255,255,.13)'); g.addColorStop(1, 'rgba(255,255,255,.03)');
+  ctx.fillStyle = '#0c0d10'; ctx.beginPath(); ctx.arc(cx, cy, Rp, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, Rp, 0, Math.PI * 2); ctx.fill();
+  // balls (drawn inside the glass; one on its way up the tube is drawn over it)
+  const ball = (x: number, y: number, e: Entry, alpha: number) => {
+    const px = cx + x * Rp, py = cy + y * Rp;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = e.color; ctx.beginPath(); ctx.arc(px, py, rp, 0, Math.PI * 2); ctx.fill();
+    if (e.ring) { ctx.strokeStyle = e.ring; ctx.lineWidth = rp * 0.26; ctx.beginPath(); ctx.arc(px, py, rp * 0.5, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = Math.max(1, rp * 0.1); ctx.beginPath(); ctx.arc(px, py, rp - ctx.lineWidth / 2, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,.42)'; ctx.beginPath(); ctx.arc(px - rp * 0.34, py - rp * 0.36, rp * 0.26, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+  };
+  ctx.save(); ctx.beginPath(); ctx.rect(0, cy - Rp, W, H); ctx.clip(); // draining balls fall out through the floor
+  for (const b of m.balls) if (b.state === 'in' || b.state === 'drain') ball(b.x, b.y, E[b.pick], b.alpha);
+  ctx.restore();
+  for (const b of m.balls) if (b.state === 'held') ball(b.x, b.y, E[b.pick], 1);
+  // the glass edge and its shine, over the balls
+  ctx.strokeStyle = glow > 0 ? `rgba(255,255,255,${0.6 + 0.4 * glow})` : 'rgba(255,255,255,.6)'; ctx.lineWidth = Math.max(2, W * 0.009);
+  ctx.beginPath(); ctx.arc(cx, cy, Rp, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.lineWidth = Math.max(2, W * 0.012); ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(cx, cy, Rp * 0.86, Math.PI * 1.12, Math.PI * 1.38); ctx.stroke();
+}
+
+type Phase = 'load' | 'ready' | 'mix' | 'pull' | 'tube' | 'show' | 'done';
 
 /**
- * Full-screen reveal. The results are fixed before it opens; this only presents them, 1.04 first.
- * Each pick is now a small show (4.3): a drum spins through ticket numbers and slows onto the ticket that was really
- * drawn, a beat, then the names still in the drum roll past until the envelope opens. The spinning numbers and names
- * are decoration; where they stop is the saved result. Nothing here draws, redraws or changes anything.
- * Reduced motion: no countdown, drum or flips, everything visible at once.
+ * Full-screen reveal as a lottery machine (4.4.2). The results are fixed before it opens; this only acts them out,
+ * last pick first: every pick still unrevealed has one ball in the drum per entry, in its owner's colour; the blower
+ * mixes them, one ball goes up the tube, and the pick is its team's. That team's other balls then fall out. The final
+ * draw is for 1.01, and the team left takes 1.02. Which ball comes out is the saved result, never the animation.
+ * Reduced motion: no machine; the four picks are simply listed.
  */
-export const PACE = { count: 1200, ticket: 4200, beat: 1400, names: 3600, lastNames: 6000, glow: 2600 };
-/** When the drum shows its next number: quick at first, then slower and slower until it stops at `total` ms. */
-export function spinTimes(total: number, first = 70, grow = 1.13): number[] {
-  const out: number[] = []; let t = 0, step = first;
-  while (t < total - 500) { out.push(Math.round(t)); t += step; step *= grow; }
-  return out;
-}
-export function LotteryStage({ results, label, title, onClose }: { results: DrawResult[]; label: (team: string) => string; title: string; onClose: () => void }) {
+export function LotteryStage({ results, label, people, title, onClose }: { results: DrawResult[]; label: (team: string) => string; people?: (team: string) => string[]; title: string; onClose: () => void }) {
   const reduce = usePrefersReducedMotion();
-  const order = [...results].reverse();
+  const order = [...results].reverse(), n = order.length;
+  const ppl = (t: string) => people?.(t) ?? [];
+  const short = (t: string) => { const p = ppl(t); return p.length ? shortTeam(p as never) : label(t); };
+  // the picks in the drum, most balls first
+  const [E] = useState<Entry[]>(() => results.map((r) => ({ id: r.pick_id, team: r.current_team, from: r.original_team, people: ppl(r.current_team), n: r.entries, color: teamColor(ppl(r.current_team).length ? ppl(r.current_team) : [r.current_team]), ring: r.current_team !== r.original_team ? teamColor(ppl(r.original_team).length ? ppl(r.original_team) : [r.original_team]) : null, ink: teamInk(ppl(r.current_team).length ? ppl(r.current_team) : [r.current_team]) })).sort((a, b) => b.n - a.n));
+  const idx = (r: DrawResult) => E.findIndex((e) => e.id === r.pick_id);
+  const total = E.reduce((s, e) => s + e.n, 0);
   const [muted, setMuted] = useState(() => { try { return localStorage.getItem('gldl.mute') === '1'; } catch { return false; } });
-  const [count, setCount] = useState<number | null>(reduce ? null : 3);
-  const [open, setOpen] = useState(reduce ? order.length : 0);
-  const [rolling, setRolling] = useState(false);
-  const [phase, setPhase] = useState<'tickets' | 'beat' | 'names' | null>(null), [spin, setSpin] = useState(0), [who, setWho] = useState(''), [fresh, setFresh] = useState(-1);
-  const [line] = useState(() => LINES[Math.floor(Math.random() * LINES.length)]);
+  const [open, setOpen] = useState(reduce ? n : 0);
+  const [phase, setPhase] = useState<Phase>(reduce ? 'done' : 'load');
+  const [loaded, setLoaded] = useState(reduce ? E.length : 0);
+  const [shown, setShown] = useState<DrawResult | null>(null);
   const snd = useSound(muted);
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const later = (fn: () => void, ms: number) => timers.current.push(setTimeout(fn, ms));
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const S = useRef({ phase: (reduce ? 'done' : 'load') as Phase, t0: 0, open: 0, held: -1, fx: 0, fy: 0, spawned: 0, glow: 0, m: makeMachine(total) });
+  const go = (p: Phase, now: number) => { S.current.phase = p; S.current.t0 = now; setPhase(p); };
 
   useEffect(() => {
     if (reduce) return;
-    later(() => { setCount(2); snd.tick(); }, PACE.count); snd.tick();
-    later(() => { setCount(1); snd.tick(); }, PACE.count * 2);
-    later(() => { setCount(null); }, PACE.count * 3);
-    return () => timers.current.forEach(clearTimeout);
+    const cv = canvas.current; let ctx: CanvasRenderingContext2D | null = null;
+    try { ctx = cv?.getContext('2d') ?? null; } catch { ctx = null; }
+    let raf = 0, last = 0, W = 0;
+    const size = () => { if (!cv) return; const w = cv.clientWidth, d = Math.min(3, window.devicePixelRatio || 1); W = w; cv.width = Math.round(w * d); cv.height = Math.round(w * 1.12 * d); ctx?.setTransform(d, 0, 0, d, 0, 0); };
+    size(); window.addEventListener('resize', size);
+    const rng = Math.random;
+    const frame = (now: number) => {
+      raf = requestAnimationFrame(frame);
+      const st = S.current, m = st.m; if (!last) { last = now; st.t0 = now; }
+      if (!(st.t0 >= 0)) st.t0 = now; // a phase started by a tap begins on the next frame, on the frames' own clock
+      const dt = Math.min(0.034, (now - last) / 1000); last = now; const el = now - st.t0;
+      let blow = 0;
+      if (st.phase === 'load') {
+        // the drum fills one team at a time, so everyone sees how many balls each pick has
+        const k = Math.min(E.length - 1, Math.floor(el / PACE.load)), want = Math.min(total, Math.round(E.slice(0, k).reduce((s, e) => s + e.n, 0) + E[k].n * Math.min(1, (el - k * PACE.load) / (PACE.load * 0.8))));
+        while (st.spawned < want) { let c = st.spawned, p = 0; while (c >= E[p].n) { c -= E[p].n; p++; } addBall(m, p, rng); st.spawned++; if (st.spawned % 3 === 0) snd.tick(); }
+        setLoaded((v) => (v === k + 1 ? v : k + 1));
+        if (el > PACE.load * E.length + 900) go('ready', now);
+      } else if (st.phase === 'mix') {
+        const last2 = st.open >= n - 2, len = last2 ? PACE.lastMix : PACE.mix;
+        blow = Math.min(1, el / 500);
+        if (el >= len) {
+          // the saved result decides which pick's ball goes up: the pick being revealed, or 1.01 on the final draw
+          const win = last2 ? order[n - 1] : order[st.open], i = nearestBall(m, idx(win));
+          st.held = i; if (i >= 0) { st.fx = m.balls[i].x; st.fy = m.balls[i].y; hold(m, i); }
+          go('pull', now);
+        }
+      } else if (st.phase === 'pull') {
+        blow = 1; const b = m.balls[st.held], e = exitPoint(m), t = ease(el / PACE.pull);
+        if (b) { b.x = st.fx + (e.x - st.fx) * t; b.y = st.fy + (e.y - st.fy) * t; }
+        if (el >= PACE.pull) go('tube', now);
+      } else if (st.phase === 'tube') {
+        const b = m.balls[st.held], e = exitPoint(m), t = ease(el / PACE.tube); blow = 1 - 0.8 * t;
+        if (b) { b.x = 0; b.y = e.y - t * 0.3; }
+        if (el >= PACE.tube) {
+          const last2 = st.open >= n - 2, win = last2 ? order[n - 1] : order[st.open];
+          if (b) b.state = 'gone';
+          if (last2) E.forEach((_, p) => drain(m, p)); else drain(m, idx(win));
+          st.open = last2 ? n : st.open + 1; st.glow = 1;
+          setOpen(st.open); setShown(win); snd.hit(last2); go('show', now);
+        }
+      } else if (st.phase === 'show') {
+        st.glow = Math.max(0, 1 - el / 900);
+        if (el >= PACE.show) { if (st.open >= n) go('done', now); else { setShown(null); go('ready', now); } }
+      }
+      step(m, dt, blow, rng);
+      if (ctx && W) paint(ctx, W, m, E, st.glow);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', size); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [reduce]);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); next(); } };
     window.addEventListener('keydown', esc); document.body.style.overflow = 'hidden';
@@ -93,69 +181,54 @@ export function LotteryStage({ results, label, title, onClose }: { results: Draw
   });
   useEffect(() => { try { localStorage.setItem('gldl.mute', muted ? '1' : '0'); } catch { /* storage blocked */ } }, [muted]);
 
+  const last2 = open >= n - 2 && n >= 2;
   const next = () => {
-    if (count != null || rolling || open >= order.length) return;
-    // the top two open together: 1.02 and 1.01 are revealed in the same moment
-    const last = open >= order.length - 2, r = order[open], left = order.slice(open).map((x) => label(x.current_team));
-    if (reduce) { setOpen(last ? order.length : open + 1); return; }
-    setRolling(true); setPhase('tickets'); setSpin(1 + Math.floor(Math.random() * r.pool_total)); snd.drumroll(PACE.ticket / 1000);
-    for (const t of spinTimes(PACE.ticket)) later(() => { setSpin(1 + Math.floor(Math.random() * r.pool_total)); if (t > PACE.ticket * 0.45) snd.tick(); }, t);
-    later(() => { setSpin(r.ticket); setPhase('beat'); snd.hit(false); }, PACE.ticket); // the drum stops on the ticket that was really drawn
-    const n0 = PACE.ticket + PACE.beat, nLen = last ? PACE.lastNames : PACE.names;
-    later(() => { setPhase('names'); setWho(left[0]); snd.drumroll(nLen / 1000); }, n0);
-    spinTimes(nLen, 110, 1.1).forEach((t, i) => later(() => { setWho(left[(i + 1) % left.length]); if (t > nLen * 0.5) snd.tick(); }, n0 + t));
-    later(() => {
-      const to = last ? order.length : open + 1;
-      setOpen(to); setRolling(false); setPhase(null); setFresh(open); snd.hit(last);
-      later(() => setFresh(-1), PACE.glow);
-      later(() => document.querySelector('.stage .env.fresh')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
-    }, n0 + nLen);
+    if (S.current.phase !== 'ready' || open >= n) return;
+    setShown(null); snd.drumroll((last2 ? PACE.lastMix : PACE.mix) / 1000); go('mix', -1);
   };
-  const done = open >= order.length;
+  const done = phase === 'done' || open >= n;
+  const busy = phase === 'mix' || phase === 'pull' || phase === 'tube' || phase === 'show';
+  const stillIn = new Set(order.slice(open).map((r) => r.pick_id));
+  const said = phase === 'load' ? (loaded > 0 ? `Loading the drum: ${short(E[loaded - 1].team)}, ${E[loaded - 1].n} balls` : 'Loading the drum')
+    : phase === 'ready' ? `${E.filter((e) => stillIn.has(e.id)).reduce((s, e) => s + e.n, 0)} balls in the drum, one for every entry`
+      : busy && !shown ? (last2 ? 'Last draw: this ball wins 1.01' : `Drawing for pick ${order[open]?.slot ?? ''}`)
+        : done ? 'That’s the top four.' : '\u00a0';
+  const bySlot = [...results].sort((a, b) => a.slot.localeCompare(b.slot));
+  const revealed = (r: DrawResult) => order.indexOf(r) < open;
+  const mark = (t: string, cls: string) => { const p = ppl(t); return <span className={cls}>{hasTeamMark(p) ? <TeamMarkArt people={p} /> : <b>{initials(p.length ? p : [t])}</b>}</span>; };
 
   return createPortal(
-    <div className="stage" role="dialog" aria-modal="true" aria-label={title}>
+    <div className="stage lm" role="dialog" aria-modal="true" aria-label={title}>
       <div className="stage-tools">
-        <button onClick={() => setMuted((m) => !m)} aria-pressed={muted}>{muted ? 'Sound off' : 'Sound on'}</button>
+        <button onClick={() => setMuted((v) => !v)} aria-pressed={muted}>{muted ? 'Sound off' : 'Sound on'}</button>
         <button onClick={onClose}>Close</button>
       </div>
-      <div className="eyebrow" style={{ color: 'var(--gold)', letterSpacing: '.2em' }}>GLDL draft lottery</div>
+      <div className="eyebrow lm-eye">GLDL draft lottery</div>
       <h1>{title}</h1>
-      {count != null ? <div key={count} className="count" aria-live="assertive">{count}</div> : (
-        <>
-          <div className="muted" style={{ color: '#c9d6e2', marginTop: -6, textAlign: 'center' }}>{done ? 'That’s the top four.' : line}</div>
-          <div className="envs" aria-live="polite">
-            {order.map((r, i) => (
-              <div key={r.slot} className={`env ${i < open ? 'open' : ''} ${fresh >= 0 && i >= fresh && i < open ? 'fresh' : ''} ${rolling && (i === open || (open >= order.length - 2 && i >= order.length - 2)) ? 'shake' : ''} ${r.slot === '1.01' ? 'top' : ''}`}>
-                <div className="env-in">
-                  <div className="env-f"><LotteryBall size={48} /><div className="mono" style={{ fontSize: 13 }}>Pick {r.slot}</div></div>
-                  <div className="env-b">
-                    <div className="slot"><LotteryBall n={Number(r.slot.split('.')[1]) || null} size={34} /> {r.slot}</div>
-                    <div className="nm">{label(r.current_team)}</div>
-                    {r.current_team !== r.original_team && <div className="via">via {label(r.original_team)}</div>}
-                    <div className="mono" style={{ fontSize: 11, opacity: .7, marginTop: 4 }}>ticket {r.ticket} of {r.pool_total}</div>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-          {phase && (
-            <div className="drum" aria-hidden>
-              <div className="drum-box">
-                <LotteryBall n={phase === 'tickets' ? null : Number(order[open].slot.split('.')[1]) || null} size={76} />
-                <div className="drum-l">{phase === 'names' ? (open >= order.length - 2 ? 'Two envelopes, two teams' : 'That ticket belongs to…') : phase === 'beat' ? `Ticket drawn for pick ${order[open].slot}` : `Drawing for pick ${order[open].slot}`}</div>
-                {phase === 'names' ? <div key={who} className="drum-n nm">{who}</div> : <div className={`drum-n ${phase === 'beat' ? 'stop' : ''}`}>{spin}<small> of {order[open].pool_total}</small></div>}
-                <div className="drum-bar"><i style={{ animationDuration: `${phase === 'names' ? (open >= order.length - 2 ? PACE.lastNames : PACE.names) : phase === 'beat' ? PACE.beat : PACE.ticket}ms` }} key={phase} /></div>
-              </div>
-            </div>
-          )}
-          {done && !reduce && <div className="confetti" aria-hidden>{Array.from({ length: 40 }, (_, i) => <i key={i} style={{ left: `${(i * 37) % 100}%`, animationDelay: `${(i % 10) * 0.12}s`, background: ['#ffbc43', '#f36032', '#8cc3cc', '#007eae', '#fffcf1'][i % 5] }} />)}</div>}
-          <div className="stage-go" style={{ marginTop: 22, display: 'flex', gap: 10 }}>
-            {!done ? <button className="chip on big" onClick={next} disabled={rolling}>{rolling ? 'Opening…' : (open >= order.length - 2 && order.length >= 2 ? `Open picks ${order[order.length - 2].slot} and ${order[order.length - 1].slot}` : `Open pick ${order[open].slot}`)}</button> : <button className="chip on big" onClick={onClose}>Done</button>}
-          </div>
-          <div className="mono" style={{ fontSize: 11, opacity: .55, marginTop: 10 }}>Space or Enter opens the next envelope · Esc closes</div>
-        </>
-      )}
+      <ul className="lm-key" aria-label="Balls in the drum">
+        {E.map((e, i) => <li key={e.id} className={`${!stillIn.has(e.id) ? 'out' : ''} ${phase === 'load' && loaded === i + 1 ? 'on' : ''} ${phase === 'load' && loaded < i + 1 ? 'wait' : ''}`}>
+          <i className="lm-dot" style={{ background: e.color, boxShadow: e.ring ? `inset 0 0 0 4px ${e.color}, inset 0 0 0 8px ${e.ring}` : undefined }} />
+          <span><b>{short(e.team)}</b>{e.team !== e.from && <small>via {short(e.from)}</small>}</span><em>{e.n}</em></li>)}
+      </ul>
+      {!reduce && <div className="lm-box">
+        <canvas ref={canvas} className="lm-cv" aria-hidden="true" />
+        {shown && <div key={shown.slot} className={`lm-big ${shown.slot === '1.01' ? 'top' : ''}`} aria-hidden="true">
+          <div className="lm-ball" style={{ background: `radial-gradient(circle at 32% 28%, #fff 0 6%, ${teamColor(ppl(shown.current_team).length ? ppl(shown.current_team) : [shown.current_team])} 34%)`, color: teamInk(ppl(shown.current_team).length ? ppl(shown.current_team) : [shown.current_team]) }}>{mark(shown.current_team, 'lm-mk')}</div>
+          <div className="lm-call"><b>{shown.slot}</b><span>{label(shown.current_team)}</span>{shown.current_team !== shown.original_team && <small>via {label(shown.original_team)}</small>}</div>
+        </div>}
+      </div>}
+      <div className="lm-say" aria-live="polite">{said}</div>
+      <ol className="lm-slots" aria-live="polite" aria-label="The picks">
+        {bySlot.map((r) => <li key={r.slot} className={`${revealed(r) ? 'in' : ''} ${shown && (shown.slot === r.slot || (open >= n && order.indexOf(r) >= n - 2)) && phase === 'show' ? 'new' : ''} ${r.slot === '1.01' ? 'top' : ''}`}>
+          <i>{r.slot}</i>
+          {revealed(r) ? <><TeamBadge people={ppl(r.current_team)} /><b>{short(r.current_team)}</b>{r.current_team !== r.original_team && <small>via {short(r.original_team)}</small>}</> : <u>?</u>}
+        </li>)}
+      </ol>
+      {done && !reduce && <div className="confetti" aria-hidden>{Array.from({ length: 48 }, (_, i) => <i key={i} style={{ left: `${(i * 37) % 100}%`, animationDelay: `${(i % 10) * 0.12}s`, background: i % 3 === 0 ? '#fff' : E[idx(order[n - 1])]?.color }} />)}</div>}
+      <div className="stage-go lm-go">
+        {!done ? <button className="chip on big" onClick={next} disabled={phase !== 'ready'}>{phase === 'load' ? 'Loading the drum…' : busy ? 'Drawing…' : last2 ? 'Draw for 1.01' : `Draw pick ${order[open].slot}`}</button> : <button className="chip on big" onClick={onClose}>Done</button>}
+      </div>
+      <p className="lm-note">The draw is already saved. The machine replays it, last pick first; the balls are for show.{!reduce && ' Space or Enter draws · Esc closes.'}</p>
     </div>,
     document.body,
   );

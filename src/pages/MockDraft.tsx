@@ -9,7 +9,7 @@ import { teamPeopleLabel, type SeasonData } from '../lib/model';
 import { teamIdFor } from '../lib/backend';
 import { useLeague } from '../lib/context';
 import { whole } from '../lib/format';
-import { Skeleton } from '../components/kit';
+import { Skeleton, TeamBadge } from '../components/kit';
 import { useValues } from './valueData';
 import { PROSPECTS_2027, PROSPECTS_AS_OF, PROSPECTS_CHECKED, PROSPECTS_SOURCES } from '../data/prospects2027';
 import {
@@ -30,6 +30,8 @@ export default function MockDraft({ cur, order, draftSeason, myId, label, projec
   const { nfl } = useLeague();
   const teams = useMemo(() => cur.teams.map((t) => ({ id: teamIdFor(t.people), rid: t.rosterId, name: teamPeopleLabel(t.people) })), [cur]);
   const nameByRid = useMemo(() => new Map(teams.map((t) => [t.rid, t.name])), [teams]);
+  const peopleOf = useMemo(() => new Map(cur.teams.map((t) => [teamIdFor(t.people), t.people as string[]])), [cur]);
+  const [allPicks, setAllPicks] = useState(false);
   const ridOf = (id: string) => teams.find((t) => t.id === id)?.rid;
   const [me, setMe] = useState(myId ?? teams[0]?.id ?? '');
   useEffect(() => { if (myId) setMe(myId); }, [myId]);
@@ -104,11 +106,13 @@ export default function MockDraft({ cur, order, draftSeason, myId, label, projec
   const myPicks = (picks ?? []).filter((p) => p.mine).map((p) => ({ ...p, slot: slots[p.overall - 1], player: byId.get(p.id)! })).filter((p) => p.player);
   const myCount = (() => { const c = { ...base(me) }; for (const p of myPicks) if (p.player.pos in c) c[p.player.pos as keyof TeamCount]++; return c; })();
   const avail = pool.filter((p) => !taken.has(p.id) && (pos === 'All' || p.pos === pos) && (kind === 'all' || kindOf(p) === kind)).sort((a, b) => b.value - a.value || (a.rank ?? 999) - (b.rank ?? 999));
-  const recent = (picks ?? []).slice(-5).reverse();
+  // who took whom: everything from your last pick on (before your first, everything so far), in draft order
+  const lastMine = (picks ?? []).map((p) => p.mine).lastIndexOf(true);
+  const since = (picks ?? []).slice(Math.max(0, lastMine));
   const meName = teams.find((t) => t.id === me)?.name ?? '';
 
   const start = () => {
-    const s = Math.floor(Math.random() * 1e9); setSeed(s); rng.current = seeded(s); setPos('All'); setKind('all'); setPicks([]); setRunning(true);
+    const s = Math.floor(Math.random() * 1e9); setSeed(s); rng.current = seeded(s); setPos('All'); setKind('all'); setAllPicks(false); setPicks([]); setRunning(true);
     // the setup card goes away, so bring the draft room's clock and latest picks into view
     requestAnimationFrame(() => top.current?.scrollIntoView?.({ block: 'start', behavior: fast ? 'auto' : 'smooth' }));
   };
@@ -125,6 +129,27 @@ export default function MockDraft({ cur, order, draftSeason, myId, label, projec
   const myRid = ridOf(me);
   const where = (p: PoolPlayer) => (p.rookie ? p.from : `${p.from} · ${!p.cut ? 'free agent' : p.cutRid === myRid ? 'your likely cut' : `likely cut by ${nameByRid.get(p.cutRid!) ?? 'another team'}`}`);
   const qbOver = myCount.QB >= LIMIT.QB;
+
+  // one row per pick: the number, the team's mark, the player in full, and who took him
+  const row = (s: (typeof slots)[number], newest: boolean) => {
+    const p = picks?.[s.overall - 1], pl = p && byId.get(p.id), mine = s.team === me;
+    return <li key={s.overall} className={`md-pk ${mine ? 'me' : ''} ${pl ? '' : 'open'} ${newest ? 'new' : ''}`}>
+      <b className="md-pk-n">{s.label}</b>
+      <TeamBadge people={peopleOf.get(s.team) ?? []} size="sm" />
+      <span className="md-pk-w">
+        <span className="md-pk-p">{pl ? <><PName p={pl} /> <i>{pl.pos}</i></> : <em>{onClock?.overall === s.overall ? 'On the clock' : 'Still to pick'}</em>}</span>
+        <small>{mine ? 'You' : label(s.team)}{pl?.rookie && pl.rank ? ` · ranked #${pl.rank}` : ''}{p?.passed ? <em className="md-reach"> · {p.passed >= 12 ? 'Way off the board' : 'Reach'}</em> : null}</small>
+      </span>
+    </li>;
+  };
+  const showAll = done || allPicks;
+  const board = picks && <section className="md-picks">
+    <div className="sechead"><h2>{done ? 'Every pick' : showAll ? 'Every pick so far' : lastMine >= 0 ? 'Since your pick' : 'Picks so far'}</h2>
+      {done ? <span className="eyebrow">{slots.length} picks</span> : <button className="chip" aria-pressed={allPicks} onClick={() => setAllPicks((x) => !x)}>{allPicks ? 'Latest only' : `All ${picks.length} ${picks.length === 1 ? 'pick' : 'picks'}`}</button>}</div>
+    {showAll
+      ? Array.from({ length: rounds }, (_, r) => <div key={r} className="md-rd"><h4>Round {r + 1}</h4><ol className="md-pkl">{slots.filter((s) => s.round === r + 1).map((s) => row(s, false))}</ol></div>)
+      : <ol className="md-pkl" aria-label="Latest picks">{since.map((p, i) => row(slots[p.overall - 1], i === since.length - 1 && !p.mine))}</ol>}
+  </section>;
 
   return (
     <div className="md" ref={top}>
@@ -150,7 +175,7 @@ export default function MockDraft({ cur, order, draftSeason, myId, label, projec
           <button aria-pressed={surprises === 0} className={`chip ${surprises === 0 ? 'on' : ''}`} onClick={() => setSurprises(0)}>Follows the board</button>
           <button aria-pressed={surprises === 1} className={`chip ${surprises === 1 ? 'on' : ''}`} onClick={() => setSurprises(1)}>Some surprises</button>
           <button aria-pressed={surprises === 2} className={`chip ${surprises === 2 ? 'on' : ''}`} onClick={() => setSurprises(2)}>Chaos</button></div></div>
-        {surprises === 2 && <p className="small muted" style={{ margin: '-4px 0 8px' }}>Chaos: only about a third of the computer’s picks are the best player on the board. Teams reach a round or two early, fall for one player, and now and then make a pick nobody saw coming. Reaches are marked as they happen.</p>}
+        {surprises === 2 && <p className="small muted" style={{ margin: '-4px 0 8px' }}>Chaos: only about a third of the computer’s picks are the best player on the board. Teams reach a round or two early, fall for one player, and now and then make a pick nobody saw coming. Reaches are marked as they happen. The class’s No. 1 prospect still goes first.</p>}
         <p className="small muted" style={{ margin: '4px 0 10px' }}>{meName} picks at {mineSlots.length ? mineSlots.map((s) => s.label).join(', ') : 'no slot in these rounds'}{projected ? ' (projected order)' : ''}. Each computer team stays inside the 5-QB, 3-kicker and 3-defense limits, counting its likely keepers.</p>
         <button className="btn" onClick={start} disabled={!pool.length}>Start the mock</button>
       </section>}
@@ -165,7 +190,7 @@ export default function MockDraft({ cur, order, draftSeason, myId, label, projec
         </span>
       </div>}
 
-      {picks && !done && recent.length > 0 && <div className="md-feed" aria-label="Latest picks">{recent.map((p) => { const s = slots[p.overall - 1]; const pl = byId.get(p.id); return pl && <div key={p.overall} className={`md-tick ${p.mine ? 'me' : ''}`}><b>{s.label}</b><span><PName p={pl} /></span><small>{pl.pos} · {p.mine ? 'You' : label(s.team)}{p.passed ? <em className="md-reach"> · {p.passed >= 12 ? 'Way off the board' : 'Reach'}</em> : null}</small></div>; })}</div>}
+      {picks && !done && picks.length > 0 && board}
 
       {letter && myPicks.length > 0 && <section className="card pad md-grade">
         <div className="md-letter" aria-label={`Grade ${letter}`}>{letter}</div>
@@ -194,10 +219,7 @@ export default function MockDraft({ cur, order, draftSeason, myId, label, projec
             {!avail.length && <tr><td colSpan={5} className="muted">No players left here.</td></tr>}</tbody></table></div>
       </section>}
 
-      {picks && picks.length > 0 && <details className="card pad md-board" open={done}>
-        <summary>Full board ({picks.length} of {slots.length} picks)</summary>
-        {Array.from({ length: rounds }, (_, r) => <div key={r}><h4>Round {r + 1}</h4><div className="md-grid">{slots.filter((s) => s.round === r + 1).map((s) => { const p = picks[s.overall - 1]; const pl = p && byId.get(p.id); return <div key={s.overall} className={`md-cell ${s.team === me ? 'me' : ''} ${pl ? '' : 'open'}`}><b>{s.label}</b><span>{pl ? pl.name : '—'}</span><small>{pl ? `${pl.pos} · ` : ''}{s.team === me ? 'You' : label(s.team)}</small></div>; })}</div></div>)}
-      </details>}
+      {picks && done && board}
 
       <details className="emb-how md-foot"><summary>Who’s in the pool, and what they’re worth</summary><p className="small muted">
         {source === 'prospects' && <>Prospects: the site’s blend of {PROSPECTS_SOURCES} rookie rankings ({PROSPECTS_AS_OF}). Players who had announced a return to college or a transfer by {PROSPECTS_CHECKED} are left out; underclassmen still deciding choose in January, so the class will change. {curve.basis === 'rank' ? 'Player values didn’t load, so the computer follows the ranking and the grade uses it too.' : `Prospect values (≈) are estimates: the nth-ranked prospect gets ${curve.basis === 'rookies' ? 'today’s value of the nth most valuable player from last year’s rookie class' : 'the value of the nth pick in past GLDL drafts'}.`} </>}

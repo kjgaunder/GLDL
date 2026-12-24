@@ -72,6 +72,16 @@ describe('4.4 mock draft: chaos picks', () => {
     const x = run(2), n = (k: number) => x.filter((v) => v === k).length;
     expect(Math.max(...x)).toBeGreaterThan(12); expect(x.filter((v) => v > 2).length).toBeGreaterThan(80); expect(n(0)).toBeGreaterThan(n(1)); expect(n(0)).toBeLessThan(260);
   });
+  it('the class’s No. 1 prospect never falls, at any setting, even to a team short on quarterbacks', () => {
+    const cls: PoolPlayer[] = [{ id: 'one', name: 'One', pos: 'WR', from: 'X', value: 4276, rookie: true, rank: 1 }, { id: 'qb', name: 'Qb', pos: 'QB', from: 'X', value: 4100, rookie: true, rank: 2 }, ...pool.map((p, i) => ({ ...p, value: 3500 - i * 50, rank: i + 3 }))];
+    for (const lv of [0, 1, 2] as const) { const r = seq(9); for (let i = 0; i < 300; i++) expect(cpuPick(cls, new Set(), { QB: 0, K: 0, DEF: 0 }, 1, 7, lv, r)!.id).toBe('one'); }
+    // once he is gone the surprises are back
+    const r = seq(9), after = new Set<string>(); for (let i = 0; i < 300; i++) after.add(cpuPick(cls, new Set(['one']), { QB: 3, K: 0, DEF: 0 }, 1, 7, 2, r)!.id);
+    expect(after.size).toBeGreaterThan(10);
+    // a veteran worth more than him can still go ahead of him
+    const vet: PoolPlayer = { id: 'vet', name: 'Vet', pos: 'RB', from: 'X', value: 6000, rookie: false };
+    expect(cpuPick([vet, ...cls], new Set(), { QB: 3, K: 0, DEF: 0 }, 1, 7, 0, seq(1))!.id).toBe('vet');
+  });
   it('the old on/off setting still works', () => { expect(pool.indexOf(cpuPick(pool, new Set(), has, 1, 7, false, seq(1))!)).toBe(0); expect(pool.indexOf(cpuPick(pool, new Set(), has, 1, 7, true, seq(1))!)).toBeLessThanOrEqual(2); });
 });
 
