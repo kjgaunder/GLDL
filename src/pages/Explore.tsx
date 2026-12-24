@@ -1,3 +1,4 @@
+import { BIG_PLAYS_FROM, SeasonBigPlays } from './SeasonBigPlays';
 import { formerOk, useShowFormer } from '../lib/former';
 import { FormerSwitch } from '../components/FormerSwitch';
 import { SeasonAgain } from '../components/SeasonAgain';
@@ -130,7 +131,7 @@ export function SeasonPage() {
   const all = useAll();
   const rows = useRows(all.data);
   const h = rows.find((x) => x.season === season);
-  const [tab, tabBar] = usePageTab([{ key: 'overview', label: 'Overview' }, { key: 'standings', label: 'Standings' }, { key: 'playoffs', label: 'Playoffs' }, { key: 'weeks', label: season === '2021' ? 'Estimated scoring' : 'Week by week' }]);
+  const [tab, tabBar] = usePageTab([{ key: 'overview', label: 'Overview' }, { key: 'standings', label: 'Standings' }, { key: 'playoffs', label: 'Playoffs' }, { key: 'weeks', label: season === '2021' ? 'Estimated scoring' : 'Week by week' }, ...(Number(season) >= BIG_PLAYS_FROM ? [{ key: 'plays', label: 'Biggest plays' }] : [])]);
   if (!h) return <div className="empty">No season {season}.</div>;
   const games = (all.data?.games ?? []).filter((g) => g.season === season);
   const post = games.filter((g) => g.type !== 'regular');
@@ -166,6 +167,7 @@ export function SeasonPage() {
       </>}
       {tab === 'playoffs' && (post.length ? null : <div className="card empty">No postseason games in the data for {season}.</div>)}
       {tab === 'playoffs' && post.length > 0 && (<><div className="sechead"><h2>Postseason</h2><Link to={`/league?tab=bracket&season=${season}`} className="eyebrow">Bracket view ›</Link></div><div className="mlist">{post.map((g) => <GameCard key={g.id} g={g} />)}</div></>)}
+      {tab === 'plays' && <SeasonBigPlays season={season} />}
       {tab === 'weeks' && (weeks.length > 0 ? (
         <>
           {sd && <WeeklyGrid sd={sd} games={games} raw={all.data?.raw[season]?.raw} />}

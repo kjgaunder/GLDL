@@ -128,12 +128,14 @@ export function WeeklyGrid({ sd, games, raw }: { sd: SeasonData; games: Game[]; 
   const med = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s.length ? (s[Math.floor((s.length - 1) / 2)] + s[Math.ceil((s.length - 1) / 2)]) / 2 : 0; };
   const median = new Map(weeks.map((w) => [w, med(sd.teams.map((t) => valueOf(t.rosterId, w)).filter((x): x is number => x != null))]));
   const spread = Math.max(1, ...weeks.flatMap((w) => sd.teams.map((t) => { const v = valueOf(t.rosterId, w); return v == null ? 0 : Math.abs(v - median.get(w)!); })));
-  // Diverging scale: blue above the week’s median, orange below. For "points left", less is better, so it flips.
+  // Diverging scale: green above the week’s median, red below (Kyle, Dec 24, 2026; the site's own green and red, the
+  // ones the player tables use). For "points left", less is better, so it flips. A loss is an outline in the ink
+  // colour, so it reads on a red cell and a green one alike.
   const color = (v: number, w: number) => {
     let d = (v - median.get(w)!) / spread; if (mode === 'left') d = -d;
     const k = Math.min(1, Math.abs(d) * 1.6);
     // text keeps the page's ink color (readable on every shade in light and dark mode); strong cells go bold
-    return { background: `color-mix(in srgb, ${d >= 0 ? 'var(--blue-2)' : 'var(--s4)'} ${Math.round(10 + k * 70)}%, transparent)`, fontWeight: k > 0.5 ? 800 : undefined };
+    return { background: `color-mix(in srgb, ${d >= 0 ? '#1f9d4c' : '#c0392b'} ${Math.round(12 + k * 50)}%, transparent)`, fontWeight: k > 0.5 ? 800 : undefined };
   };
   const teams = [...sd.teams].sort((a, b) => b.wins - a.wins || b.pf - a.pf);
   const waiting = mode !== 'actual' && (!raw ? 'Max lineup needs this season’s weekly lineups.' : !players.data ? 'Loading player data…' : null);

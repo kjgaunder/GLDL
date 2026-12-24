@@ -81,8 +81,11 @@ export async function get<T>(path: string, ttlMs: number, force = false): Promis
     return p;
   };
   // Slow-changing data (an hour or longer between refreshes): show what we have at once and refresh it in the
-  // background for next time, as long as it isn't more than a week past due. Live and short-lived data always waits.
-  if (hit && !force && ttlMs >= HOUR && Date.now() - hit.t < ttlMs + 7 * DAY) {
+  // background for next time, but only while the saved copy is still recent: up to twice its refresh time, and never
+  // more than six hours past due (hourly stats: under two hours old). It used to allow a week, so a browser that had
+  // last opened a player before Sunday showed him without Sunday's game (Kyle, Dec 24, 2026). Anything older waits
+  // for the fresh numbers; live and short-lived data always waits.
+  if (hit && !force && ttlMs >= HOUR && Date.now() - hit.t < staleFirstFor(ttlMs)) {
     fetchIt().catch(() => { /* keep the cached copy */ });
     return { data: hit.v as T, fetchedAt: hit.t, fromCache: true, stale: true };
   }
@@ -98,6 +101,8 @@ export async function get<T>(path: string, ttlMs: number, force = false): Promis
 
 const POS_Q = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map((p) => `&position[]=${p}`).join('');
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
+/** How old a saved copy may be and still be shown first while a fresh one is fetched. */
+export const staleFirstFor = (ttlMs: number) => ttlMs + Math.min(ttlMs, 6 * HOUR);
 export const TTL = { live: 45_000, short: 2 * MIN, medium: 10 * MIN, hour: HOUR, day: DAY, archive: 30 * DAY };
 
 export const sleeper = {

@@ -3958,3 +3958,12 @@ h1 .kit-art, h3 .kit-art { margin-right: 6px; vertical-align: -0.2em; } .eyebrow
 }
 /* the lottery machine drawing on Draft Central (4.4.3): the show's own drum, a little bigger than the old picture */
 .dc-art.dc-lm { width: 128px; max-width: 38%; height: auto; } @media (min-width: 760px) { .dc-art.dc-lm { width: 200px; } }
+/* week-by-week grid (4.4.4): green above the median, red below; a loss is outlined in the ink colour */
+.wg.l, .wg-legend i.ring { box-shadow: inset 0 0 0 2px var(--ink); } :root[data-theme='dark'] .wg.strong { color: var(--ink); }
+
+/* ---------- 4.4.4 a season's biggest plays (History → the season → Biggest plays) ---------- */
+.sbp { list-style: none; margin: 0; padding: 0 12px; }
+.sbp-row { display: grid; grid-template-columns: 22px 52px minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 10px 0; border-top: 1px solid var(--line-2); } .sbp-row:first-child { border-top: 0; }
+.sbp-row > i { font: 700 13px/1 var(--body); font-style: normal; color: var(--muted); text-align: right; } .sbp-row > b { font: 900 22px/1 var(--head); text-align: right; }
+.sbp-row div > span { display: block; line-height: 1.3; } .sbp-row a { color: var(--ink); } .sbp-row em { font-style: normal; font-weight: 800; font-size: 12px; color: var(--muted); }
+.sbp-row small { display: block; font-size: 13px; line-height: 1.35; color: var(--muted); } .sbp-who { display: flex !important; align-items: center; gap: 6px; margin-top: 3px; } .sbp-who a { color: inherit; }

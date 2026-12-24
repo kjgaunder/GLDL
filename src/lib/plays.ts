@@ -90,3 +90,19 @@ export function playTimeline(f: PlayFile, ms: SMatchup[], name: (pid: string) =>
   else snaps[snaps.length - 1] = { ts: cur.ts, teams: final.teams.map((t, k) => ({ ...t, pp: cur.teams[k].pp })) };
   return { snaps, plays };
 }
+
+export interface TopPlay { pid: string; w: number; q: number; clk: string; /** GLDL points on the play */ pts: number; c: string; yds: number; at: string; other: string }
+/** The season's biggest plays across every rostered player, by GLDL points. The file keeps each player's best few, so
+ *  if one player fills his whole allowance inside the list, the list stops at his last kept play: below that, a play
+ *  of his that the file dropped could have belonged, and the list never shows a ranking it can't stand behind. */
+export function topPlays(f: BigFile, n = 25, keep?: (p: TopPlay) => boolean): TopPlay[] {
+  const all: TopPlay[] = [];
+  for (const [pid, rows] of Object.entries(f.p)) for (const [w, q, clk, pts, c, yds, at, other] of rows) all.push({ pid, w, q, clk, pts: pts / 100, c, yds, at, other });
+  const per = Math.max(0, ...Object.values(f.p).map((r) => r.length));
+  const pool = (keep ? all.filter(keep) : all).sort((a, b) => b.pts - a.pts || b.yds - a.yds || a.w - b.w || a.pid.localeCompare(b.pid));
+  const top = pool.slice(0, n), count = new Map<string, number>();
+  for (const p of top) count.set(p.pid, (count.get(p.pid) ?? 0) + 1);
+  // only an unfiltered list can be cut short this way: a filter (lineups only) already leaves out kept plays
+  const floor = keep ? 0 : Math.max(0, ...[...count].filter(([pid, k]) => k >= per && f.p[pid].length >= per && per >= 6).map(([pid]) => Math.min(...f.p[pid].map((r) => r[3])) / 100));
+  return floor ? top.filter((p) => p.pts >= floor) : top;
+}
