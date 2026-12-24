@@ -90,3 +90,15 @@ export const countIn = (m: Machine, pick?: number) => m.balls.filter((b) => b.st
 export const ease = (t: number) => { const x = Math.min(1, Math.max(0, t)); return x * x * (3 - 2 * x); };
 /** How long each part of one draw lasts, in ms. One pick is about nine seconds, the last about twelve. */
 export const PACE = { load: 650, mix: 4400, lastMix: 7000, pull: 1200, tube: 700, show: 2800 };
+
+/** A fixed picture of the machine in mid-mix, for the drawing on Draft Central: the same balls and the same
+ *  movement as the show, run for a moment from a fixed seed, so the picture is identical on every visit. */
+export function snapshot(entries: number[], seed = 7): Machine {
+  let a = seed >>> 0;
+  const rng: Rng = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const m = makeMachine(entries.reduce((s, n) => s + n, 0));
+  entries.forEach((n, p) => { for (let i = 0; i < n; i++) { addBall(m, p, rng); step(m, 0.04, 0, rng); } });
+  for (let i = 0; i < 60; i++) step(m, 1 / 60, 0, rng);
+  for (let i = 0; i < 80; i++) step(m, 1 / 60, 1, rng);
+  return m;
+}

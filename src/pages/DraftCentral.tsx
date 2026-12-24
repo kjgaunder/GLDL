@@ -1,7 +1,7 @@
 // Draft Central pieces: Hub, the 1.01 odds table and "your pick" odds, the round-by-round board,
 // pick values by year and a league comparison, and the Round 1 history highlight. Built on the site's
 // lottery rules (lib/lottery), draft order (lib/draftCenter), pick values (TradeLab assets) and keeper cuts.
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { exactOdds, keeperCuts, type LotteryPick } from '../lib/lottery';
 import { teamIdFor } from '../lib/backend';
@@ -12,18 +12,38 @@ import { usePickRows } from './DraftHindsight';
 import { playerName } from '../lib/allData';
 import { dot, ordinal, whole } from '../lib/format';
 import { Countdown } from '../components/ui';
-import { Skeleton } from '../components/kit';
+import { Skeleton, teamColor } from '../components/kit';
+import { snapshot } from '../lib/lotteryMachine';
 
 type Slot = { pick: string; original: string; current: string };
 
 // ---- drawn art ----
-export function LotteryMachine() {
-  const balls = [[38, 62, 1], [52, 70, 0], [66, 60, 1], [45, 50, 0], [60, 48, 1], [72, 72, 0], [32, 74, 1], [50, 58, 1], [62, 82, 0], [42, 84, 1]];
+/** The lottery machine as a drawing: the same drum as the lottery show, caught in mid-mix. With the four lottery
+ *  picks it holds one ball per entry in each owner's colour (a traded pick's balls carry a ring in the original
+ *  team's colour); before the lottery teams are known, plain balls. */
+export function LotteryMachine({ picks, people }: { picks?: { current_team: string; original_team: string; entries: number }[]; people?: (team: string) => string[] }) {
+  const E = useMemo(() => {
+    const col = (t: string) => { const p = people?.(t) ?? []; return teamColor(p.length ? p : [t]); };
+    const known = (picks ?? []).filter((p) => p.entries > 0);
+    return known.length ? [...known].sort((x, y) => y.entries - x.entries).map((p) => ({ n: p.entries, color: col(p.current_team), ring: p.current_team !== p.original_team ? col(p.original_team) : null }))
+      : [{ n: 14, color: '#f2f3f5', ring: null }, { n: 13, color: '#aab2c2', ring: null }, { n: 13, color: '#f2f3f5', ring: null }, { n: 11, color: '#aab2c2', ring: null }];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(picks?.map((p) => [p.current_team, p.original_team, p.entries]))]);
+  const m = useMemo(() => snapshot(E.map((e) => e.n)), [E]);
+  // the show's own geometry, on a 200-wide drawing: tube on top, drum, base
+  const tubeH = 32, R = 88, cx = 100, cy = tubeH + R, r = m.r * R, tw = r * 1.45;
   return (
-    <svg viewBox="0 0 110 120" width="120" height="130" aria-hidden="true" className="dc-art">
-      <circle cx="52" cy="62" r="38" fill="rgba(180,210,240,.18)" stroke="#cfe3f5" strokeWidth="2.5" />
-      {balls.map(([x, y, g], i) => <circle key={i} cx={x} cy={y} r="7" fill={g ? '#ffbc43' : '#f4f8ff'} stroke="#10243a" strokeWidth=".8" />)}
-      <rect x="47" y="14" width="10" height="12" fill="#9aa7b4" /><rect x="22" y="100" width="60" height="8" fill="#9aa7b4" /><rect x="14" y="108" width="76" height="8" fill="#6b7886" />
+    <svg viewBox="0 0 200 224" width="150" height="168" aria-hidden="true" className="dc-art dc-lm">
+      <path d={`M${cx - R * 0.42} ${cy + R * 0.9}H${cx + R * 0.42}L${cx + R * 0.62} 218H${cx - R * 0.62}Z`} fill="rgba(255,255,255,.12)" />
+      <rect x={cx - R * 0.78} y="218" width={R * 1.56} height="4.5" fill="rgba(255,255,255,.22)" />
+      <rect x={cx - tw} y="2" width={tw * 2} height={tubeH + r * 0.6} fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.55)" strokeWidth="1.6" />
+      <circle cx={cx} cy={cy} r={R} fill="#0c0d10" /><circle cx={cx} cy={cy} r={R} fill="rgba(255,255,255,.05)" />
+      {m.balls.map((b, i) => { const e = E[b.pick], x = cx + b.x * R, y = cy + b.y * R; return <g key={i}>
+        <circle cx={x} cy={y} r={r} fill={e.color} stroke="rgba(0,0,0,.45)" strokeWidth={Math.max(0.8, r * 0.1)} />
+        {e.ring && <circle cx={x} cy={y} r={r * 0.5} fill="none" stroke={e.ring} strokeWidth={r * 0.26} />}
+        <circle cx={x - r * 0.34} cy={y - r * 0.36} r={r * 0.26} fill="rgba(255,255,255,.42)" /></g>; })}
+      <circle cx={cx} cy={cy} r={R} fill="none" stroke="rgba(255,255,255,.62)" strokeWidth="2.2" />
+      <path d={`M${cx + R * 0.86 * Math.cos(Math.PI * 1.12)} ${cy + R * 0.86 * Math.sin(Math.PI * 1.12)}A${R * 0.86} ${R * 0.86} 0 0 1 ${cx + R * 0.86 * Math.cos(Math.PI * 1.38)} ${cy + R * 0.86 * Math.sin(Math.PI * 1.38)}`} fill="none" stroke="rgba(255,255,255,.24)" strokeWidth="2.6" strokeLinecap="round" />
     </svg>
   );
 }
@@ -75,7 +95,7 @@ export function DraftHub({ cur, dc, order, lotteryAt, lotteryLabel, draftLabel, 
         <div><div className="dc-kicker">Next event</div><h2>{lotteryAt && lotteryAt > new Date() ? 'Draft lottery' : 'Draft'}</h2><div className="dc-when">{lotteryAt && lotteryAt > new Date() ? lotteryLabel : draftLabel}</div>
           {lotteryAt && lotteryAt > new Date() && <Countdown to={lotteryAt} />}
           {dc.picks.length === 4 && <button className="dc-btn" onClick={onSim}>Simulate lottery ›</button>}</div>
-        <LotteryMachine />
+        <LotteryMachine picks={dc.picks} people={(id) => cur.teams.find((x) => teamIdFor(x.people) === id)?.people ?? []} />
       </section>
       <div className="sechead"><h2>Your draft</h2><select aria-label="Team" value={t.rosterId} onChange={(e) => setPick(Number(e.target.value))}>{cur.teams.map((x) => <option key={x.rosterId} value={x.rosterId}>{teamPeopleLabel(x.people)}</option>)}</select></div>
       <section className="dc-ticket">

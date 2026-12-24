@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addBall, ballRadius, countIn, drain, exitPoint, hold, makeMachine, nearestBall, PACE, step } from '../lib/lotteryMachine';
+import { addBall, ballRadius, countIn, drain, exitPoint, hold, makeMachine, nearestBall, PACE, snapshot, step } from '../lib/lotteryMachine';
 import { seeded } from '../lib/mockDraft';
 
 // a full drum: four picks with 14, 13, 13 and 11 entries, the way a real GLDL lottery starts
@@ -57,5 +57,12 @@ describe('the lottery machine', () => {
   it('is slow enough to watch: about nine seconds a pick, about twelve for the last', () => {
     expect(PACE.mix + PACE.pull + PACE.tube + PACE.show).toBeGreaterThanOrEqual(9000);
     expect(PACE.lastMix + PACE.pull + PACE.tube + PACE.show).toBeGreaterThanOrEqual(11000);
+  });
+  it('the drawing on Draft Central is the same machine caught in mid-mix, identical on every visit', () => {
+    const a = snapshot(ENTRIES), b = snapshot(ENTRIES);
+    expect(a.balls.map((x) => [x.x, x.y])).toEqual(b.balls.map((x) => [x.x, x.y]));
+    expect(ENTRIES.map((_, p) => countIn(a, p))).toEqual(ENTRIES); expect(inside(a)).toBe(true);
+    // in the air, not a pile: balls in the top and the bottom of the drum
+    expect(a.balls.filter((x) => x.y < -0.3).length).toBeGreaterThan(4); expect(a.balls.filter((x) => x.y > 0.3).length).toBeGreaterThan(4);
   });
 });

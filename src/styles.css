@@ -3956,3 +3956,5 @@ h1 .kit-art, h3 .kit-art { margin-right: 6px; vertical-align: -0.2em; } .eyebrow
   .lm-box { width: min(86vw, 40vh, 460px); width: min(86vw, 40dvh, 460px); }
   .lm-say { margin: 2px 0 6px; font-size: 14.5px; } .lm-slots li { min-height: 80px; padding: 5px 3px 6px; } .lm-slots u { line-height: 1.2; } .lm-go { margin-top: 10px; }
 }
+/* the lottery machine drawing on Draft Central (4.4.3): the show's own drum, a little bigger than the old picture */
+.dc-art.dc-lm { width: 128px; max-width: 38%; height: auto; } @media (min-width: 760px) { .dc-art.dc-lm { width: 200px; } }

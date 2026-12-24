@@ -65,7 +65,7 @@ export default function Draft() {
           {!dc && tab !== 'keepers' && tab !== 'history' && <Skeleton rows={4} h={90} />}
           {tab === 'hub' && cur && dc && <div className="p-pane"><DraftHub cur={cur} dc={dc} order={order} lotteryAt={lotteryEv?.at ?? undefined} lotteryLabel={lotteryEv?.whenLabel} draftLabel={draftEv?.whenLabel} label={label} onSim={simLottery} /></div>}
           {tab === 'lottery' && <>
-          {dc && !drawn && <div className="p-pane" style={{ marginBottom: 12 }}><section className="dc-hero"><div><div className="dc-kicker">Official draw</div><h2>Draft lottery</h2><div className="dc-when">{lotteryEv?.whenLabel ?? ''}</div>{lotteryEv?.at && <Countdown to={lotteryEv.at} />}</div><LotteryMachine /></section><LotteryOdds picks={dc.picks} label={label} myId={myId} /></div>}
+          {dc && !drawn && <div className="p-pane" style={{ marginBottom: 12 }}><section className="dc-hero"><div><div className="dc-kicker">Official draw</div><h2>Draft lottery</h2><div className="dc-when">{lotteryEv?.whenLabel ?? ''}</div>{lotteryEv?.at && <Countdown to={lotteryEv.at} />}</div><LotteryMachine picks={dc.picks} people={(id) => cur?.teams.find((t) => teamIdFor(t.people) === id)?.people ?? []} /></section><LotteryOdds picks={dc.picks} label={label} myId={myId} /></div>}
           <section>
             <div className="sechead"><h2>Lottery odds</h2><span className="eyebrow">{dc ? `${dc.dr.lotteryRule} · ${dc.dr.label}` : 'exact'}</span></div>
             {dc && dc.picks.length === 4 && <LotteryChart picks={dc.picks} odds={odds} label={label} />}
