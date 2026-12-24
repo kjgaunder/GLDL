@@ -33,16 +33,17 @@ export function trioRing(r: Trio, me: number): Ring {
   return { teams: [me, r.b, r.a], moves, key: r.t.id, label: r.t.label, mode: 'get', mine: r.mine, sides: new Map([[r.a, r.aSide], [r.b, r.bSide]]), level: Math.min(r.aSide.feas.level, r.bSide.feas.level) as 2 | 3, loop: !r.z.length, score: r.score };
 }
 
-export interface RingOpts { /** searches already answered by a smaller deal */ skip?: Set<string>; /** the most deals judged before giving up */ budget?: number; limit?: number }
+export interface RingOpts { /** searches already answered by a smaller deal */ skip?: Set<string>; /** the most deals judged before giving up */ budget?: number; limit?: number;
+  /** 4.4: the manager asked for this many teams, so a deal is shown even when a smaller one could get the same thing, the search is wider, and two teams that come up short can each be topped up */ exact?: boolean }
 /** Deals of exactly `size` teams (3 or more). `looked` counts the deals judged. */
 export function findRings(L: Lg, me: number, ask: Ask, names: (rid: number) => string, size: number, o: RingOpts = {}): { rings: Ring[]; looked: number; cut: boolean } {
-  const M = L.teams.get(me)!, n = L.teams.size, out: Ring[] = [], skip = o.skip ?? new Set<string>(); let left = o.budget ?? 1400, looked = 0;
+  const M = L.teams.get(me)!, n = L.teams.size, out: Ring[] = [], skip = o.skip ?? new Set<string>(); let left = o.budget ?? 1400, looked = 0, floor = 0; // `floor`: where this target's share of the budget runs out, so one target can't use it all
   if (size < 3 || size > n) return { rings: [], looked, cut: false };
   const keep = new Set<string>([...(ask.keep ?? []), ...(L.locked ?? [])]), build = ask.aim === 'build', POS = ['QB', 'RB', 'WR', 'TE'];
   const selling = M.list.filter((a) => ask.sell?.includes(a.id)), mode: Ring['mode'] = ask.sell?.length ? 'sell' : 'get';
   const mineOk = M.list.filter((a) => movable(a) && !keep.has(a.id) && !selling.includes(a) && (ask.starters || !M.best.ids.has(a.id)));
   const spare = (T: TeamInfo) => (T.rid === me ? mineOk : free(L, T.list).filter(movable)), val = (l: TA[]) => L.combine(l.map((a) => a.value));
-  const beam = size <= 4 ? 3 : 2, memo = new Map<string, Eval>(), want = new Map<number, (a: TA) => boolean>(), wantOf = (T: TeamInfo) => { let f = want.get(T.rid); if (!f) want.set(T.rid, (f = wants(T))); return f; };
+  const exact = !!o.exact, beam = exact || size <= 4 ? 3 : 2, maxShort = exact ? 2 : 1, memo = new Map<string, Eval>(), want = new Map<number, (a: TA) => boolean>(), wantOf = (T: TeamInfo) => { let f = want.get(T.rid); if (!f) want.set(T.rid, (f = wants(T))); return f; };
   const judge = (from: number, to: number, give: TA[], get: TA[], aim: Ask['aim'] = 'between') => {
     const k = `${from}>${to}|${aim}|${give.map((a) => a.id).sort()}|${get.map((a) => a.id).sort()}`; let e = memo.get(k);
     if (!e) { left--; looked++; memo.set(k, (e = judgeDeal(L, { me: from, them: to, give, get }, aim, names))); } return e;
@@ -56,18 +57,20 @@ export function findRings(L: Lg, me: number, ask: Ask, names: (rid: number) => s
   const finish = (teams: number[], moves0: Move[], key: string, label: string) => {
     let moves = moves0; const others = teams.filter((t) => t !== me), last = teams[teams.length - 1];
     let sides = new Map(others.map((t) => [t, side(moves, t)] as const)), mine = mySide(moves, last);
-    const short = others.filter((t) => sides.get(t)!.feas.level < 2);
-    if (short.length > 1 || (short.length === 0 && !good(mine))) return;
-    if (short.length === 1) {
-      // any direction: the smallest piece from any other team in the deal that the short team would want
+    let short = others.filter((t) => sides.get(t)!.feas.level < 2);
+    if (short.length > maxShort || (short.length === 0 && !good(mine))) return;
+    // any direction: a team that comes up short gets the smallest piece it would want from any other team in the deal
+    for (let round = 0; short.length && round < maxShort; round++) {
       const X = L.teams.get(short[0])!, w = wantOf(X), used = new Set(moves.map((m) => m.a.id)); let fixed: { moves: Move[]; sides: Map<number, Eval>; mine: Eval } | null = null;
       const tries = teams.filter((g) => g !== X.rid).flatMap((g) => spare(L.teams.get(g)!).filter((a) => !used.has(a.id) && w(a)).sort((a, b) => a.value - b.value).slice(0, 3).map((a) => ({ a, g }))).sort((p, q) => p.a.value - q.a.value).slice(0, 8);
       for (const { a, g } of tries) {
-        if (left <= 0) break; const m2 = [...moves, { a, from: g, to: X.rid }], s2 = new Map(others.map((t) => [t, side(m2, t)] as const)), my2 = mySide(m2, last);
-        if ([...s2.values()].every((e) => e.feas.level >= 2) && good(my2)) { fixed = { moves: m2, sides: s2, mine: my2 }; break; }
+        if (left <= floor) break; const m2 = [...moves, { a, from: g, to: X.rid }], s2 = new Map(others.map((t) => [t, side(m2, t)] as const)), my2 = mySide(m2, last);
+        // the top-up has to fix this team without breaking a side that was fine
+        if (s2.get(X.rid)!.feas.level >= 2 && others.filter((t) => s2.get(t)!.feas.level < 2).length < short.length) { fixed = { moves: m2, sides: s2, mine: my2 }; break; }
       }
-      if (!fixed) return; moves = fixed.moves; sides = fixed.sides; mine = fixed.mine;
+      if (!fixed) return; moves = fixed.moves; sides = fixed.sides; mine = fixed.mine; short = others.filter((t) => sides.get(t)!.feas.level < 2);
     }
+    if (short.length) return;
     if (!good(mine)) return;
     const lv = [...sides.values()].map((e) => e.feas.level), loop = isLoop(teams, moves);
     const base = build ? mine.nextYear / 450 + mine.long / 500 : mine.myPpg + mine.myShort * 0.45 + mine.nextYear / 2200 + mine.long / 1400;
@@ -75,7 +78,7 @@ export function findRings(L: Lg, me: number, ask: Ask, names: (rid: number) => s
   };
   /** `recv` has sent `owed` on and has to be paid. With `depth` teams still to add, find who pays, and who pays them. */
   const chain = (recv: TeamInfo, owed: TA[], depth: number, path: number[], moves: Move[], fails: number, key: string, label: string) => {
-    if (left <= 0) return; const V = val(owed), inDeal = new Set(moves.map((m) => m.a.id)), w = wantOf(recv);
+    if (left <= floor) return; const V = val(owed), inDeal = new Set(moves.map((m) => m.a.id)), w = wantOf(recv);
     if (depth === 0) {
       const teams = [me, ...path];
       if (mode === 'sell') { if (V >= val(selling) * 0.8 && V <= val(selling) * 1.25 && selling.some((a) => w(a))) finish(teams, [...selling.map((a) => ({ a, from: me, to: recv.rid })), ...moves], key, label); return; }
@@ -85,7 +88,7 @@ export function findRings(L: Lg, me: number, ask: Ask, names: (rid: number) => s
     const cands = [...L.teams.values()].filter((C) => C.rid !== me && !path.includes(C.rid)).map((C) => ({ C, ys: packs(L, V, spare(C).filter((a) => !inDeal.has(a.id) && w(a)), 2, 2) })).filter((x) => x.ys.length)
       .sort((p, q) => Math.abs(val(p.ys[0]) / V - 1) - Math.abs(val(q.ys[0]) / V - 1) + (Number(q.C.dir.side !== recv.dir.side) - Number(p.C.dir.side !== recv.dir.side)) * 0.05).slice(0, beam);
     for (const { C, ys } of cands) for (const y of ys) {
-      if (left <= 0) return; const f = fails + (judge(C.rid, recv.rid, y, owed).feas.level < 2 ? 1 : 0); if (f > 1) continue; // one short side can be topped up at the end; two can't
+      if (left <= floor) return; const f = fails + (judge(C.rid, recv.rid, y, owed).feas.level < 2 ? 1 : 0); if (f > maxShort) continue; // a short side can be topped up at the end, but only so many
       chain(C, y, depth - 1, [C.rid, ...path], [...y.map((a) => ({ a, from: C.rid, to: recv.rid })), ...moves], f, key, label);
     }
   };
@@ -94,20 +97,21 @@ export function findRings(L: Lg, me: number, ask: Ask, names: (rid: number) => s
     const S = selling, target = val(S); if (!S.length) return { rings: [], looked, cut: false };
     const ok = (a: TA) => movable(a) && (a.kind === 'pick' ? ask.back !== 'youth' : ask.back === 'picks' ? false : ask.back === 'youth' || ask.back === 'both' ? (a.age ?? 99) <= 24 : true);
     // who has what I'd want back, best fit first
-    const srcs = [...L.teams.values()].filter((Z) => Z.rid !== me).map((Z) => ({ Z, gs: packs(L, target, free(L, Z.list).filter(ok), 2, 2) })).filter((x) => x.gs.length).slice(0, size <= 4 ? 6 : 4);
-    for (const { Z, gs } of srcs) for (const g of gs) { const key = `sell:${Z.rid}`; if (skip.has(key)) continue; chain(Z, g, size - 2, [Z.rid], g.map((a) => ({ a, from: Z.rid, to: me })), 0, key, S.map((a) => a.label).join(' + ')); }
+    const srcs = [...L.teams.values()].filter((Z) => Z.rid !== me).map((Z) => ({ Z, gs: packs(L, target, free(L, Z.list).filter(ok), 2, 2) })).filter((x) => x.gs.length).slice(0, exact ? 8 : size <= 4 ? 6 : 4);
+    for (const { Z, gs } of srcs) for (const g of gs) { const key = `sell:${Z.rid}`; if (skip.has(key)) continue; if (exact) floor = Math.max(0, left - Math.ceil((o.budget ?? 1400) / Math.max(1, srcs.length))); chain(Z, g, size - 2, [Z.rid], g.map((a) => ({ a, from: Z.rid, to: me })), 0, key, S.map((a) => a.label).join(' + ')); }
   } else {
     const pos = ask.pos?.length ? ask.pos : M.needs.length ? M.needs.slice(0, 2) : POS, mineWant = wants(M);
     const targets = [...L.teams.values()].filter((T) => T.rid !== me).flatMap((T) => free(L, T.list).filter((a) => (ask.want ? a.id === ask.want : isP(a) && pos.includes(a.pos ?? '') && a.value >= 800 && (build ? (a.age ?? 99) <= 25 : mineWant(a) || (M.dir.side === 'build' && (a.ppg ?? 0) > 8)))).map((t) => ({ t, T })))
-      .sort((x, y) => (build ? y.t.value - x.t.value : (y.t.ppg ?? 0) - (x.t.ppg ?? 0))).slice(0, size === 3 ? 9 : size === 4 ? 6 : 4);
+      .sort((x, y) => (build ? y.t.value - x.t.value : (y.t.ppg ?? 0) - (x.t.ppg ?? 0))).slice(0, exact ? 10 : size === 3 ? 9 : size === 4 ? 6 : 4);
     for (const { t, T: A } of targets) {
       if (skip.has(t.id) || left <= 0) continue;
-      if (packs(L, t.value, mineOk, 4).some((give) => worth(judge(me, A.rid, give, [t], ask.aim), ask.aim))) { skip.add(t.id); continue; } // two teams are enough
+      if (!exact && packs(L, t.value, mineOk, 4).some((give) => worth(judge(me, A.rid, give, [t], ask.aim), ask.aim))) { skip.add(t.id); continue; } // two teams are enough
+      if (exact) floor = Math.max(0, left - Math.ceil((o.budget ?? 1400) / Math.max(1, targets.length)));
       chain(A, [t], size - 2, [A.rid], [{ a: t, from: A.rid, to: me }], 0, t.id, t.label);
     }
   }
   const seen = new Set<string>(), rings = out.sort((p, q) => q.score - p.score).filter((r) => !seen.has(r.key) && !!seen.add(r.key)).slice(0, o.limit ?? 3);
-  return { rings, looked, cut: left <= 0 };
+  return { rings, looked, cut: left <= floor };
 }
 
 /** Every deal from three teams up to `upTo`, smallest first: a bigger deal is only looked for when no smaller one gets the same thing. */
@@ -121,4 +125,14 @@ export function findMany(L: Lg, me: number, ask: Ask, names: (rid: number) => st
     if (rings.length) bySize.push({ size, rings });
   }
   return { bySize, looked, cut };
+}
+
+/** Deals with exactly `size` teams (4.4: the finder's "Teams in the deal" choice). Three-team deals also use the older
+ *  three-team search. Unlike findMany, a deal is shown even when fewer teams could get the same thing: it was asked for. */
+export function findExact(L: Lg, me: number, ask: Ask, names: (rid: number) => string, size: number, o: { budget?: number; limit?: number } = {}): { rings: Ring[]; looked: number; cut: boolean } {
+  const limit = o.limit ?? 4; let rings: Ring[] = [], looked = 0;
+  if (size < 3 || size > L.teams.size) return { rings, looked, cut: false };
+  if (size === 3 && !ask.sell?.length) { const t = findTrios(L, me, ask, names, limit); looked += t.looked; rings = t.trios.map((r) => trioRing(r, me)); }
+  const f = findRings(L, me, ask, names, size, { exact: true, budget: o.budget ?? (size >= 6 ? 7000 : size === 5 ? 4500 : 3000), limit, skip: new Set(rings.map((r) => r.key)) });
+  return { rings: [...rings, ...f.rings].slice(0, limit), looked: looked + f.looked, cut: f.cut };
 }

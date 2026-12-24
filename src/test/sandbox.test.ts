@@ -13,7 +13,7 @@ describe('scoring sandbox', () => {
     expect(flips(g)).toHaveLength(0);
     const g2 = sandbox(raw, stats, sc, 'def_forced_punts', 1, [9]);
     expect(flips(g2)).toHaveLength(1); // 18 vs 15.25
-    expect(ruleGroup('def_forced_punts')).toBe('Defense');
+    expect(ruleGroup('def_forced_punts')).toBe('Team defense');
     expect(ruleLabel('def_forced_punts')).toBe('Forced punt');
   });
 });

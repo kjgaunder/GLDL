@@ -10,6 +10,8 @@ import { DataTable, Skeleton, TeamBadge } from '../components/kit';
 import { DataStatus } from '../components/ui';
 import { ValueNote } from './Rosters';
 import { VPOS } from '../lib/values';
+import { findRookies, ProspectStrip } from './Rookies';
+import { prospectHref } from './Prospect';
 
 export default function PlayersHub() {
   const { cur, players, vals, states, loading } = useValues();
@@ -40,7 +42,9 @@ export default function PlayersHub() {
             <span><span className={`pos ${p.position}`}>{p.position}</span> {playerName(players.data, id)} <span className="muted" style={{ fontSize: 12 }}>{p.team ?? 'FA'}</span> <MineTag m={mark(id)} /></span>
             <span className="muted" style={{ fontSize: 12.5 }}>{o ? <span className="who"><TeamBadge people={o.people} size="sm" />{o.label}</span> : 'Available'}</span>
           </Link>); })}</div>}
+        {q.trim().length >= 2 && findRookies(q).slice(0, 5).map((p) => <Link key={p.name} to={prospectHref(p.name)} className="sbs-p"><span><span className={`pos ${p.pos}`}>{p.pos}</span> {p.name} <span className="muted" style={{ fontSize: 12 }}>{p.school}</span></span><span className="muted" style={{ fontSize: 12.5 }}>2027 rookie</span></Link>)}
       </div>
+      {q.trim().length < 2 && <ProspectStrip max={3} />}
       <PlayersForYou />
       <section>
         <div className="sechead"><h2>Top 10 on GLDL rosters</h2><Link to="/players/values" className="eyebrow">Full rankings ›</Link></div>

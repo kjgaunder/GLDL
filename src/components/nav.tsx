@@ -149,8 +149,8 @@ export function PlayerRow({ pid, name, pos, sub, value, valueLabel, tag, slot }:
 }
 
 /** A player in a table: his position, his name, and one quiet line under it (NFL team, owner, injury). */
-export function PlayerCell({ pid, name, pos, line, tag, hurt }: { pid: string; name: string; pos: string; line?: ReactNode; tag?: ReactNode; hurt?: string | null }) {
-  return <span className="pcell"><span className={`pos ${pos}`}>{pos || '?'}</span><span><Link to={`/explore/player/${pid}`}>{name}</Link>{tag}{(line || hurt) && <small>{line}{hurt ? <em>{line ? ', ' : ''}{/^ir$/i.test(hurt) ? 'IR' : hurt.toLowerCase()}</em> : null}</small>}</span></span>;
+export function PlayerCell({ pid, name, pos, line, tag, hurt, to }: { pid: string; name: string; pos: string; line?: ReactNode; tag?: ReactNode; hurt?: string | null; /** another page to open instead of his player page (an incoming rookie's profile) */ to?: string }) {
+  return <span className="pcell"><span className={`pos ${pos}`}>{pos || '?'}</span><span><Link to={to ?? `/explore/player/${pid}`}>{name}</Link>{tag}{(line || hurt) && <small>{line}{hurt ? <em>{line ? ', ' : ''}{/^ir$/i.test(hurt) ? 'IR' : hurt.toLowerCase()}</em> : null}</small>}</span></span>;
 }
 
 /** A player's name that opens his page. */

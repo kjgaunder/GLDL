@@ -1,5 +1,6 @@
 import { commas, dp } from '../lib/format';
 // Shared building blocks: theme toggle, team badges, sortable data tables with column explanations, count-up numbers.
+import { hasTeamMark, TeamMarkArt } from './art';
 import { Children, Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { usePrefersReducedMotion } from '../lib/hooks';
@@ -62,7 +63,14 @@ export function initials(people: string[]) {
   const parts = personName(people[0] ?? '?').split(/\s+/);
   return ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '')).toUpperCase();
 }
+/** The letters in a team's square on a score card or the header: its mark from the graphics kit, or initials for
+ *  anyone without one. The square loses its colour fill when it holds a mark, so both letters read. */
+export function TeamLetters({ people }: { people: string[] }) {
+  return hasTeamMark(people) ? <b className="mk"><TeamMarkArt people={people} /></b> : <b>{initials(people)}</b>;
+}
 export function TeamBadge({ people, size }: { people: string[]; size?: 'sm' | 'lg' }) {
+  // the ten current teams have their own two-letter marks (Kyle's graphics kit); anyone else keeps initials on his colour
+  if (hasTeamMark(people)) return <span className={`tb mark ${size ?? ''}`} aria-hidden="true"><TeamMarkArt people={people} /></span>;
   return <span className={`tb ${size ?? ''}`} style={{ ['--tb' as string]: teamColor(people) }} aria-hidden="true">{initials(people)}</span>;
 }
 

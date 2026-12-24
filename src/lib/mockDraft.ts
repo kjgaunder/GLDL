@@ -10,7 +10,7 @@ import { playerPositions } from './allData';
 
 export interface PoolPlayer { id: string; name: string; pos: string; from: string; value: number; rookie: boolean; rank?: number; age?: number; pid?: string; lists?: number; cut?: boolean; /** the roster that would likely cut him */ cutRid?: number }
 export interface MockSlot { overall: number; label: string; round: number; team: string }
-export interface MockPick { overall: number; id: string; mine: boolean }
+export interface MockPick { overall: number; id: string; mine: boolean; /** better players the computer passed on, when it was four or more */ passed?: number }
 export type PoolSource = 'prospects' | 'sleeper' | 'none';
 export const FANTASY = new Set(['QB', 'RB', 'WR', 'TE']);
 export const LIMIT: Record<string, number> = { QB: 5, K: 3, DEF: 3 }; // D1, active roster only
@@ -94,18 +94,26 @@ export function veteranPool(players: Record<string, SPlayer>, vals: Map<string, 
 }
 
 export type TeamCount = Record<'QB' | 'K' | 'DEF', number>;
+/** How loose the computer is: 0 follows the board, 1 sometimes takes the second or third best, 2 goes off the board
+ *  (4.4: reaches a round early, falls for one player, now and then a pick nobody saw coming). true/false still work. */
+export type Surprise = boolean | 0 | 1 | 2;
+const level = (s: Surprise) => (s === true ? 1 : s === false ? 0 : s);
 /** The computer's pick: the best value it can roster, a little extra for a superflex team short on quarterbacks,
- *  kickers and defenses only in the last round. With surprises on, it sometimes takes the second or third best. */
-export function cpuPick(pool: PoolPlayer[], taken: Set<string>, has: TeamCount, round: number, rounds: number, surprises: boolean, rng: () => number): PoolPlayer | null {
+ *  kickers and defenses only in the last round. */
+export function cpuPick(pool: PoolPlayer[], taken: Set<string>, has: TeamCount, round: number, rounds: number, surprises: Surprise, rng: () => number): PoolPlayer | null {
   const room = (p: PoolPlayer) => !(p.pos in LIMIT) || has[p.pos as keyof TeamCount] < LIMIT[p.pos];
   const ok = pool.filter((p) => !taken.has(p.id) && room(p) && ((p.pos !== 'K' && p.pos !== 'DEF') || round >= rounds));
   const any = ok.length ? ok : pool.filter((p) => !taken.has(p.id) && room(p));
   if (!any.length) return null;
   const adj = (p: PoolPlayer) => p.value * (p.pos === 'QB' && has.QB < 3 ? 1.12 : 1);
-  const top = [...any].sort((a, b) => adj(b) - adj(a)).slice(0, 3);
-  if (!surprises || top.length === 1) return top[0];
+  const board = [...any].sort((a, b) => adj(b) - adj(a)), top = board.slice(0, 3), lv = level(surprises);
+  if (!lv || top.length === 1) return top[0];
   const x = rng();
-  return x < 0.62 ? top[0] : x < 0.87 || top.length < 3 ? top[1] : top[2];
+  if (lv === 1) return x < 0.62 ? top[0] : x < 0.87 || top.length < 3 ? top[1] : top[2];
+  // chaos: about a third of the picks are the best player there; the rest reach further and further down the board,
+  // and about one in thirty is a pick from anywhere in the top seventy
+  const from = (n: number) => board[Math.min(board.length - 1, Math.floor(rng() * Math.min(n, board.length)))];
+  return x < 0.35 ? top[0] : x < 0.55 ? from(3) : x < 0.75 ? from(8) : x < 0.9 ? from(16) : x < 0.97 ? from(35) : from(70);
 }
 
 /** The draft order as numbered slots (the Draft Central board: rounds of picks with their current owners). */
@@ -114,7 +122,7 @@ export function slotsFrom(order: { pick: string; current: string }[][], rounds =
 }
 
 /** Run the computer until the team's next pick (or the end), from the picks so far. */
-export function simulate(slots: MockSlot[], picks: MockPick[], me: string, pool: PoolPlayer[], base: (team: string) => TeamCount, rounds: number, surprises: boolean, rng: () => number, untilMine = true, steps = Infinity): MockPick[] {
+export function simulate(slots: MockSlot[], picks: MockPick[], me: string, pool: PoolPlayer[], base: (team: string) => TeamCount, rounds: number, surprises: Surprise, rng: () => number, untilMine = true, steps = Infinity): MockPick[] {
   const out = [...picks];
   const byId = new Map(pool.map((p) => [p.id, p]));
   let n = 0;
@@ -126,7 +134,9 @@ export function simulate(slots: MockSlot[], picks: MockPick[], me: string, pool:
     for (const p of out) if (slots[p.overall - 1]?.team === s.team) { const pos = byId.get(p.id)?.pos; if (pos && pos in has) has[pos as keyof TeamCount]++; }
     const pick = cpuPick(pool, taken, has, s.round, rounds, surprises, rng);
     if (!pick) break;
-    out.push({ overall: s.overall, id: pick.id, mine: false });
+    // how many better players it passed on (kickers and defenses aside), so the page can call out a reach
+    const passed = pool.filter((p) => !taken.has(p.id) && p.pos !== 'K' && p.pos !== 'DEF' && p.value > pick.value).length;
+    out.push({ overall: s.overall, id: pick.id, mine: false, ...(passed >= 4 ? { passed } : {}) });
   }
   return out;
 }

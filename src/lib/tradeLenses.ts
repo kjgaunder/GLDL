@@ -3,6 +3,7 @@
 // Unresolved while unused draft picks are a quarter or more of either side's current value (league decision).
 import { flatten, isPick, type MoveEvent, type TreeNode, type WeekRoster } from './moves';
 import type { Game } from './model';
+import { packageValue } from './dealValue';
 
 export type LensKey = 'immediate' | 'realized' | 'value' | 'future' | 'competitive' | 'longterm';
 export interface Lens { key: LensKey; label: string; purpose: string; unit: 'pts' | 'value' | 'wins'; by: { roster: number; v: number | null }[]; leader: number | null }
@@ -57,7 +58,7 @@ export function tradeLenses(inp: { e: MoveEvent; sides: TradeSide[]; wr: WeekRos
     const vals = stillHeld.map((n) => ({ n, v: inp.valueNow(n.asset) }));
     const known = vals.some((x) => x.v != null);
     const none = stillHeld.length ? null : 0; // nothing left from the deal is a real zero, not a missing number
-    const value = known ? vals.reduce((t, x) => t + (x.v ?? 0), 0) : none;
+    const plain = vals.reduce((t, x) => t + (x.v ?? 0), 0), value = known ? plain : none; // made a package total below, once the best asset in the whole deal is known
     const picks = vals.filter((x) => isPick(x.n.asset));
     const pickValue = picks.reduce((t, x) => t + (x.v ?? 0), 0);
     const future = known ? vals.filter((x) => isPick(x.n.asset) || inp.developing(x.n.asset.slice(7))).reduce((t, x) => t + (x.v ?? 0), 0) : none;
@@ -72,8 +73,12 @@ export function tradeLenses(inp: { e: MoveEvent; sides: TradeSide[]; wr: WeekRos
         if (me.points > op.points && pts > me.points - op.points) decided++;
       }
     }
-    return { roster: s.roster, immediate, realized: sum(first), longterm: sum(tree), value, future, decided, picks: picks.map((x) => x.n.asset), pickValue };
+    return { roster: s.roster, immediate, realized: sum(first), longterm: sum(tree), value, future, decided, picks: picks.map((x) => x.n.asset), pickValue, plain, each: vals.map((x) => x.v ?? 0) };
   });
+  // 4.4: what a side still holds is counted as a package (lib/dealValue), not a straight sum, so a pile of small
+  // pieces no longer outweighs a star. The young-player part keeps its share of the total.
+  const best = Math.max(0, ...per.flatMap((x) => x.each));
+  for (const x of per) if (x.value != null && x.plain > 0) { const pk = Math.round(packageValue(x.each, best)); x.future = x.future == null ? null : Math.round(pk * (x.future / x.plain)); x.pickValue = pk * (x.pickValue / x.plain); x.value = pk; }
   const lens = (key: LensKey, label: string, purpose: string, unit: Lens['unit'], f: (x: typeof per[number]) => number | null, min: number): Lens => {
     const by = per.map((x) => ({ roster: x.roster, v: f(x) }));
     return { key, label, purpose, unit, by, leader: leader(by, min) };
@@ -81,7 +86,7 @@ export function tradeLenses(inp: { e: MoveEvent; sides: TradeSide[]; wr: WeekRos
   const lenses: Lens[] = [
     lens('immediate', 'Immediate impact', `Lineup points in the first ${IMMEDIATE_WEEKS} weeks after the trade`, 'pts', (x) => x.immediate, 1),
     lens('realized', 'Realized production', 'Lineup points from the players received (a pick counts through the player taken)', 'pts', (x) => x.realized, 1),
-    lens('value', 'Current asset value', 'Dynasty value of everything still held because of the deal (estimate)', 'value', (x) => x.value, 100),
+    lens('value', 'Current asset value', 'What everything still held because of the deal counts for in a trade today (estimate; a package total, not a straight sum)', 'value', (x) => x.value, 100),
     lens('future', 'Future potential', 'Value of unused draft picks and first- or second-year players still held (estimate)', 'value', (x) => x.future, 100),
     lens('competitive', 'Competitive impact', 'Wins where the players from this deal outscored the winning margin', 'wins', (x) => x.decided, 1),
     lens('longterm', 'Long-term outcome', 'Lineup points from the whole trade tree, follow-up trades included', 'pts', (x) => x.longterm, 1),

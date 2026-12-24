@@ -4,44 +4,53 @@
 import type { SMatchup, SStatLine } from './sleeper';
 import { fantasyPoints } from './scoring';
 
-const LABELS: Record<string, string> = {
-  pass_yd: 'Passing yards (per yard)', pass_td: 'Passing TD', pass_int: 'Interception thrown', pass_2pt: 'Passing 2-pt', pass_cmp: 'Completion', pass_inc: 'Incompletion', pass_att: 'Pass attempt', pass_sack: 'Sacked',
-  rush_yd: 'Rushing yards (per yard)', rush_td: 'Rushing TD', rush_2pt: 'Rushing 2-pt', rush_att: 'Rush attempt', rush_fd: 'Rushing first down',
-  rec: 'Reception', rec_yd: 'Receiving yards (per yard)', rec_td: 'Receiving TD', rec_2pt: 'Receiving 2-pt', rec_fd: 'Receiving first down', bonus_rec_te: 'TE reception bonus', bonus_rec_rb: 'RB reception bonus', bonus_rec_wr: 'WR reception bonus',
-  fum: 'Fumble', fum_lost: 'Fumble lost', fum_rec_td: 'Fumble recovery TD',
-  fgm: 'Field goal made', fgmiss: 'Field goal missed', xpm: 'Extra point made', xpmiss: 'Extra point missed', fgm_0_19: 'FG 0–19', fgm_20_29: 'FG 20–29', fgm_30_39: 'FG 30–39', fgm_40_49: 'FG 40–49', fgm_50p: 'FG 50+', fgm_50_59: 'FG 50–59', fgm_60p: 'FG 60+',
-  sack: 'Sack', int: 'Interception', fum_rec: 'Fumble recovery', ff: 'Forced fumble', safe: 'Safety', blk_kick: 'Blocked kick', def_td: 'Defensive TD', def_st_td: 'Return TD', def_forced_punts: 'Forced punt', def_2pt: 'Defensive 2-pt return', def_4_and_stop: '4th-down stop', def_3_and_out: '3-and-out', tkl_loss: 'Tackle for loss', qb_hit: 'QB hit',
-  pts_allow_0: 'Points allowed 0', pts_allow_1_6: 'Points allowed 1–6', pts_allow_7_13: 'Points allowed 7–13', pts_allow_14_20: 'Points allowed 14–20', pts_allow_21_27: 'Points allowed 21–27', pts_allow_28_34: 'Points allowed 28–34', pts_allow_35p: 'Points allowed 35+',
-  yds_allow_0_100: 'Yards allowed 0–99', yds_allow_100_199: 'Yards allowed 100–199', yds_allow_200_299: 'Yards allowed 200–299', yds_allow_300_349: 'Yards allowed 300–349', yds_allow_350_399: 'Yards allowed 350–399', yds_allow_400_449: 'Yards allowed 400–449', yds_allow_450_499: 'Yards allowed 450–499', yds_allow_500_549: 'Yards allowed 500–549', yds_allow_550p: 'Yards allowed 550+',
-  st_td: 'Special teams TD', st_fum_rec: 'Special teams fumble recovery', st_ff: 'Special teams forced fumble', kr_yd: 'Kick return yards', pr_yd: 'Punt return yards',
-  // 4.3 double check: the rest of what Sleeper lets a league score, including the three the league itself uses (the 50+ yard touchdown bonuses)
-  pass_td_40p: '40+ yard passing TD bonus', pass_td_50p: '50+ yard passing TD bonus', pass_cmp_40p: '40+ yard completion bonus', pass_fd: 'Passing first down', pass_int_td: 'Interception thrown and returned for a TD', bonus_pass_cmp_25: '25+ completions bonus',
-  rush_td_40p: '40+ yard rushing TD bonus', rush_td_50p: '50+ yard rushing TD bonus', rush_40p: '40+ yard rush bonus', bonus_rush_att_20: '20+ carries bonus', bonus_rush_rec_yd_100: '100+ rushing and receiving yards bonus', bonus_rush_rec_yd_200: '200+ rushing and receiving yards bonus',
-  rec_td_40p: '40+ yard receiving TD bonus', rec_td_50p: '50+ yard receiving TD bonus', rec_40p: '40+ yard catch bonus', rec_0_4: 'Catch of 0–4 yards', rec_5_9: 'Catch of 5–9 yards', rec_10_19: 'Catch of 10–19 yards', rec_20_29: 'Catch of 20–29 yards', rec_30_39: 'Catch of 30–39 yards',
-  bonus_fd_qb: 'First down bonus, QB', bonus_fd_rb: 'First down bonus, RB', bonus_fd_wr: 'First down bonus, WR', bonus_fd_te: 'First down bonus, TE',
-  fgm_yds: 'Field goal yards (per yard)', fgm_yds_over_30: 'Field goal yards past 30 (per yard)', fgmiss_0_19: 'Missed FG 0–19', fgmiss_20_29: 'Missed FG 20–29', fgmiss_30_39: 'Missed FG 30–39', fgmiss_40_49: 'Missed FG 40–49', fgmiss_50p: 'Missed FG 50+',
-  def_st_ff: 'Special teams forced fumble (defense)', def_st_fum_rec: 'Special teams fumble recovery (defense)', def_pass_def: 'Pass defended', def_kr_yd: 'Kick return yards (defense)', def_pr_yd: 'Punt return yards (defense)', int_ret_yd: 'Interception return yards', fum_ret_yd: 'Fumble return yards', sack_yd: 'Sack yards',
-  bonus_pass_yd_300: '300+ passing yards bonus', bonus_pass_yd_400: '400+ passing yards bonus', bonus_rush_yd_100: '100+ rushing yards bonus', bonus_rush_yd_200: '200+ rushing yards bonus', bonus_rec_yd_100: '100+ receiving yards bonus', bonus_rec_yd_200: '200+ receiving yards bonus',
-};
-/** Every scoring setting Sleeper offers that the site can name, whether or not the league uses it today. */
-export const ALL_RULES = () => Object.keys(LABELS);
-/** Settings for individual defensive players: the league has none, and the site doesn't load their stats, so changing one could never move a score. */
-export const usable = (k: string) => !k.startsWith('idp_');
+/** Every scoring option Sleeper offers, in Sleeper's own order and under its own headings (4.4: checked line by line
+ *  against the league's Scoring Settings screens, Dec 24, 2026). The key is Sleeper's name for the stat, verified
+ *  against its stat feed; the five individual-defender bonuses at the end never appear in that feed, so their keys are
+ *  Sleeper's documented names, and since the league starts no individual defenders they can't change a score. */
+const RULES: [group: string, key: string, label: string][] = [
+  ['Passing', 'pass_yd', 'Passing yards (per yard)'], ['Passing', 'pass_td', 'Passing TD'], ['Passing', 'pass_fd', 'Passing 1st down'], ['Passing', 'pass_2pt', '2-pt conversion (passing)'],
+  ['Passing', 'pass_int', 'Pass intercepted'], ['Passing', 'pass_int_td', 'Pick 6 thrown'], ['Passing', 'pass_sack', 'QB sacked'],
+  ['Passing', 'pass_cmp_40p', '40+ yard completion bonus'], ['Passing', 'pass_td_40p', '40+ yard pass TD bonus'], ['Passing', 'pass_td_50p', '50+ yard pass TD bonus'],
+  ['Passing', 'pass_cmp', 'Pass completed'], ['Passing', 'pass_inc', 'Incomplete pass'], ['Passing', 'pass_att', 'Pass attempts'],
+  ['Rushing', 'rush_yd', 'Rushing yards (per yard)'], ['Rushing', 'rush_td', 'Rushing TD'], ['Rushing', 'bonus_rush_td_qb', 'QB rushing TD (extra, on top of Rushing TD)'], ['Rushing', 'rush_fd', 'Rushing 1st down'], ['Rushing', 'rush_2pt', '2-pt conversion (rushing)'],
+  ['Rushing', 'rush_40p', '40+ yard rush bonus'], ['Rushing', 'rush_td_40p', '40+ yard rush TD bonus'], ['Rushing', 'rush_td_50p', '50+ yard rush TD bonus'], ['Rushing', 'rush_att', 'Rush attempts'],
+  ['Receiving', 'rec', 'Reception'], ['Receiving', 'rec_yd', 'Receiving yards (per yard)'], ['Receiving', 'rec_td', 'Receiving TD'], ['Receiving', 'rec_fd', 'Receiving 1st down'], ['Receiving', 'rec_2pt', '2-pt conversion (receiving)'],
+  ['Receiving', 'rec_0_4', '0–4 yard reception bonus'], ['Receiving', 'rec_5_9', '5–9 yard reception bonus'], ['Receiving', 'rec_10_19', '10–19 yard reception bonus'], ['Receiving', 'rec_20_29', '20–29 yard reception bonus'], ['Receiving', 'rec_30_39', '30–39 yard reception bonus'], ['Receiving', 'rec_40p', '40+ yard reception bonus'],
+  ['Receiving', 'rec_td_40p', '40+ yard reception TD bonus'], ['Receiving', 'rec_td_50p', '50+ yard reception TD bonus'], ['Receiving', 'bonus_rec_rb', 'Reception bonus, RB'], ['Receiving', 'bonus_rec_wr', 'Reception bonus, WR'], ['Receiving', 'bonus_rec_te', 'Reception bonus, TE'],
+  ['Kicking', 'xpm', 'PAT made'], ['Kicking', 'fgm', 'FG made'], ['Kicking', 'fgm_0_19', 'FG made (0–19 yards)'], ['Kicking', 'fgm_20_29', 'FG made (20–29 yards)'], ['Kicking', 'fgm_30_39', 'FG made (30–39 yards)'], ['Kicking', 'fgm_40_49', 'FG made (40–49 yards)'], ['Kicking', 'fgm_50_59', 'FG made (50–59 yards)'], ['Kicking', 'fgm_60p', 'FG made (60+ yards)'], ['Kicking', 'fgm_50p', 'FG made (50+ yards)'],
+  ['Kicking', 'xpmiss', 'PAT missed'], ['Kicking', 'fgmiss', 'FG missed'], ['Kicking', 'fgmiss_0_19', 'FG missed (0–19 yards)'], ['Kicking', 'fgmiss_20_29', 'FG missed (20–29 yards)'], ['Kicking', 'fgmiss_30_39', 'FG missed (30–39 yards)'], ['Kicking', 'fgmiss_40_49', 'FG missed (40–49 yards)'], ['Kicking', 'fgmiss_50_59', 'FG missed (50–59 yards)'], ['Kicking', 'fgmiss_50p', 'FG missed (50+ yards)'], ['Kicking', 'fgmiss_60p', 'FG missed (60+ yards)'],
+  ['Kicking', 'fgm_yds', 'Points per FG yard'], ['Kicking', 'fgm_yds_over_30', 'Points per FG yard over 30'],
+  ['Team defense', 'def_td', 'Defense TD'], ['Team defense', 'sack', 'Sacks'], ['Team defense', 'int', 'Interceptions'], ['Team defense', 'int_ret_yd', 'INT return yards (per yard)'], ['Team defense', 'fum_rec', 'Fumble recovery'], ['Team defense', 'fum_ret_yd', 'Fumble return yards (per yard)'], ['Team defense', 'ff', 'Forced fumble'], ['Team defense', 'safe', 'Safety'], ['Team defense', 'blk_kick', 'Blocked kick'], ['Team defense', 'blk_kick_ret_yd', 'Blocked kick return yards (per yard)'], ['Team defense', 'def_2pt', '2-pt conversion returns'],
+  ['Team defense', 'tkl', 'Tackle'], ['Team defense', 'tkl_solo', 'Solo tackle'], ['Team defense', 'tkl_ast', 'Assisted tackle'], ['Team defense', 'tkl_loss', 'Tackle for loss'], ['Team defense', 'sack_yd', 'Sack yards (per yard)'], ['Team defense', 'qb_hit', 'Hit on QB'], ['Team defense', 'def_pass_def', 'Pass defended'],
+  ['Team defense', 'pts_allow', 'Points per point allowed'], ['Team defense', 'pts_allow_0', 'Points allowed 0'], ['Team defense', 'pts_allow_1_6', 'Points allowed 1–6'], ['Team defense', 'pts_allow_7_13', 'Points allowed 7–13'], ['Team defense', 'pts_allow_14_20', 'Points allowed 14–20'], ['Team defense', 'pts_allow_21_27', 'Points allowed 21–27'], ['Team defense', 'pts_allow_28_34', 'Points allowed 28–34'], ['Team defense', 'pts_allow_35p', 'Points allowed 35+'],
+  ['Team defense', 'yds_allow', 'Points per yard allowed'], ['Team defense', 'yds_allow_0_100', 'Less than 100 total yards allowed'], ['Team defense', 'yds_allow_100_199', '100–199 total yards allowed'], ['Team defense', 'yds_allow_200_299', '200–299 total yards allowed'], ['Team defense', 'yds_allow_300_349', '300–349 total yards allowed'], ['Team defense', 'yds_allow_350_399', '350–399 total yards allowed'], ['Team defense', 'yds_allow_400_449', '400–449 total yards allowed'], ['Team defense', 'yds_allow_450_499', '450–499 total yards allowed'], ['Team defense', 'yds_allow_500_549', '500–549 total yards allowed'], ['Team defense', 'yds_allow_550p', '550+ total yards allowed'],
+  ['Team defense', 'def_3_and_out', '3 and out'], ['Team defense', 'def_4_and_stop', '4th down stop'], ['Team defense', 'def_forced_punts', 'Forced punt'],
+  ['Special teams (team)', 'def_st_td', 'Special teams TD'], ['Special teams (team)', 'def_st_ff', 'Special teams forced fumble'], ['Special teams (team)', 'def_st_fum_rec', 'Special teams fumble recovery'], ['Special teams (team)', 'def_st_tkl_solo', 'Special teams solo tackle'], ['Special teams (team)', 'def_pr_yd', 'Punt return yards (per yard)'], ['Special teams (team)', 'def_kr_yd', 'Kick return yards (per yard)'], ['Special teams (team)', 'fg_ret_yd', 'Missed FG return yards (per yard)'],
+  ['Special teams (player)', 'st_td', 'Special teams player TD'], ['Special teams (player)', 'st_ff', 'Special teams player forced fumble'], ['Special teams (player)', 'st_fum_rec', 'Special teams player fumble recovery'], ['Special teams (player)', 'st_tkl_solo', 'Special teams player solo tackle'], ['Special teams (player)', 'pr_yd', 'Player punt return yards (per yard)'], ['Special teams (player)', 'kr_yd', 'Player kick return yards (per yard)'],
+  ['Fumbles', 'fum', 'Fumble'], ['Fumbles', 'fum_lost', 'Fumble lost'], ['Fumbles', 'fum_rec_td', 'Fumble recovery TD'],
+  ['Bonuses', 'bonus_rush_yd_100', '100–199 yard rushing game'], ['Bonuses', 'bonus_rush_yd_200', '200+ yard rushing game'], ['Bonuses', 'bonus_rec_yd_100', '100–199 yard receiving game'], ['Bonuses', 'bonus_rec_yd_200', '200+ yard receiving game'], ['Bonuses', 'bonus_pass_yd_300', '300–399 yard passing game'], ['Bonuses', 'bonus_pass_yd_400', '400+ yard passing game'], ['Bonuses', 'bonus_rush_rec_yd_100', '100–199 combined rush + rec yards'], ['Bonuses', 'bonus_rush_rec_yd_200', '200+ combined rush + rec yards'],
+  ['Bonuses', 'bonus_pass_cmp_25', '25+ pass completions'], ['Bonuses', 'bonus_rush_att_20', '20+ carries'], ['Bonuses', 'bonus_fd_qb', '1st down bonus, QB'], ['Bonuses', 'bonus_fd_rb', '1st down bonus, RB'], ['Bonuses', 'bonus_fd_wr', '1st down bonus, WR'], ['Bonuses', 'bonus_fd_te', '1st down bonus, TE'],
+  ['Individual defenders (IDP)', 'idp_tkl', 'IDP tackle'], ['Individual defenders (IDP)', 'idp_tkl_solo', 'IDP solo tackle'], ['Individual defenders (IDP)', 'idp_tkl_ast', 'IDP assisted tackle'], ['Individual defenders (IDP)', 'idp_tkl_loss', 'IDP tackle for loss'], ['Individual defenders (IDP)', 'idp_sack', 'IDP sack'], ['Individual defenders (IDP)', 'idp_sack_yd', 'IDP sack yards (per yard)'], ['Individual defenders (IDP)', 'idp_qb_hit', 'IDP hit on QB'],
+  ['Individual defenders (IDP)', 'idp_int', 'IDP interception'], ['Individual defenders (IDP)', 'idp_int_ret_yd', 'IDP INT return yards (per yard)'], ['Individual defenders (IDP)', 'idp_fum_rec', 'IDP fumble recovery'], ['Individual defenders (IDP)', 'idp_fum_ret_yd', 'IDP fumble return yards (per yard)'], ['Individual defenders (IDP)', 'idp_ff', 'IDP forced fumble'], ['Individual defenders (IDP)', 'idp_safe', 'IDP safety'], ['Individual defenders (IDP)', 'idp_blk_kick', 'IDP blocked punt, PAT or FG'], ['Individual defenders (IDP)', 'idp_def_td', 'IDP TD'], ['Individual defenders (IDP)', 'idp_pass_def', 'IDP pass defended'],
+  ['Individual defenders (IDP)', 'bonus_tkl_10p', 'IDP 10+ tackle bonus'], ['Individual defenders (IDP)', 'bonus_sack_2p', 'IDP 2+ sack bonus'], ['Individual defenders (IDP)', 'idp_pass_def_3p', 'IDP 3+ pass defended bonus'], ['Individual defenders (IDP)', 'bonus_def_int_td_50p', 'IDP 50+ yard interception return TD bonus'], ['Individual defenders (IDP)', 'bonus_def_fum_td_50p', 'IDP 50+ yard fumble return TD bonus'],
+];
+const LABELS: Record<string, string> = Object.fromEntries(RULES.map(([, k, l]) => [k, l]));
+const GROUP: Record<string, string> = Object.fromEntries(RULES.map(([g, k]) => [k, g]));
+/** Sleeper's headings, in Sleeper's order. */
+export const RULE_GROUPS = [...new Set(RULES.map(([g]) => g))];
+/** Every scoring setting Sleeper offers, in Sleeper's order, whether or not the league uses it today. */
+export const ALL_RULES = () => RULES.map(([, k]) => k);
+/** Kept for older callers: every rule is listed now, the individual-defender ones included (see `noEffect`). */
+export const usable = (_k: string) => true;
+/** Rules for individual defensive players. The league starts none, so changing one can't move a score; the sandbox says so. */
+export const noEffect = (k: string) => GROUP[k] === 'Individual defenders (IDP)';
 /** The most changes one test can stack: scoring rules and league rules together. */
 export const MAX_CHANGES = 5;
 /** "rec:1,pass_td:6" in an address, and back. Bad pieces are dropped. */
 export const parseMore = (s: string | null): [string, number][] => (s ?? '').split(',').map((x) => x.split(':')).filter((x) => x.length === 2 && x[0] && Number.isFinite(Number(x[1]))).map(([k, v]) => [k, Number(v)] as [string, number]).slice(0, MAX_CHANGES - 1);
 export const moreText = (m: [string, number][]) => m.map(([k, v]) => `${k}:${v}`).join(',');
-export function ruleGroup(k: string): string {
-  if (k.startsWith('bonus_fd_')) return 'First downs';
-  if (k.startsWith('pass_') || k.startsWith('bonus_pass')) return 'Passing';
-  if (k.startsWith('rush_') || k.startsWith('bonus_rush')) return 'Rushing';
-  if (k === 'rec' || k.startsWith('rec_') || k.startsWith('bonus_rec')) return 'Receiving';
-  if (k.startsWith('fg') || k.startsWith('xp')) return 'Kicking';
-  if (k.startsWith('st_') || k.startsWith('kr_') || k.startsWith('pr_')) return 'Special teams';
-  if (k.startsWith('def_') || k.startsWith('pts_allow') || k.startsWith('yds_allow') || ['sack', 'int', 'fum_rec', 'ff', 'safe', 'blk_kick', 'tkl_loss', 'qb_hit', 'sack_yd', 'int_ret_yd', 'fum_ret_yd'].includes(k)) return 'Defense';
-  return 'Other';
-}
+export const ruleGroup = (k: string): string => GROUP[k] ?? 'Other';
 export const ruleLabel = (k: string) => LABELS[k] ?? k.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
 export interface SGame { week: number; mid: number; a: number; b: number; cur: [number, number]; test: [number, number]; stat: [number, number] }

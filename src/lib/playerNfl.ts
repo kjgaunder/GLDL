@@ -56,3 +56,44 @@ export function teamRanks(lines: SStatLine[] | undefined, team: string): TeamRan
   const mine = sum.get(team); if (!mine) return [];
   return defs.map(([key, label, f]) => { const all = [...sum.values()].map(f), value = f(mine); return { key, label, value, rank: all.filter((x) => x > value).length + 1, of: all.length }; }).filter((r) => r.value > 0 || r.key !== 'rz');
 }
+
+// ---------- 4.4: colour for single-game stat lines ----------
+export type Tone = 'great' | 'good' | '' | 'low' | 'bad';
+type Cut = [bad: number, low: number, good: number, great: number];
+/** More is better. At or under `bad` is red, at or under `low` pale red, from `good` green, from `great` deep green.
+ *  Per game, by position; '*' is everyone else. A stat that isn't here gets no colour. */
+const UP: Record<string, Record<string, Cut>> = {
+  rec_tgt: { WR: [1, 3, 8, 11], TE: [1, 2, 6, 9], RB: [0, 1, 5, 7] },
+  rec: { WR: [0, 2, 6, 9], TE: [0, 1, 5, 7], RB: [-1, 0, 4, 6] },
+  rec_yd: { WR: [10, 30, 80, 120], TE: [5, 20, 60, 90], RB: [-1, 5, 40, 70] },
+  rush_att: { RB: [5, 9, 16, 22], QB: [-1, 1, 6, 10] },
+  rush_yd: { RB: [20, 40, 80, 120], QB: [-1, 5, 35, 60] },
+  pass_yd: { QB: [150, 200, 275, 340] },
+  pass_td: { QB: [-1, 0, 2, 3] },
+  cmp_pct: { QB: [0.5, 0.58, 0.68, 0.75] },
+  rec_td: { '*': [-1, -1, 1, 2] }, rush_td: { '*': [-1, -1, 1, 2] },
+  tot_td: { QB: [-1, 0, 2, 4], '*': [-1, -1, 1, 2] },
+  tot_yd: { QB: [160, 215, 300, 370], '*': [15, 35, 90, 130] },
+  fg: { K: [-1, 0, 3, 4] }, fgm_50p: { K: [-1, -1, 1, 2] },
+  sack: { DEF: [0, 1, 4, 6] }, int: { DEF: [-1, -1, 1, 2] }, takeaways: { DEF: [-1, 0, 2, 3] }, def_td: { DEF: [-1, -1, 1, 2] },
+};
+/** Fewer is better: at or under `great` deep green, at or under `good` green, from `low` pale red, from `bad` red. */
+const DOWN: Record<string, Record<string, [great: number, good: number, low: number, bad: number]>> = {
+  pass_int: { QB: [-1, 0, 2, 3] }, pass_sack: { QB: [-1, 0, 4, 6] }, fum_lost: { '*': [-1, -1, 1, 2] }, k_miss: { K: [-1, -1, 1, 2] },
+  pts_allow: { DEF: [6, 16, 27, 34] }, yds_allow: { DEF: [250, 310, 400, 450] },
+};
+/** The colour for one stat in one game (or a per-game average). */
+export function gameTone(key: string, v: number | null | undefined, pos: string): Tone {
+  if (v == null || !Number.isFinite(v)) return '';
+  const up = UP[key]?.[pos] ?? UP[key]?.['*'];
+  if (up) return v <= up[0] ? 'bad' : v <= up[1] ? 'low' : v >= up[3] ? 'great' : v >= up[2] ? 'good' : '';
+  const dn = DOWN[key]?.[pos] ?? DOWN[key]?.['*'];
+  if (dn) return v <= dn[0] ? 'great' : v <= dn[1] ? 'good' : v >= dn[3] ? 'bad' : v >= dn[2] ? 'low' : '';
+  return '';
+}
+/** GLDL points in one game: a starter's week, a fine one, a quiet one or a dud, by position. */
+export function pointsTone(pts: number | null | undefined, pos: string): Tone {
+  if (pts == null) return '';
+  const c: Cut = pos === 'QB' ? [8, 14, 22, 30] : pos === 'K' ? [2, 5, 11, 15] : pos === 'DEF' ? [0, 4, 12, 18] : pos === 'TE' ? [2, 5, 13, 20] : [3, 7, 16, 25];
+  return pts <= c[0] ? 'bad' : pts <= c[1] ? 'low' : pts >= c[3] ? 'great' : pts >= c[2] ? 'good' : '';
+}

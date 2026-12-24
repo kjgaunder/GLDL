@@ -34,7 +34,7 @@ export default function MockDraft({ cur, order, draftSeason, myId, label, projec
   const [me, setMe] = useState(myId ?? teams[0]?.id ?? '');
   useEffect(() => { if (myId) setMe(myId); }, [myId]);
   const [rounds, setRounds] = useState(3);
-  const [surprises, setSurprises] = useState(true);
+  const [surprises, setSurprises] = useState<0 | 1 | 2>(1);
   const [picks, setPicks] = useState<MockPick[] | null>(null); // null = not started
   const [running, setRunning] = useState(false);
   const [pos, setPos] = useState('All');
@@ -144,11 +144,13 @@ export default function MockDraft({ cur, order, draftSeason, myId, label, projec
           <select value={me} onChange={(e) => setMe(e.target.value)} aria-label="Draft as">{teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
         <div className="md-row"><span>Players</span><p className="small md-pool">{counts.rookies > 0 && <>{counts.rookies} {source === 'sleeper' ? 'rookies' : 'prospects'}{vetsReady ? ', ' : '. '}</>}{vetsReady
           ? <>{counts.cuts ? `${counts.cuts} likely ${counts.cuts === 1 ? 'cut' : 'cuts'}` : 'no likely cuts'} and {counts.free ? `${counts.free} free ${counts.free === 1 ? 'agent' : 'agents'}` : 'no free agents'}</>
-          : 'Likely cuts and free agents need player values, which didn’t load.'}{source === 'prospects' && topRookie && <> <Link to={prospectHref(topRookie)}>Rookie profiles ›</Link></>}</p></div>
+          : 'Likely cuts and free agents need player values, which didn’t load.'}{source === 'prospects' && topRookie && <> <Link to="/players/rookies">Every rookie, with profiles ›</Link></>}</p></div>
         <div className="md-row"><span>Rounds</span><div className="chips" role="group" aria-label="Rounds">{ROUNDS.map((r) => <button key={r} aria-pressed={rounds === r} className={`chip ${rounds === r ? 'on' : ''}`} onClick={() => setRounds(r)}>{r}</button>)}</div></div>
         <div className="md-row"><span>Computer</span><div className="chips" role="group" aria-label="Computer picks">
-          <button aria-pressed={!surprises} className={`chip ${!surprises ? 'on' : ''}`} onClick={() => setSurprises(false)}>Follows the board</button>
-          <button aria-pressed={surprises} className={`chip ${surprises ? 'on' : ''}`} onClick={() => setSurprises(true)}>Makes some surprise picks</button></div></div>
+          <button aria-pressed={surprises === 0} className={`chip ${surprises === 0 ? 'on' : ''}`} onClick={() => setSurprises(0)}>Follows the board</button>
+          <button aria-pressed={surprises === 1} className={`chip ${surprises === 1 ? 'on' : ''}`} onClick={() => setSurprises(1)}>Some surprises</button>
+          <button aria-pressed={surprises === 2} className={`chip ${surprises === 2 ? 'on' : ''}`} onClick={() => setSurprises(2)}>Chaos</button></div></div>
+        {surprises === 2 && <p className="small muted" style={{ margin: '-4px 0 8px' }}>Chaos: only about a third of the computer’s picks are the best player on the board. Teams reach a round or two early, fall for one player, and now and then make a pick nobody saw coming. Reaches are marked as they happen.</p>}
         <p className="small muted" style={{ margin: '4px 0 10px' }}>{meName} picks at {mineSlots.length ? mineSlots.map((s) => s.label).join(', ') : 'no slot in these rounds'}{projected ? ' (projected order)' : ''}. Each computer team stays inside the 5-QB, 3-kicker and 3-defense limits, counting its likely keepers.</p>
         <button className="btn" onClick={start} disabled={!pool.length}>Start the mock</button>
       </section>}
@@ -163,7 +165,7 @@ export default function MockDraft({ cur, order, draftSeason, myId, label, projec
         </span>
       </div>}
 
-      {picks && !done && recent.length > 0 && <div className="md-feed" aria-label="Latest picks">{recent.map((p) => { const s = slots[p.overall - 1]; const pl = byId.get(p.id); return pl && <div key={p.overall} className={`md-tick ${p.mine ? 'me' : ''}`}><b>{s.label}</b><span>{pl.name}</span><small>{pl.pos} · {p.mine ? 'You' : label(s.team)}</small></div>; })}</div>}
+      {picks && !done && recent.length > 0 && <div className="md-feed" aria-label="Latest picks">{recent.map((p) => { const s = slots[p.overall - 1]; const pl = byId.get(p.id); return pl && <div key={p.overall} className={`md-tick ${p.mine ? 'me' : ''}`}><b>{s.label}</b><span><PName p={pl} /></span><small>{pl.pos} · {p.mine ? 'You' : label(s.team)}{p.passed ? <em className="md-reach"> · {p.passed >= 12 ? 'Way off the board' : 'Reach'}</em> : null}</small></div>; })}</div>}
 
       {letter && myPicks.length > 0 && <section className="card pad md-grade">
         <div className="md-letter" aria-label={`Grade ${letter}`}>{letter}</div>

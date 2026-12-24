@@ -259,7 +259,7 @@ export function PlayPage() {
 
 /** Players: search, the top players on GLDL rosters, and the news. */
 export function PlayersPage() {
-  return <CombinedPage eyebrow="Players" title="Players" intro="Find anyone, and see this week’s news." parts={[
+  return <CombinedPage eyebrow="Players" title="Search & news" intro="Find anyone, and see this week’s news." parts={[
     { id: 'search', title: 'Search', sub: 'Every NFL player and the top 10', page: PlayersHub, embed: 'srch' },
     { id: 'news', title: 'News', sub: 'Injuries and headlines, last 7 days', page: NewsPage, embed: 'news' },
   ]} />;

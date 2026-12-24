@@ -2,6 +2,7 @@ import { liveParams } from '../lib/query';
 // Hall of Fame: Trophy room, Seasons vault, Rivalries and the Record book.
 // Champions, Toilet Bowl losers and punishments come from the league history file (src/data/history.ts);
 // game results come from Sleeper. Graphics are drawn here: no photos or outside artwork.
+import { AwardIcon, Trophy } from '../components/art';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { HISTORY } from '../data/history';
@@ -28,20 +29,8 @@ const TABS = [['trophy', 'Trophy room'], ['seasons', 'Seasons'], ['rivalries', '
 type HTab = (typeof TABS)[number][0];
 
 // ---- drawn graphics ----
-export function TrophySvg({ size = 160 }: { size?: number }) {
-  return (
-    <svg viewBox="0 0 120 150" width={size} height={size * 1.25} aria-hidden="true" className="hof-art">
-      <defs><linearGradient id="gold" x1="0" x2="1"><stop offset="0" stopColor="#b8860b" /><stop offset=".45" stopColor="#ffd56b" /><stop offset="1" stopColor="#a8740a" /></linearGradient>
-        <linearGradient id="silver" x1="0" x2="1"><stop offset="0" stopColor="#8a96a3" /><stop offset=".5" stopColor="#eef3f7" /><stop offset="1" stopColor="#7d8995" /></linearGradient></defs>
-      <ellipse cx="60" cy="38" rx="30" ry="20" transform="rotate(-25 60 38)" fill="url(#silver)" stroke="#5d6975" strokeWidth="1.5" />
-      <path d="M44 42 L76 30" stroke="#5d6975" strokeWidth="2" /><path d="M52 34l2 5M58 32l2 5M64 30l2 5M70 28l2 5" stroke="#5d6975" strokeWidth="1.6" />
-      <path d="M52 56 L68 56 L64 92 L56 92 Z" fill="url(#gold)" />
-      <path d="M40 92 L80 92 L86 112 L34 112 Z" fill="url(#gold)" />
-      <rect x="28" y="112" width="64" height="16" fill="#1a2a3c" stroke="url(#gold)" strokeWidth="2" />
-      <text x="60" y="124" textAnchor="middle" fontSize="9" fontWeight="800" fill="#ffd56b" fontFamily="sans-serif">GLDL</text>
-    </svg>
-  );
-}
+/** The championship trophy: the league's own picture now (it was a drawing made in code). */
+export function TrophySvg({ size = 160 }: { size?: number }) { return <span className="hof-art"><Trophy size={Math.round(size * 1.25)} /></span>; }
 export function RingSvg({ size = 150 }: { size?: number }) {
   return (
     <svg viewBox="0 0 140 120" width={size} height={size * 0.86} aria-hidden="true" className="hof-art">
@@ -192,7 +181,7 @@ function AwardWinnersSection() {
       <p className="small" style={{ marginTop: -4 }}>The B2 awards, as recorded by the League Officials.</p>
       <div className="hof-awards">{winnersBySeason(rows).map(([season, list]) => (
         <div key={season} className="hof-aw-season"><b className="hof-aw-y">{season}</b>
-          <ul>{list.map((r) => <li key={r.award}><span className="hof-aw-n">{r.award}</span> <span>{r.winners.map((w, i) => <span key={i}>{i ? ' and ' : ''}{w.player ? <>{w.player_id ? <Link to={`/explore/player/${w.player_id}`}>{w.player}</Link> : w.player} <span className="hof-aw-t">({names(w.people as PersonId[])})</span></> : names(w.people as PersonId[])}</span>)}</span></li>)}</ul>
+          <ul>{list.map((r) => <li key={r.award}><span className="hof-aw-n"><AwardIcon name={r.award} size={28} /> {r.award}</span> <span>{r.winners.map((w, i) => <span key={i}>{i ? ' and ' : ''}{w.player ? <>{w.player_id ? <Link to={`/explore/player/${w.player_id}`}>{w.player}</Link> : w.player} <span className="hof-aw-t">({names(w.people as PersonId[])})</span></> : names(w.people as PersonId[])}</span>)}</span></li>)}</ul>
         </div>
       ))}</div>
     </section>

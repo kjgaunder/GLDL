@@ -11,7 +11,7 @@ import { Skeleton } from '../components/kit';
 import { usePlayers, useScoring } from './exploreData';
 import { useWeekStats } from './statsData';
 import { colsFor, liveCols, showStat } from '../lib/posStats';
-import { gapNote, rankTone, snapPct, snapTone, weekRank } from '../lib/playerNfl';
+import { gameTone, gapNote, pointsTone, rankTone, snapPct, snapTone, weekRank } from '../lib/playerNfl';
 import { isDefId, pw } from '../lib/pronoun';
 import { PlayoffSchedule } from '../components/PlayoffSchedule';
 import { UsageShare } from '../components/UsageShare';
@@ -43,7 +43,7 @@ export function GameLog({ pid }: { pid: string }) {
   const last = cur ? Number(cur.season) : 2026;
   const seasons = Array.from({ length: last - 2021 }, (_, i) => String(last - i));
   const [season, setSeason] = useUrlSeason(String(last), seasons);
-  const [range, setRange] = useState<'last5' | 'season'>('last5');
+  const [range, setRange] = useState<'last5' | 'season'>('season');
   const W = pw(pid), rules = useScoring()(season), sc = rules ?? {}; // each season by its own rules
   const st = useAsync(() => sleeper.playerWeekly(pid, season).then((r) => r.data), [pid, season]);
   const pr = useAsync(() => sleeper.playerWeeklyProj(pid, season).then((r) => r.data).catch(() => null), [pid, season]);
@@ -86,7 +86,7 @@ export function GameLog({ pid }: { pid: string }) {
                     <i className={r.pts < 0 ? 'dn' : cls} style={{ height: `${(Math.abs(r.pts) / max) * 100}%` }}><em>{whole(r.pts)}</em></i>
                     {projOk && r.proj != null && <u style={{ bottom: `${(r.proj / max) * 100}%` }} />}
                   </div>
-                  <span>Wk {r.w}</span>
+                  <span>{rows.length > 8 ? r.w : `Wk ${r.w}`}</span>
                 </div>
               );
             })}
@@ -97,10 +97,10 @@ export function GameLog({ pid }: { pid: string }) {
               <thead><tr><th>Week</th><th>Opp</th><th className="num">Pts</th>{snapOk && <th className="num" title="Share of his team’s offensive snaps he played">Snap %</th>}<th className="num" title={`His rank among ${pos || 'players at his position'} that week, in GLDL points`}>{pos} rank</th>{projOk && <><th className="num">Proj</th><th className="num">+/–</th></>}{cols.map((c) => <th key={c.key} className="num" title={c.info}>{c.label}</th>)}</tr></thead>
               <tbody>{[...table].reverse().map(({ w, r, gap }) => { if (!r) return <tr key={w} className="gl-gap"><td><b>{w}</b></td><td colSpan={3 + (projOk ? 2 : 0) + (snapOk ? 1 : 0) + cols.length} className="muted">{gap === 'bye' ? 'Bye week' : 'Did not play'}</td></tr>;
                 const sn = snapPct(r.line.stats), rk = wk.data ? weekRank(wk.data.stats.get(w), pid, posOf, sc) : null;
-                return <tr key={w}><td><b>{w}</b></td><td>{r.opp ? `vs ${r.opp}` : '—'}{r.team && <small>{r.team}</small>}</td><td className="num"><b>{whole(r.pts)}</b></td>{snapOk && <td className="num">{sn == null ? '—' : <span className={`hc ${snapTone(sn)}`}>{sn}%</span>}</td>}<td className="num">{rk == null ? (wk.loading && !wk.data ? '…' : '—') : <span className={`hc ${rankTone(rk, pos)}`}>{rk}</span>}</td>{projOk && <><td className="num">{r.proj == null ? '—' : whole(r.proj)}</td><td className={`num ${r.proj == null ? '' : r.pts >= r.proj ? 'g' : 'r2'}`}><b>{r.proj == null ? '—' : signed(r.pts - r.proj)}</b></td></>}{cols.map((c) => <td key={c.key} className="num">{showStat(c, r.line.stats)}</td>)}</tr>; })}</tbody>
+                return <tr key={w}><td><b>{w}</b></td><td>{r.opp ? `vs ${r.opp}` : '—'}{r.team && <small>{r.team}</small>}</td><td className="num"><b className={`hc ${pointsTone(r.pts, pos)}`}>{whole(r.pts)}</b></td>{snapOk && <td className="num">{sn == null ? '—' : <span className={`hc ${snapTone(sn)}`}>{sn}%</span>}</td>}<td className="num">{rk == null ? (wk.loading && !wk.data ? '…' : '—') : <span className={`hc ${rankTone(rk, pos)}`}>{rk}</span>}</td>{projOk && <><td className="num">{r.proj == null ? '—' : whole(r.proj)}</td><td className={`num ${r.proj == null ? '' : r.pts >= r.proj ? 'g' : 'r2'}`}><b>{r.proj == null ? '—' : signed(r.pts - r.proj)}</b></td></>}{cols.map((c) => { const tone = gameTone(c.key, c.get(r.line.stats), pos); return <td key={c.key} className="num">{tone ? <span className={`hc ${tone}`}>{showStat(c, r.line.stats)}</span> : showStat(c, r.line.stats)}</td>; })}</tr>; })}</tbody>
             </table>
           </div>
-          <p className="small muted hc-key"><span className="hc good">Green</span> a starter’s week, <span className="hc mid">yellow</span> close, <span className="hc bad">red</span> not. {pos} rank is among every {pos || 'player at his position'} who scored that week, in GLDL points. Slide the table sideways for the projection and {pos === 'QB' ? 'passing and rushing' : pos === 'RB' ? 'carries and catches' : pos === 'K' ? 'kicks' : pos === 'DEF' ? 'sacks and takeaways' : 'targets and catches'}.</p>
+          <p className="small muted hc-key"><span className="hc great">Deep green</span> a big game, <span className="hc good">green</span> a good one, <span className="hc low">pale red</span> a quiet one, <span className="hc bad">red</span> a dud (no targets, no carries, a bad day). For snaps and rank, <span className="hc mid">yellow</span> is close to a starter’s share. {pos} rank is among every {pos || 'player at his position'} who scored that week, in GLDL points. Slide the table sideways for the projection and {pos === 'QB' ? 'passing and rushing' : pos === 'RB' ? 'carries and catches' : pos === 'K' ? 'kicks' : pos === 'DEF' ? 'sacks and takeaways' : 'targets and catches'}.</p>
           <div className="small muted" style={{ marginTop: 6 }}>Every NFL game {W.he} played, by that season’s GLDL scoring, in a GLDL lineup or not.{projOk ? ' Projections: RotoWire via Sleeper.' : ''}</div>
         </>}
       </section>

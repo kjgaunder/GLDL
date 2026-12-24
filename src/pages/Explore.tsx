@@ -8,7 +8,7 @@ import { mKey } from '../lib/gmData';
 import { liveParams } from '../lib/query';
 import { Related, usePageTab, PLink, Embedded } from '../components/nav';
 import { margin, vsScore, whole, plural, num, ordinal, scorePair } from '../lib/format';
-import { Trophy as TrophyArt } from '../components/art';
+import { AwardIcon, Trophy as TrophyArt } from '../components/art';
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { Storylines, useStoryCtx } from '../components/Storylines';
 import { forSeason, forTeam, franchiseReport, personStories } from '../lib/stories';
@@ -24,6 +24,7 @@ import { personById, type PersonId } from '../data/league';
 import { personName, shortPerson, teamPeopleLabel, type Game, shortLabel } from '../lib/model';
 import { DataStatus, MatchCard, People, Person, Trophy, realError, h2hLink } from '../components/ui';
 import { gameHref, gameTag, gameWhen, isSeries, weekly } from '../lib/games';
+const Estimate2021 = lazy(() => import('./Season2021').then((m) => ({ default: m.Estimate2021 })));
 import { DataTable, More, Skeleton, TeamBadge, Fold } from '../components/kit';
 import { rivalries } from '../lib/rivalries';
 import { useMyTeam } from '../lib/myTeam';
@@ -129,7 +130,7 @@ export function SeasonPage() {
   const all = useAll();
   const rows = useRows(all.data);
   const h = rows.find((x) => x.season === season);
-  const [tab, tabBar] = usePageTab([{ key: 'overview', label: 'Overview' }, { key: 'standings', label: 'Standings' }, { key: 'playoffs', label: 'Playoffs' }, { key: 'weeks', label: 'Week by week' }]);
+  const [tab, tabBar] = usePageTab([{ key: 'overview', label: 'Overview' }, { key: 'standings', label: 'Standings' }, { key: 'playoffs', label: 'Playoffs' }, { key: 'weeks', label: season === '2021' ? 'Estimated scoring' : 'Week by week' }]);
   if (!h) return <div className="empty">No season {season}.</div>;
   const games = (all.data?.games ?? []).filter((g) => g.season === season);
   const post = games.filter((g) => g.type !== 'regular');
@@ -140,6 +141,7 @@ export function SeasonPage() {
       <div className="pagehead"><div><div className="eyebrow">Season</div><h1>League history</h1></div><span className="yr">{season}</span></div>
       {tabBar}
       {tab === 'overview' && <><SeasonSummary h={h} />
+        {season === '2021' && <p className="notice small" style={{ marginTop: 12 }}>2021 was played before the league moved to Sleeper, so its games and scores were never saved. <Link to="?tab=weeks"><b>See the estimate of what each roster scored ›</b></Link></p>}
       <SeasonStories season={season} />
       <SeasonAgain season={season} />
       <SeasonReview season={season} /></>}
@@ -169,7 +171,7 @@ export function SeasonPage() {
           {sd && <WeeklyGrid sd={sd} games={games} raw={all.data?.raw[season]?.raw} />}
           <Link to={`/scores?season=${season}`} className="eyebrow">Week-by-week scoreboards, awards and standings ›</Link>
         </>
-      ) : season === '2021' ? <div className="notice" style={{ marginTop: 14 }}>2021 was played outside Sleeper. Weekly results are unknown and are left blank rather than estimated.</div> : !all.data && <div className="empty">Weekly results load from Sleeper.</div>)}
+      ) : season === '2021' ? <><div className="notice" style={{ marginTop: 14 }}>2021 was played outside Sleeper, so its games, records and weekly scores were never saved. What is above is what the league has on record. Below is an estimate of what each roster scored, clearly marked.</div><Suspense fallback={<Skeleton rows={4} h={70} />}><Estimate2021 /></Suspense></> : !all.data && <div className="empty">Weekly results load from Sleeper.</div>)}
       <Related items={[
         { to: `/league?tab=bracket&season=${season}`, title: `${season} brackets`, sub: 'Playoffs and Toilet Bowl' },
         { to: `/scores?season=${season}`, title: `${season} scoreboards`, sub: 'Every week’s matchups' },
@@ -195,9 +197,9 @@ function SeasonSummary({ h }: { h: HistSeason }) {
         </div>
       ) : <div className="notice info">Champion not yet decided. See the <Link to={`/league?tab=bracket&season=${h.season}`}>bracket</Link>.</div>}
       <div className="card pad" style={{ borderLeft: '4px solid var(--s5)', background: 'var(--warn-bg)' }}>
-        <div className="eyebrow" style={{ color: 'var(--red-ink)' }}>{h.bottom?.label ?? 'Toilet Bowl loser'}</div>
+        <div className="eyebrow" style={{ color: 'var(--red-ink)' }}><AwardIcon name="Toilet Bowl" size={26} /> {h.bottom?.label ?? 'Toilet Bowl loser'}</div>
         <h3>{h.bottom ? <People ids={h.bottom.people} /> : 'To be determined'}</h3>
-        <div className="eyebrow" style={{ color: 'var(--red-ink)', marginTop: 10 }}>Punishment</div>
+        <div className="eyebrow" style={{ color: 'var(--red-ink)', marginTop: 10 }}><AwardIcon name="Punishment" size={26} /> Punishment</div>
         <h3>{h.punishment ?? 'None'}</h3>
       </div>
     </div>

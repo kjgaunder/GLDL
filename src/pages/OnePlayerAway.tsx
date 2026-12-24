@@ -17,7 +17,7 @@ import { lineIndex } from '../lib/weekdata';
 import { fantasyPoints } from '../lib/scoring';
 import { playerName, playerPositions } from '../lib/allData';
 import { shortTeam, teamPeopleLabel, type SeasonData } from '../lib/model';
-import { addPlayer, lossWithout, merge, replay, weekGain, type Ctx, type Mode, type Replay } from '../lib/onePlayer';
+import { addPlayer, ctxWeeks, lossWithout, merge, replay, weekGain, type Ctx, type Mode, type Replay } from '../lib/onePlayer';
 import { ctxFor, field } from '../lib/replay';
 import { isTitleRace } from '../lib/byeEffect';
 import { gameHref } from '../lib/games';
@@ -156,10 +156,10 @@ function TeamTab({ c, sd, kinds, D, picks, players, allGames, mode }: { c: Ctx; 
 
 export function candidates(c: Ctx, sd: SeasonData, kinds: Kind[], D: Pick<ReturnType<typeof useStints>, 'stints' | 'moves'> | null, picks: ReturnType<typeof usePickRows>['rows'], allGames: import('../lib/model').Game[], mode: Mode): Cand[] {
   const out: Cand[] = [];
-  const weeks = [...new Set(c.games.filter((g) => g.final && g.weeks.length === 1).map((g) => g.weeks[0]))].sort((a, b) => a - b);
+  const weeks = ctxWeeks(c);
   const last = weeks[weeks.length - 1] ?? 0;
   const rostered = (w: number) => new Set((c.raw[w] ?? []).flatMap((m) => m.players ?? []));
-  const push = (kind: Kind, alt: string, used: string | null, when: string, note: string, r: Replay) => { if (!r.flips.length && r.gained < 5) return; const im = implications(c, r, sd, allGames); out.push({ kind, alt, used, when, note, r, ...im }); };
+  const push = (kind: Kind, alt: string, used: string | null, when: string, note: string, r: Replay) => { if (!r.flips.length && r.gained < (c.weeks ? 0.01 : 5)) return; const im = implications(c, r, sd, allGames); out.push({ kind, alt, used, when, note, r, ...im }); };
   const mostSwapped = (r: Replay) => { const m = new Map<string, number>(); for (const d of r.deltas) if (d.swapped) m.set(d.swapped, (m.get(d.swapped) ?? 0) + 1); return [...m].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null; };
   if (kinds.includes('starter') || kinds.includes('injury')) for (const w of weeks) {
     const m = c.raw[w]?.find((x) => x.roster_id === c.rid); if (!m?.starters) continue;

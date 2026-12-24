@@ -1,4 +1,5 @@
 import { MySeed } from '../components/MySeed';
+import { DivisionArt } from '../components/art';
 import { useUniverse } from '../lib/gmData';
 import type { Universe } from '../lib/universe';
 import { ScheduleNote } from '../components/SeasonAgain';
@@ -89,7 +90,7 @@ export function StandingsTables({ cur, games, compact, raw, extras }: { cur: Sea
   const hasDivs = cur.teams.some((t) => t.division);
   const table = (rows: Ranked<Team>[], title: string, cut?: number, seedLabel = 'Seed') => (
     <div>
-      <div className="sechead" style={{ marginTop: compact ? 10 : 18 }}><h3>{title}</h3><span className="eyebrow">Weeks 1–{(cur.league.settings.playoff_week_start || 15) - 1}</span></div>
+      <div className="sechead" style={{ marginTop: compact ? 10 : 18 }}><h3><DivisionArt name={title} size={30} /> {title}</h3><span className="eyebrow">Weeks 1–{(cur.league.settings.playoff_week_start || 15) - 1}</span></div>
       <DataTable rows={enrich(cur, rows, games, mx, uni)} pool={enrich(cur, cur.teams.map((team) => ({ team, rank: 0 })), games, mx, uni)} rowKey={(r) => r.team.key} cols={standingCols(compact, seedLabel, false, extras)} rowClass={(r, _i, sorted) => (!sorted && cut && r.rank === cut + 1 ? 'cutline' : undefined)} />
     </div>
   );

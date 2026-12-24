@@ -1,6 +1,6 @@
 // Trade finder: say what you want, and get deals judged six ways by the shared trade engine (lib/tradeBrain). It would
 // rather say "hold" than show a trade that doesn't help. Everything is an estimate; trades still happen in Sleeper.
-import { ManyTeamIdeas } from '../components/TrioCard';
+import { ExactTeamIdeas, ManyTeamIdeas } from '../components/TrioCard';
 import { usePref } from '../lib/hooks';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -69,17 +69,24 @@ function Head() { return <div className="pagehead"><div><div className="eyebrow"
 /** Runs the search a moment after the page draws, so changing a setting never freezes the screen. */
 function useDeals(L: Lg, rid: number, ask: Ask, name: (r: number) => string) { const key = JSON.stringify([rid, ask.aim, ask.pos, ask.want, ask.sell, ask.back, ask.starters, [...(ask.keep ?? [])]]), later = useDeferredValue(key), found = useMemo(() => findDeals(L, rid, ask, name), [L, later]); /* eslint-disable-line react-hooks/exhaustive-deps */ return { found, busy: later !== key }; }
 function Results({ L, rid, ask, name }: { L: Lg; rid: number; ask: Ask; name: (r: number) => string }) {
-  const { found, busy } = useDeals(L, rid, ask, name), [n, setN] = useState(3), [saved, setUpTo] = usePref('finder.upto', 3), upTo = Math.max(2, Math.min(L.n, Number(saved) || 3));
+  // 4.4: pick how many teams are in the deal (two to six) and the search is for exactly that many
+  const { found, busy } = useDeals(L, rid, ask, name), [n, setN] = useState(3), [saved, setSize] = usePref('finder.teams', 2), max = Math.min(6, L.n), size = Math.max(2, Math.min(max, Number(saved) || 2));
+  const two = <>
+    {found.hold && <div className="hold"><b>{found.deals.length ? 'The advice: hold' : 'Nothing found'}</b><p>{found.hold}</p></div>}
+    {/* when two teams can't get it done, a third is looked for without being asked, as before */}
+    {found.hold && size === 2 && <ManyTeamIdeas L={L} rid={rid} ask={ask} name={name} auto upTo={3} />}
+    {found.hold && found.deals.length > 0 && <h3 className="gm-h">The closest two-team deals</h3>}
+    {found.deals.slice(0, n).map((e, i) => <DealCard key={e.deal.them + e.deal.get.map((a) => a.id).join() + e.deal.give.map((a) => a.id).join()} e={e} L={L} name={name} best={i === 0 && !found.hold && size === 2} />)}
+    {found.deals.length > n && <button type="button" className="capped-btn" onClick={() => setN(n + 3)}>Show more ideas</button>}
+    {found.looked > 0 && <p className="small muted">{found.looked.toLocaleString('en-US')} packages looked at.</p>}
+  </>;
   return (
     <div className={busy ? 'busy' : ''} aria-busy={busy}>
-      <div className="tf-g tf-many"><label>Teams in a deal <select aria-label="Most teams in a deal" value={upTo} onChange={(e) => setUpTo(Number(e.target.value))}>{Array.from({ length: L.n - 1 }, (_, i) => i + 2).map((k) => <option key={k} value={k}>{k === 2 ? 'Two only' : `Up to ${k}`}</option>)}</select></label><span className="small muted">{upTo > 2 ? 'Each piece can go to any team in the deal. Nothing has to go in a circle.' : 'The same choice the calculator has: raise it to look for bigger deals.'}</span></div>
-      {found.hold && <div className="hold"><b>{found.deals.length ? 'The advice: hold' : 'Nothing found'}</b><p>{found.hold}</p></div>}
-      {found.hold && <ManyTeamIdeas L={L} rid={rid} ask={ask} name={name} auto upTo={upTo} />}
-      {found.hold && found.deals.length > 0 && <h3 className="gm-h">The closest two-team deals</h3>}
-      {found.deals.slice(0, n).map((e, i) => <DealCard key={e.deal.them + e.deal.get.map((a) => a.id).join() + e.deal.give.map((a) => a.id).join()} e={e} L={L} name={name} best={i === 0 && !found.hold} />)}
-      {found.deals.length > n && <button type="button" className="capped-btn" onClick={() => setN(n + 3)}>Show more ideas</button>}
-      {found.looked > 0 && <p className="small muted">{found.looked.toLocaleString('en-US')} packages looked at.</p>}
-      {!found.hold && <ManyTeamIdeas L={L} rid={rid} ask={ask} name={name} auto={false} upTo={upTo} />}
+      <div className="tf-g tf-many"><span id="tf-size">Teams in the deal</span><span className="chips" role="radiogroup" aria-labelledby="tf-size">{Array.from({ length: max - 1 }, (_, i) => i + 2).map((k) => <button key={k} type="button" role="radio" aria-checked={size === k} className={`chip ${size === k ? 'on' : ''}`} onClick={() => setSize(k)}>{k}</button>)}</span></div>
+      {size === 2 ? two : <>
+        <ExactTeamIdeas L={L} rid={rid} ask={ask} name={name} size={size} />
+        {found.deals.length > 0 && <details className="tf-two"><summary>Two-team deals for the same thing ({found.deals.length})</summary>{two}</details>}
+      </>}
     </div>
   );
 }

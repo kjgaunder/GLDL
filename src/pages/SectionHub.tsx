@@ -1,5 +1,6 @@
 // Section pages: each menu section opens a short page of cards, grouped by what you came for. A page is listed once; its
 // tabs are on the page itself (Keepers is the one tab with its own card, since it has a deadline).
+import { SectionArt } from '../components/art';
 import { lazy, Suspense } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { useLeague } from '../lib/context';
@@ -76,7 +77,7 @@ export default function SectionHub() {
   const display = s.key === 'office'; // the office page ends with this device's display settings
   return (
     <>
-      <div className="pagehead sh-head"><div><h1>{s.title}</h1><p className="muted">{s.intro}</p></div></div>
+      <div className="pagehead sh-head"><div><h1><SectionArt section={({ office: 'commissioners-office', trades: 'my-team' } as Record<string, string>)[s.key] ?? s.key} size={44} /> {s.title}</h1><p className="muted">{s.intro}</p></div></div>
       {display && <nav className="sh-jump" aria-label="Jump to a group">{[...groups, ...OFFICE_PARTS.map(([, q]) => ({ q, cards: [] })), { q: 'Display', cards: [] }].map((g) => <a key={g.q} href={`#g-${slug(g.q)}`} onClick={(e) => { e.preventDefault(); document.getElementById(`g-${slug(g.q)}`)?.scrollIntoView({ behavior: 'smooth' }); }}>{g.q}</a>)}</nav>}
       {groups.map((g) => (
         <section key={g.q} id={`g-${slug(g.q)}`} className="sh-group jump-target">

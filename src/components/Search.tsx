@@ -11,6 +11,8 @@ import { SECTIONS } from '../pages/SectionHub';
 import { useMyPerson } from '../lib/gameday';
 import { useLeague } from '../lib/context';
 import { useKeeperWindow } from '../lib/keeperWindow';
+import { PROSPECTS_2027 } from '../data/prospects2027';
+import { prospectHref } from '../lib/prospectLink';
 
 /** Every page once, with what it's for: the section hubs' cards (title and one-line purpose), then every tab and
  *  view in the navigation, then the extras. This is the feature directory search and "Every page" share. */
@@ -47,6 +49,8 @@ export default function SearchOverlay({ onClose }: { onClose: () => void }) {
     const t = q.trim().toLowerCase(); if (t.length < 2) return [];
     const sc = (s: string) => { const x = s.toLowerCase(); return x === t ? 100 : x.startsWith(t) ? 80 : x.split(/\s+/).some((w) => w.startsWith(t)) ? 60 : x.includes(t) ? 30 : 0; };
     const out: Hit[] = [];
+    // next season's rookies aren't in Sleeper yet, so they come from the site's own list (4.4)
+    for (const r of PROSPECTS_2027) { const s = sc(r.name); if (s) out.push({ kind: 'Rookie', label: r.name, sub: `${r.pos} · ${r.school} · 2027 class`, to: prospectHref(r.name), score: s + 2 }); }
     for (const p of dir) { const s = Math.max(sc(p.label), sc(p.sub) * 0.6, sc(p.where) * 0.4); if (s) out.push({ kind: 'Page', label: p.label, sub: [p.sub, p.where].filter(Boolean).join(' · '), to: p.to, score: s + 5 }); }
     const curT = all.data?.seasons[0];
     const myT = me ? curT?.teams.find((t) => t.people.includes(me as never)) : undefined;

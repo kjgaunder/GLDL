@@ -1,4 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { SharePicture } from '../components/ShareCard';
+import { scoreCard } from '../lib/shareCard';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useLeaguePicks } from '../lib/leaguePicks';
 import { LeaguePicksCard } from '../components/LeaguePicks';
@@ -20,7 +22,7 @@ import { gameStories, previewStories, statGameStories } from '../lib/stories';
 import { NemesisWatch } from '../components/NemesisWatch';
 import type { SideStarter } from '../lib/needToWin';
 import { isFixtureMode } from '../lib/fixtures';
-import { initials, Num, Skeleton, teamColor } from '../components/kit';
+import { Num, Skeleton, teamColor, TeamLetters } from '../components/kit';
 import { DataStatus, ProjToggle, h2hLink } from '../components/ui';
 import { Related } from '../components/nav';
 import { showProj } from '../components/prefs';
@@ -124,14 +126,17 @@ export default function Matchup() {
   const [ma, mb] = pair;
   const ta = sd.teams.find((t) => t.rosterId === ma.roster_id)!, tb = sd.teams.find((t) => t.rosterId === mb.roster_id)!;
   const series = game && isSeries(game) ? game : null;
-  const related = (
+  // a finished game can be sent as a picture on the league's frame
+  const shareLines = () => { const A = game!.a.rosterId === ta.rosterId ? game!.a : game!.b, B = A === game!.a ? game!.b : game!.a; return scoreCard({ title: `${season} · ${game!.weeks.length > 1 ? `Weeks ${game!.weeks.join(' and ')}` : `Week ${week}`} · Final`, a: { name: shortTeam(ta.people), score: num(A.points), won: A.points > B.points }, b: { name: shortTeam(tb.people), score: num(B.points), won: B.points > A.points }, note: game!.type === 'regular' ? undefined : game!.label ?? undefined }); };
+  const related = (<>
+    {game?.final && <SharePicture name={`GLDL-${season}-week-${week}-${shortTeam(ta.people)}-${shortTeam(tb.people)}`.replace(/[^A-Za-z0-9-]+/g, '-')} lines={shareLines} label="Share the score as a picture" />}
     <Related items={[
       { to: `/team/${season}/${ta.rosterId}`, title: teamPeopleLabel(ta.people), sub: `${season} team page` },
       { to: `/team/${season}/${tb.rosterId}`, title: teamPeopleLabel(tb.people), sub: `${season} team page` },
       { to: h2hLink(ta.people, tb.people), title: 'Head-to-head', sub: 'Every game between these managers' },
       { to: `/scores?season=${season}&week=${week}`, title: `Week ${week} scores`, sub: 'The rest of the week' },
       !live && !upcoming ? { to: `/league/around?tab=recap&season=${season}&recap-week=${week}`, title: `Week ${week} recap`, sub: 'League Wrap for the week' } : null,
-    ]} />);
+    ]} /></>);
   // both weeks of a two-week playoff game together (2022–2025); the total decides it
   if (series && sp.get('view') === 'both') return (
     <>
@@ -224,7 +229,7 @@ function Head({ season, week }: { season: string; week: number }) {
 function TeamHead({ t, pts, live, upcoming, right, behind, dec, form, e, week }: { t: Team; pts: { actual: number; projected: number | null }; live: boolean; upcoming: boolean; right?: boolean; /** trailing, or beaten */ behind?: boolean; dec?: number; form?: { r: string; w: number; vs: string }[]; /** where he stood going into the week */ e: Entering | null; week: number }) {
   return (
     <Link to={`/team/${t.season}/${t.rosterId}`} className={`mx-h ${right ? 'r' : ''} ${behind ? 'behind' : ''}`} style={{ ['--tc' as string]: teamColor(t.people) }}>
-      <span className="mx-c"><b>{initials(t.people)}</b><em className={dec ? 'long' : undefined}>{upcoming && (!showProj() || pts.projected == null) ? '' : <Num value={upcoming ? pts.projected! : pts.actual} decimals={dec} />}</em></span>
+      <span className="mx-c"><TeamLetters people={t.people} /><em className={dec ? 'long' : undefined}>{upcoming && (!showProj() || pts.projected == null) ? '' : <Num value={upcoming ? pts.projected! : pts.actual} decimals={dec} />}</em></span>
       <span className="mx-n"><b>{shortTeam(t.people)}</b><small>{t.teamName}</small>
         {(live || upcoming) && showProj() && pts.projected != null && <small>{upcoming ? 'projected' : `heading for ${num(pts.projected)}`}</small>}
         <small title={`Going into Week ${week}`}>{e ? `${e.w}–${e.l}${e.t ? `–${e.t}` : ''}, ${ordinal(e.rank)} going in` : week === 1 ? '0–0 going in' : ''}</small></span>

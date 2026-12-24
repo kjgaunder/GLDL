@@ -84,6 +84,7 @@ export function DraftHub({ cur, dc, order, lotteryAt, lotteryLabel, draftLabel, 
         <em>{lot ? (lot.bonusKnown ? 'Provisional odds until the season is final' : lot.bonus ? `${lot.bonus} bonus ${lot.bonus === 1 ? 'entry' : 'entries'} locked in, ${lot.bonusMax} for finishing 7th` : 'Provisional odds · bonus entries pending') : order ? 'Projected order from today’s standings' : 'Order appears once standings exist'}</em>
       </section>
       <Link to="/draft?tab=mock" className="dc-mock"><b>Mock draft</b><span>Practice your picks against the computer with the 2027 rookie class</span><em>Try it ›</em></Link>
+      <Link to="/players/rookies" className="dc-mock"><b>2027 rookie class</b><span>Every incoming rookie with his college numbers and a profile</span><em>See them ›</em></Link>
       <div className="sechead"><h2>Draft capital</h2><span className="eyebrow">Next three drafts</span></div>
       <div className="card pad"><div className="tw-grid"><div><b>#{myCap ? capital.indexOf(myCap) + 1 : '—'}</b><span>League rank</span></div><div><b>{myCap?.n ?? '—'}</b><span>Total picks</span></div><div><b>{myCap?.firsts ?? '—'}</b><span>Firsts</span></div></div></div>
       {/* keepers in one line here; the Keeper tracker page has the planner and every team (Dec 2026) */}

@@ -13,7 +13,7 @@ import { isFixtureMode, isSnapshotBuild } from '../lib/fixtures';
 import { useMyTeam } from '../lib/myTeam';
 import { useAuth } from '../lib/auth';
 import { backendReady } from '../lib/backend';
-import { initials, Num, teamColor, TeamBadge } from './kit';
+import { Num, teamColor, TeamBadge, TeamLetters } from './kit';
 import { gameOdds, ownerLabel, roundedPair, type SideOdds } from '../lib/matchodds';
 
 const base = import.meta.env.BASE_URL;
@@ -23,7 +23,7 @@ const NAV: { to: string; tab: Tab; label: string; icon: ReactNode }[] = [
   { to: '/', tab: 'home', label: 'Home', icon: <path d="M4 11l8-7 8 7v8a1 1 0 01-1 1h-4v-6h-6v6H5a1 1 0 01-1-1z" /> },
   { to: '/scores', tab: 'games', label: 'Games', icon: <><rect x="3" y="5" width="18" height="14" rx="1.5" /><path d="M12 5v14M7 10v4M17 10v4" /></> },
   { to: '/my', tab: 'my', label: 'My Team', icon: <path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z" /> },
-  { to: '/players', tab: 'players', label: 'Players', icon: <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4.4 3.6-7 8-7s8 2.600 8 7" /></> },
+  { to: '/players/stats', tab: 'players', label: 'Players', icon: <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4.4 3.6-7 8-7s8 2.600 8 7" /></> },
   { to: '/league', tab: 'league', label: 'League', icon: <path d="M4 6h16M4 12h16M4 18h10" /> },
   { to: '/hall', tab: 'history', label: 'History', icon: <path d="M7 4h10v4a5 5 0 01-10 0zM7 6H4a3 3 0 003 4M17 6h3a3 3 0 01-3 4M12 13v4M8 20h8" /> },
 ];
@@ -56,7 +56,7 @@ export function Masthead({ seasonLabel }: { seasonLabel?: string }) {
           <span className="dec-wrap"><button type="button" className="theme-btn dec-btn" aria-label={`Decimals: ${DEC_LABELS[decMode()].toLowerCase()}. Tap to change.`} title={`Decimals: ${DEC_LABELS[decMode()].toLowerCase()}`} onClick={() => { try { sessionStorage.setItem('gldl.dec', '1'); } catch { /* private mode */ } setDecMode(((decMode() + 1) % 3) as 0 | 1 | 2); }}><span>0</span><span className={decMode() >= 1 ? '' : 'off'}>.0</span><span className={decMode() >= 2 ? '' : 'off'}>0</span></button>{said && <em role="status">{DEC_LABELS[decMode()]}</em>}</span>
           {seasonLabel && <span className="season-pill" aria-label="Current season">{seasonLabel}</span>}
           <Link to="/s/office" className={`theme-btn office-btn you-btn ${myTeam ? 'has-team' : ''} ${tab === 'office' ? 'on' : ''}`} style={myTeam ? { ['--tb' as string]: teamColor(myTeam.people) } : undefined} aria-label={`${myTeam ? 'Your team, ' : ''}wall color, account and the Commissioner’s Office`} title="You and the Commissioner’s Office" aria-current={tab === 'office' ? 'page' : undefined}>
-            {myTeam ? <b>{initials(myTeam.people)}</b> : <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4.4 3.6-7 8-7s8 2.600 8 7" /></svg>}
+            {myTeam ? <TeamLetters people={myTeam.people} /> : <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4.4 3.6-7 8-7s8 2.600 8 7" /></svg>}
           </Link>
         </div>
       </div>
@@ -182,7 +182,7 @@ export function MatchCard({ head, status, a, b, winner, to, mine, foot }: { head
   const nameOf = (x: 'a' | 'b') => shortTeam((x === 'a' ? a : b).people), will = (x: 'a' | 'b') => { const o = x === 'a' ? oa : ob, p = x === 'a' ? pctA : pctB; return p == null || !showProj() ? '' : p === 100 && o.pct! < 0.995 ? ', over 99% to win' : `, ${p}% to win`; };
   const col = (s: GSide, o: SideOdds, me: 'a' | 'b') => (
     <span className={`gcd-h ${me === 'b' ? 'r' : ''} ${lead != null && lead !== me ? 'behind' : ''}`} data-team={o.id} style={{ ['--tc' as string]: teamColor(s.people) }}>
-      <span className="gcd-c"><b>{initials(s.people)}</b><em>{started ? (s.points != null ? <Num value={s.points} decimals={dec} /> : '—') : s.proj != null ? <>{num(s.proj)}<small>proj.</small></> : ''}</em></span>
+      <span className="gcd-c"><TeamLetters people={s.people} /><em>{started ? (s.points != null ? <Num value={s.points} decimals={dec} /> : '—') : s.proj != null ? <>{num(s.proj)}<small>proj.</small></> : ''}</em></span>
       <span className="gcd-n"><b>{shortTeam(s.people)}{s.rec ? <small> {s.rec}</small> : null}</b><small>{s.teamName}</small></span>
     </span>
   );

@@ -23,14 +23,9 @@ const DealRead = lazy(() => import('../components/DealRead'));
 
 interface Asset { id: string; label: string; sub: string; value: number; kind: 'player' | 'pick'; pos?: string }
 
-/** A package is worth less than the sum of its parts: roster spots are limited and stars win weeks. The side's best
- *  piece counts in full; every other piece is discounted more the smaller it is next to the best asset in the whole
- *  deal (`top`), so four depth players don't add up to a star. */
-export function packageValue(vals: number[], top?: number) {
-  const s = [...vals].filter((v) => v > 0).sort((a, b) => b - a); if (!s.length) return 0;
-  const best = Math.max(top ?? 0, s[0]);
-  return s.reduce((acc, v, i) => acc + (i === 0 ? v : v * (0.35 + 0.55 * Math.sqrt(v / best)) * Math.max(0.6, 1 - (i - 1) * 0.1)), 0);
-}
+// the package rule lives in lib/dealValue.ts (4.4), so every page that adds up a trade uses the same one
+export { packageValue } from '../lib/dealValue';
+import { DEAL_RULE, dealWeight, packageValue } from '../lib/dealValue';
 
 export function useAssets() {
   const V = useValues();
@@ -234,7 +229,7 @@ function TradeSide({ cur, t, list, chosen, others, onTeam, onToggle, onClear, de
       {onRemove && <button className="linkbtn small" style={{ float: 'right' }} onClick={onRemove}>Remove team</button>}
       <div className="tside-sending">
         <div className="eyebrow">{teamPeopleLabel(t.people)} sends {sel.length ? `· ${sel.length} asset${sel.length > 1 ? 's' : ''} · ${int(total)}` : ''}</div>
-        {sel.length ? <div className="chips">{sel.map((x) => <span key={x.id} className="chip on tsend">{x.label} <span className="mono">{int(x.value)}</span>
+        {sel.length ? <div className="chips">{sel.map((x) => <span key={x.id} className="chip on tsend">{x.label} <span className="mono">{int(x.value)}</span>{dealWeight(x.value) > x.value * 1.02 && <span className="elite" title="Elite premium: a star counts for more in a trade than his number"> counts {int(dealWeight(x.value))}</span>}
             {others.length > 1 && <select aria-label={`Send ${x.label} to`} value={destOf(x.id)} onChange={(e) => onDest(x.id, Number(e.target.value))}>{others.map((r) => <option key={r} value={r}>to {shortTeam(cur.teams.find((y) => y.rosterId === r)!.people)}</option>)}</select>}
             <button className="linkbtn" onClick={() => onToggle(x.id)} aria-label={`Remove ${x.label}`}>×</button></span>)}<button className="chip" onClick={onClear}>Clear</button></div>
           : <div className="muted small">Nothing yet. Tap a player or pick below.</div>}
@@ -294,7 +289,7 @@ function How({ samples }: { samples: number }) {
       <p>The trade lab uses the same ratings as the rest of the site: GLDL value model {MODEL.version}, on a 0–10,000 scale. Every player has <b>Win-Now</b> (help this season), <b>Dynasty</b> (next six seasons) and <b>Trade</b> (a neutral price, 60% Dynasty + 40% Win-Now until an outside market feed is connected). The full method, with a diagnostics view for officials, is on <Link to="/players/values">Player values</Link>.</p>
       <ol>
         <li><b>Picks</b> are priced on the same scale, learned from {samples} GLDL draft picks: a pick is worth what players taken within three spots of it are worth now, never more than an earlier pick. Future years lose 10% each; a used pick is worth the player it became.</li>
-        <li><b>Packages:</b> two good players aren’t worth one great one. The second asset counts 88%, the third 76%, down to 55%.</li>
+        <li><b>Packages:</b> {DEAL_RULE} A 10,000 player counts as 15,000 in a trade and a 9,000 player as about 11,400; under 7,000 a player counts as his number.</li>
         <li><b>In context</b> (in the builder) compares each team’s best legal lineup and best 20 players by Dynasty before and after, so consolidation and roster spots show up next to the raw totals.</li>
       </ol>
       <p className="muted">It can’t see coaching changes, contracts, snap shares or injuries that haven’t been reported. Use it to start a conversation.</p>

@@ -1,4 +1,5 @@
 import { Link, useSearchParams } from 'react-router-dom';
+import { AwardIcon } from '../components/art';
 import { useResetParams } from '../components/nav';
 import { useLeague } from '../lib/context';
 import { useAll } from './exploreData';
@@ -62,7 +63,7 @@ function StakesPanel({ season }: { season: string }) {
         <div className="small muted">Third-place game winner: {pay.third}</div>
       </div>
       <div className="card pad stake stake-tb">
-        <div className="eyebrow">Toilet Bowl Final</div>
+        <div className="eyebrow"><AwardIcon name="Toilet Bowl" size={26} /> Toilet Bowl Final</div>
         <div className="stake-row"><span>Loser must</span></div>
         <div className="stake-pun">{pun ? pun.charAt(0).toLowerCase() + pun.slice(1) : 'complete the punishment voted at the meeting'}</div>
       </div>

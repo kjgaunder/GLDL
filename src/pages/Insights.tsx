@@ -1,4 +1,6 @@
 import { formerOk } from '../lib/former';
+import { SharePicture } from '../components/ShareCard';
+import { tradeCard } from '../lib/shareCard';
 import { PlayerBomb } from '../components/TimeBombs';
 import { liveParams } from '../lib/query';
 import { AwardRace } from '../components/AwardRace';
@@ -10,7 +12,7 @@ import { PlayerCareer } from './PlayerCareer';
 import { awardStories, playerStories, statPlayerStories } from '../lib/stories';
 import { PlayerSplits } from './Splits';
 import { colsFor, liveCols, showStat } from '../lib/posStats';
-import { nflSeason, rankTone } from '../lib/playerNfl';
+import { gameTone, pointsTone, nflSeason, rankTone } from '../lib/playerNfl';
 import { NflTeamCard } from './PlayerNflTeam';
 import { PlayerCell, PLink, EmbedCtx, useParamKey } from '../components/nav';
 import { tradeLenses, IMMEDIATE_WEEKS, type TradeEval } from '../lib/tradeLenses';
@@ -18,7 +20,7 @@ import { Related } from '../components/nav';
 import { BoomCard } from './BoomBust';
 import { useByes, isBye } from '../lib/byes';
 import { commas, int, margin, dp, pairDecimals, plural, ordinal, num } from '../lib/format';
-import { Badge } from '../components/art';
+import { Badge, AwardIcon, hasAwardArt } from '../components/art';
 import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useSearchParams, useParams } from 'react-router-dom';
@@ -381,6 +383,7 @@ export function TradePage() {
         const story: StorySide[] = sides.map(({ sd, lines }, k) => ({ roster: sd.roster, team: teamOf(all.data, tt.event.season, sd.roster), points: tot[k].started, got: lines.map((l) => ({ key: l.asset, body: <><AssetLink a={l.asset as AssetId} players={players.data} all={all.data} season={tt.event.season} />{l.became && <small>became <Link to={`/explore/player/${l.became.slice(7)}`}>{playerName(players.data, l.became.slice(7))}</Link></small>}</> })) }));
         return <>
           <TradeOpening id={tt.event.id} when={when(tt.event)} season={tt.event.season} ev={ev} sides={story} label={label} />
+          <SharePicture name={`GLDL-trade-${tt.event.id}`} label="Share this trade as a picture" lines={() => tradeCard({ title: `Trade · ${when(tt.event)}`, sides: sides.map(({ sd, lines }) => { const t = teamOf(all.data, tt.event.season, sd.roster); return { name: t ? shortTeam(t.people) : `Team ${sd.roster}`, got: lines.map((l) => short(l.asset)) }; }) })} />
           <div className="tdx"><TradeTable id={tt.event.id} ev={ev} sides={story} /><TradeCalls id={tt.event.id} /></div>
           <div className="sechead"><h2>What became of it</h2></div>
           <div className={`grid ${sides.length > 2 ? 'g3e' : 'g2e'}`}>
@@ -777,7 +780,7 @@ function FiveSeasons({ pid }: { pid: string }) {
           </svg>
           <div className="tbl-wrap"><table className="tbl">
             <thead><tr><th>Season</th><th>Team</th><th className="num" title="Where he finished at his position in total GLDL points">{posOf} finish</th><th className="num">PPG</th><th className="num">Games</th><th className="num">Points</th>{cols.map((c) => <th key={c.key} className="num" title={c.info}>{c.label}</th>)}</tr></thead>
-            <tbody>{[...rows].reverse().map((r) => <tr key={r.season}><td className="mono">{r.season}</td><td>{(r.gp && r.team) || '—'}</td><td className="num">{r.fin?.rank ? <span className={`hc ${rankTone(r.fin.rank, posOf)}`} title={`Of ${r.fin.of} who scored`}>{posOf}{r.fin.rank}</span> : '—'}</td><td className="num"><b>{r.ppg != null ? num(r.ppg) : '—'}</b></td><td className="num">{r.gp || '—'}</td><td className="num">{r.pts != null ? num(r.pts) : '—'}</td>{cols.map((c) => <td key={c.key} className="num">{r.st ? showStat(c, r.st) : '—'}</td>)}</tr>)}</tbody>
+            <tbody>{[...rows].reverse().map((r) => <tr key={r.season}><td className="mono">{r.season}</td><td>{(r.gp && r.team) || '—'}</td><td className="num">{r.fin?.rank ? <span className={`hc ${rankTone(r.fin.rank, posOf)}`} title={`Of ${r.fin.of} who scored`}>{posOf}{r.fin.rank}</span> : '—'}</td><td className="num"><b className={`hc ${pointsTone(r.ppg, posOf)}`}>{r.ppg != null ? num(r.ppg) : '—'}</b></td><td className="num">{r.gp || '—'}</td><td className="num">{r.pts != null ? num(r.pts) : '—'}</td>{cols.map((c) => { const v = r.st ? c.get(r.st) : null, tone = r.st && r.gp ? gameTone(c.key, v == null ? null : c.fmt === 'int' || c.fmt === 'pair' || !c.fmt ? v / r.gp : v, posOf) : ''; return <td key={c.key} className="num">{r.st ? (tone ? <span className={`hc ${tone}`} title="Coloured by his per-game average">{showStat(c, r.st)}</span> : showStat(c, r.st)) : '—'}</td>; })}</tr>)}</tbody>
           </table></div>
           <p className="muted" style={{ fontSize: 12, margin: '4px 0 0' }}>From Sleeper’s season stat lines, every season by today’s GLDL scoring so they compare fairly. Finish is his rank in total points among everyone at his position that season; Team is the one he ended the season on. — means no games that season (or Sleeper had no line{rows.some((r) => r.failed) ? '; some seasons didn’t load' : ''}).</p>
         </>
@@ -1186,7 +1189,7 @@ export function AwardsPanel({ presentable, season: pageSeason }: { presentable?:
       {show != null && <AwardShow season={season} rows={rows} i={show} set={setShow} official={official} />}
       {live && <p className="small" style={{ margin: '4px 0 6px' }}><span className="tag tent"> projected</span> Leaders through Week {lastWk} of {regW}, with a projected finish for the {remain} week{remain > 1 ? 's' : ''} left (each player’s points per week on a GLDL roster; teams at their current scoring pace). Officials pick the winners.</p>}
       {inProgress && !live && <p className="small" style={{ margin: '4px 0 6px' }}>The regular season is over, so these leaders are final. Playoff MVP updates through the playoffs. Officials pick the winners.</p>}
-      {rows.map(([k, v, pending], ri) => { const off = official.find((r) => r.season === season && r.award === k); return <div key={k} className="ev ev-badge"><Badge kind={(['crown', 'star', 'bolt', 'flame', 'shield'] as const)[ri % 5]} size={28} /><div style={{ flex: 1 }}><div className="what">{k}{off ? <> <span className="tag aw-off"> Official</span></> : pending && <> <span className="tag tent aw-pend" title={AWARD_RULE[k]}> Site leader; officials pick</span></>}</div>{off && <div className="aw-winner">Winner: {off.winners.map((w, i) => <span key={i}>{i ? ' and ' : ''}{w.player_id ? <><PLink pid={w.player_id} players={players.data} /> <span className="muted">(<People ids={w.people as PersonId[]} />)</span></> : <People ids={w.people as PersonId[]} />}</span>)}{off.note && <span className="muted"> · {off.note}</span>}</div>}<div style={{ fontSize: 13.5 }}>{off && <span className="muted small">Site leaders: </span>}{v}</div></div><Link className="mono" to="/rules/B2">B2</Link></div>; })}
+      {rows.map(([k, v, pending], ri) => { const off = official.find((r) => r.season === season && r.award === k); return <div key={k} className="ev ev-badge">{hasAwardArt(k) ? <AwardIcon name={k} size={32} /> : <Badge kind={(['crown', 'star', 'bolt', 'flame', 'shield'] as const)[ri % 5]} size={28} />}<div style={{ flex: 1 }}><div className="what">{k}{off ? <> <span className="tag aw-off"> Official</span></> : pending && <> <span className="tag tent aw-pend" title={AWARD_RULE[k]}> Site leader; officials pick</span></>}</div>{off && <div className="aw-winner">Winner: {off.winners.map((w, i) => <span key={i}>{i ? ' and ' : ''}{w.player_id ? <><PLink pid={w.player_id} players={players.data} /> <span className="muted">(<People ids={w.people as PersonId[]} />)</span></> : <People ids={w.people as PersonId[]} />}</span>)}{off.note && <span className="muted"> · {off.note}</span>}</div>}<div style={{ fontSize: 13.5 }}>{off && <span className="muted small">Site leaders: </span>}{v}</div></div><Link className="mono" to="/rules/B2">B2</Link></div>; })}
       <button type="button" className="capped-btn" onClick={() => setFive(!five)}>{five ? 'Show the top three' : 'Show the top five'}</button>
       <AwardRace sd={sd} games={all.data.games} wr={wr} regW={regW} lastWk={lastWk} players={players.data as never} />
       <Fold>{`Top five for each award by the B2 wording (ties share a place). Regular season only, Weeks 1–${regW}, except Playoff MVP (championship-bracket games only; consolation games don’t count) and Trade Maker (every trade that season). Most Improved uses wins first, then points. Free Agent Acquisition counts points scored for the acquiring team after the pickup. Rookie of the Year counts only players in their first NFL season who were drafted in that GLDL draft (veterans taken in a GLDL draft don’t qualify). Every tied leader is shown. Officials make the final selections.`}</Fold>

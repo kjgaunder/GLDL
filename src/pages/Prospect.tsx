@@ -15,9 +15,9 @@ import { useLeague } from '../lib/context';
 import { usePosRanks } from '../components/TeamDynasty';
 import { teamPeopleLabel } from '../lib/model';
 import { ordinal } from '../lib/format';
+import { prospectHref, prospectSlug } from '../lib/prospectLink';
 
-export const prospectSlug = (name: string) => name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-export const prospectHref = (name: string) => `/explore/prospect/${prospectSlug(name)}`;
+export { prospectHref, prospectSlug } from '../lib/prospectLink';
 export const findProspect = (slug: string | undefined) => PROSPECTS_2027.find((p) => prospectSlug(p.name) === slug);
 /** Where a rookie ranked `rank` goes if the league drafts straight down the consensus list: "1.03", "2.01". */
 export const draftSpot = (rank: number, teams: number) => `${Math.ceil(rank / teams)}.${String(((rank - 1) % teams) + 1).padStart(2, '0')}`;
@@ -30,7 +30,7 @@ export default function ProspectPage() {
   const curve = useMemo(() => rookieCurve(V.vals, PROSPECTS_2027.length + 40, V.curve?.curve), [V.vals, V.curve]);
   // class, size and this season's line straight from ESPN when it answers; the hand-checked numbers otherwise
   const live = useAsync(() => (p ? liveProspect(p.name, p.school, p.pos) : Promise.resolve(null)), [p?.name]).data ?? null;
-  if (!p) return <div className="empty">No rookie by that name in the 2027 class. <Link to="/draft?tab=mock">The mock draft lists everyone ›</Link></div>;
+  if (!p) return <div className="empty">No rookie by that name in the 2027 class. <Link to="/players/rookies">The whole class ›</Link></div>;
   const teams = current.data?.teams ?? [], n = teams.length || 10;
   const same = PROSPECTS_2027.filter((x) => x.pos === p.pos), posRank = same.findIndex((x) => x.name === p.name) + 1;
   const value = curve.values[p.rank - 1] ?? null, f = PROSPECT_FACTS[p.name];
@@ -38,7 +38,7 @@ export default function ProspectPage() {
   const near = (list: Prospect[]) => { const i = list.findIndex((x) => x.name === p.name); return list.slice(Math.max(0, i - 2), i + 3); };
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow"><Link to="/draft?tab=mock">2027 rookie class</Link></div><h1>{p.name}</h1><p className="muted" style={{ margin: 0 }}><span className={`pos ${p.pos}`}>{p.pos}</span> {p.school} <span className="tag">Incoming rookie</span></p></div></div>
+      <div className="pagehead"><div><div className="eyebrow"><Link to="/players/rookies">‹ 2027 rookie class</Link></div><h1>{p.name}</h1><p className="muted" style={{ margin: 0 }}><span className={`pos ${p.pos}`}>{p.pos}</span> {p.school} <span className="tag">Incoming rookie</span></p></div></div>
       <div className="stat">
         <div><b>{ordinal(p.rank)}</b><span>of {PROSPECTS_2027.length} in the consensus</span></div>
         <div><b>{p.pos}{posRank}</b><span>among {POS_NAME[p.pos]}s</span></div>
@@ -65,7 +65,7 @@ export default function ProspectPage() {
         <p className="muted small">The three GLDL teams weakest at his position right now, by their starters.</p>
       </section>}
       <section>
-        <div className="sechead"><h2>Around him in the class</h2><Link to="/draft?tab=mock" className="eyebrow">Mock draft ›</Link></div>
+        <div className="sechead"><h2>Around him in the class</h2><Link to="/players/rookies" className="eyebrow">The whole class ›</Link></div>
         <div className="grid g2">
           <div className="card pad"><h3 style={{ marginTop: 0 }}>Overall</h3>{near(PROSPECTS_2027).map((x) => <div key={x.name} className="ev"><div className="what">{x.rank}. {x.name === p.name ? <b>{x.name}</b> : <Link to={prospectHref(x.name)}>{x.name}</Link>}</div><div className="muted small">{x.pos} · {x.school}</div></div>)}</div>
           <div className="card pad"><h3 style={{ marginTop: 0 }}>{p.pos}s</h3>{near(same).map((x) => <div key={x.name} className="ev"><div className="what">{p.pos}{same.indexOf(x) + 1}. {x.name === p.name ? <b>{x.name}</b> : <Link to={prospectHref(x.name)}>{x.name}</Link>}</div><div className="muted small">{x.school}</div></div>)}</div>

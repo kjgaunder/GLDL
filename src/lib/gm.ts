@@ -2,6 +2,7 @@
 //  what was known that day (market value, projections, who was available), and how it turned out.
 // Run by the data job (scripts/data) and saved, so every page shows the same numbers. Values are the weekly market values in
 // lib/valueBook; "since" is a player's average market value from that day to today, so one hot month doesn't decide it.
+import { sidesValue } from './dealValue';
 import { optimalLineup } from './analytics';
 import { judge, type Call } from './decide';
 import type { Ledger } from './ledger';
@@ -108,8 +109,9 @@ export function tradeCalls(G: GmIn, T: GmTools): TradeSide[] {
     if (e.kind !== 'trade') continue;
     const rids = [...new Set(e.legs.flatMap((l) => [l.from, l.to]).filter((x): x is number => x != null))];
     for (const rid of rids) {
-      const got = e.legs.filter((l) => l.to === rid).map((l) => l.asset), gave = e.legs.filter((l) => l.from === rid).map((l) => l.asset), sum = (xs: string[], f: (a: string, ts: number) => number) => r0(xs.reduce((s, a) => s + f(a, e.ts), 0));
-      const then: [number, number] = [sum(got, T.thenOf), sum(gave, T.thenOf)], since: [number, number] = [sum(got, T.sinceOf), sum(gave, T.sinceOf)], d = then[0] - then[1], s = since[0] - since[1], big = Math.max(...then, 500);
+      const got = e.legs.filter((l) => l.to === rid).map((l) => l.asset), gave = e.legs.filter((l) => l.from === rid).map((l) => l.asset), // 4.4: each side is a package (lib/dealValue), not a straight sum, so several small pieces don't outweigh a star
+      pair = (f: (a: string, ts: number) => number): [number, number] => { const [a, b] = sidesValue([got.map((x) => f(x, e.ts)), gave.map((x) => f(x, e.ts))]); return [a, b]; };
+      const then = pair(T.thenOf), since = pair(T.sinceOf), d = then[0] - then[1], s = since[0] - since[1], big = Math.max(...then, 500);
       const started = r1(got.reduce((t, a) => { const pid = isPick(a) ? T.drafted.get(a)?.pid : a.slice(7); return pid ? t + production(G.wr, pid, rid, e).started : t; }, 0)), open = [...got, ...gave].some((a) => isPick(a) && !T.drafted.has(a));
       let call: Verdict = 'fair', why = `Close to even on the market that day (${fmt(then[0])} for ${fmt(then[1])}).`;
       const price = `${fmt(then[1])} for ${fmt(then[0])}`;

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { usePrefersReducedMotion } from '../lib/hooks';
 import type { DrawResult } from '../lib/lottery';
+import { LotteryBall } from './art';
 
 /** Tiny WebAudio kit: drumroll, hit, whoosh. Built in code, no files, nothing loaded from elsewhere. */
 function useSound(muted: boolean) {
@@ -127,9 +128,9 @@ export function LotteryStage({ results, label, title, onClose }: { results: Draw
             {order.map((r, i) => (
               <div key={r.slot} className={`env ${i < open ? 'open' : ''} ${fresh >= 0 && i >= fresh && i < open ? 'fresh' : ''} ${rolling && (i === open || (open >= order.length - 2 && i >= order.length - 2)) ? 'shake' : ''} ${r.slot === '1.01' ? 'top' : ''}`}>
                 <div className="env-in">
-                  <div className="env-f"><div className="seal">G</div><div className="mono" style={{ fontSize: 13 }}>Pick {r.slot}</div></div>
+                  <div className="env-f"><LotteryBall size={48} /><div className="mono" style={{ fontSize: 13 }}>Pick {r.slot}</div></div>
                   <div className="env-b">
-                    <div className="slot">{r.slot}</div>
+                    <div className="slot"><LotteryBall n={Number(r.slot.split('.')[1]) || null} size={34} /> {r.slot}</div>
                     <div className="nm">{label(r.current_team)}</div>
                     {r.current_team !== r.original_team && <div className="via">via {label(r.original_team)}</div>}
                     <div className="mono" style={{ fontSize: 11, opacity: .7, marginTop: 4 }}>ticket {r.ticket} of {r.pool_total}</div>
@@ -141,6 +142,7 @@ export function LotteryStage({ results, label, title, onClose }: { results: Draw
           {phase && (
             <div className="drum" aria-hidden>
               <div className="drum-box">
+                <LotteryBall n={phase === 'tickets' ? null : Number(order[open].slot.split('.')[1]) || null} size={76} />
                 <div className="drum-l">{phase === 'names' ? (open >= order.length - 2 ? 'Two envelopes, two teams' : 'That ticket belongs to…') : phase === 'beat' ? `Ticket drawn for pick ${order[open].slot}` : `Drawing for pick ${order[open].slot}`}</div>
                 {phase === 'names' ? <div key={who} className="drum-n nm">{who}</div> : <div className={`drum-n ${phase === 'beat' ? 'stop' : ''}`}>{spin}<small> of {order[open].pool_total}</small></div>}
                 <div className="drum-bar"><i style={{ animationDuration: `${phase === 'names' ? (open >= order.length - 2 ? PACE.lastNames : PACE.names) : phase === 'beat' ? PACE.beat : PACE.ticket}ms` }} key={phase} /></div>

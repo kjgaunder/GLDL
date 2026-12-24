@@ -1,5 +1,6 @@
 // The award race, week by week: whoever leads is the line on top and everyone else is drawn by how far behind he was, so
 // lead changes are where lines cross. Every contender counts each week, not just today's top five.
+import { AwardIcon } from './art';
 import { useMemo, useState } from 'react';
 import type { Game, SeasonData } from '../lib/model';
 import { shortPeople, teamPeopleLabel } from '../lib/model';
@@ -81,7 +82,7 @@ export function AwardSnapshot({ sd, games, wr, regW, lastWk, players }: { sd: Se
         const sl = r.nv != null ? scoreLine(r.v, r.nv) : null;
         return (
           <div key={r.award} className="ev">
-            <div><div className="eyebrow">{r.award}</div><div className="what">{r.lead}</div>{r.next && sl && <div className="small muted">Next: {r.next} ({sl.b}), {sl.margin} back</div>}</div>
+            <AwardIcon name={r.award} size={34} /><div style={{ flex: 1, minWidth: 0 }}><div className="eyebrow">{r.award}</div><div className="what">{r.lead}</div>{r.next && sl && <div className="small muted">Next: {r.next} ({sl.b}), {sl.margin} back</div>}</div>
             <div className="mono" style={{ textAlign: 'right' }}><b>{sl ? sl.a : whole(r.v)}</b>{live && <div className="small muted">pace {whole(pace(r.v))}</div>}</div>
           </div>
         );

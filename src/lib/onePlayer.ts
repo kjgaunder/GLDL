@@ -1,7 +1,7 @@
 // One player away: replay a team's season with one player added (a free agent, a player kept instead of
 // released or traded, a different draft pick) and the lineup decisions that player allows, then see which games,
 // what record, and which playoff and title results would change. Hypothetical only.
-import { SLOT_ELIGIBLE } from './analytics';
+import { optimalLineup, SLOT_ELIGIBLE } from './analytics';
 import type { Game } from './model';
 import type { SMatchup } from './sleeper';
 
@@ -9,7 +9,10 @@ export type Mode = 'reasonable' | 'hindsight';
 export interface Ctx {
   season: string; rid: number; games: Game[]; raw: Record<number, SMatchup[]>; slots: string[]; posOf: (p: string) => string[];
   pts: (pid: string, week: number) => number | null; statPids?: (week: number) => string[]; proj: ((pid: string, week: number) => number | null) | null;
+  /** every week to look at, when that is more than the single-week games (Could I have won counts the two-week playoff rounds too) */ weeks?: number[];
 }
+/** The weeks a replay covers: the ones the caller names, or every finished single-week game. */
+export const ctxWeeks = (c: Ctx) => c.weeks ?? [...new Set(c.games.filter((g) => g.final && g.weeks.length === 1).map((g) => g.weeks[0]))].sort((a, b) => a - b);
 export interface WeekDelta { week: number; gain: number; swapped: string | null; slot: string | null }
 
 const startSlots = (s: string[]) => s.filter((x) => !['BN', 'IR', 'TAXI'].includes(x));
@@ -54,7 +57,7 @@ export function replay(c: Ctx, deltas: WeekDelta[]): Replay {
 
 /** A player available from `from` to `to` (inclusive weeks). */
 export const addPlayer = (c: Ctx, alt: string, from: number, to: number, mode: Mode) => {
-  const weeks = [...new Set(c.games.filter((g) => g.final && g.weeks.length === 1).map((g) => g.weeks[0]))].filter((w) => w >= from && w <= to);
+  const weeks = ctxWeeks(c).filter((w) => w >= from && w <= to);
   return replay(c, weeks.map((w) => weekGain(c, alt, w, mode)));
 };
 
@@ -73,3 +76,15 @@ export function lossWithout(c: Ctx, pid: string, weeks: number[]): WeekDelta[] {
 }
 /** Merge two sets of weekly changes. */
 export const merge = (a: WeekDelta[], b: WeekDelta[]) => { const m = new Map<number, WeekDelta>(); for (const d of [...a, ...b]) { const x = m.get(d.week); m.set(d.week, x ? { ...x, gain: x.gain + d.gain } : d); } return [...m.values()]; };
+
+/** Points left on the bench each week: his best legal lineup, less the one he started (never below zero). */
+export function lineupDeltas(c: Ctx): WeekDelta[] {
+  const out: WeekDelta[] = [];
+  for (const w of ctxWeeks(c)) {
+    const m = c.raw[w]?.find((x) => x.roster_id === c.rid); if (!m?.starters || !m.players_points) continue;
+    const got = m.starters.reduce((s, p) => s + (m.players_points![p] ?? 0), 0);
+    const best = optimalLineup((m.players ?? []).map((id) => ({ id, positions: c.posOf(id), points: m.players_points![id] ?? 0 })), c.slots).total;
+    if (best - got > 0.005) out.push({ week: w, gain: best - got, swapped: null, slot: null });
+  }
+  return out;
+}

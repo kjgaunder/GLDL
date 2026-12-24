@@ -20,8 +20,10 @@ import { VPOS, type PVal } from '../lib/values';
 import { MODEL, TIER_LABELS } from '../lib/valuation';
 import { useSnapshotSaver, useValueChanges } from '../lib/snapshots';
 import { useAuth } from '../lib/auth';
+import { ProspectStrip } from './Rookies';
 
 const PAGE = 25;
+const ql0 = (q: string) => q.trim().length > 0;
 type Rating = 'trade' | 'dyn' | 'win';
 const RLABEL: Record<Rating, string> = { trade: 'Value', dyn: 'Long term', win: 'This season' };
 const fmt = (n: number) => Math.round(n).toLocaleString();
@@ -39,14 +41,13 @@ export default function ValuesPage() {
   const amin = Number(sp.get('amin') ?? 0), amax = Number(sp.get('amax') ?? 99);
   const page = Math.max(1, Number(sp.get('page') ?? 1));
   const [q, setQ] = useState('');
-  const [cmp, setCmp] = useState<string[]>([]), [part, bar] = usePageTab([{ key: 'list', label: 'Every player' }, { key: 'teams', label: 'By team' }, { key: 'top', label: 'Top 25' }, { key: 'moves', label: 'Risers & fallers' }]);
+  const [cmp, setCmp] = useState<string[]>([]), [part, bar] = usePageTab([{ key: 'list', label: 'Every player' }, { key: 'teams', label: 'By team' }, { key: 'top', label: 'Top 25' }]);
   const set = (k: string, v: string, def: string) => setSp((prev) => { const n = liveParams(prev); if (v === def) n.delete(k); else n.set(k, v); if (k !== 'page') n.delete('page'); return n; }, { replace: true });
   const ownerOf = useMemo(() => { const m = new Map<string, number>(); for (const r of cur?.rosters ?? []) for (const id of new Set([...(r.players ?? []), ...(r.reserve ?? []), ...(r.taxi ?? [])])) m.set(id, r.roster_id); return m; }, [cur]);
   const rostered = useMemo(() => new Set(ownerOf.keys()), [ownerOf]);
   useSnapshotSaver(marketLoading ? undefined : vals, rostered);
   const changes = useValueChanges(30);
   const delta = useMemo(() => new Map((changes.data ?? []).map((c) => [c.pid, c.trade_now - c.trade_then])), [changes.data]);
-  const rankAll = useMemo(() => { const m = new Map<string, number>(); [...(vals?.values() ?? [])].filter((v) => v.trade > 0 && v.pos !== 'K' && v.pos !== 'DEF').sort((a, b) => b.trade - a.trade).forEach((v, i) => m.set(v.pid, i + 1)); return m; }, [vals]);
   const rows = useMemo(() => {
     if (!vals || !players.data) return [] as PVal[];
     const ql = q.trim().toLowerCase();
@@ -66,6 +67,7 @@ export default function ValuesPage() {
     <>
       <div className="pagehead"><div><div className="eyebrow">Values · model {MODEL.version}</div><h1>Player values</h1></div><DataStatus states={states} /></div>
       {bar}
+      {part === 'list' && !ql0(q) && pos !== 'K' && pos !== 'DEF' && page === 1 && <ProspectStrip pos={pos === 'ALL' ? 'All' : pos} max={3} />}
       {part === 'list' && <><div className="vf">
         <input type="search" placeholder="Search any player" aria-label="Search players" value={q} onChange={(e) => setQ(e.target.value)} />
         <span className="seg" role="tablist" aria-label="Rating">{(['trade', 'win', 'dyn'] as Rating[]).map((r) => <button key={r} type="button" role="tab" aria-selected={rating === r} className={rating === r ? 'on' : ''} onClick={() => set('r', r, 'trade')}>{RLABEL[r]}</button>)}</span>
@@ -105,7 +107,6 @@ export default function ValuesPage() {
           </div></>}
           {part === 'teams' && <TeamValues />}
           {part === 'top' && <TopRatings nm={nm} team={(pid) => team(ownerOf.get(pid))} />}
-          {part === 'moves' && rankAll.size > 0 && <Movers vals={vals} nm={nm} ownerOf={ownerOf} />}
           {part === 'list' && official && <Diagnostics vals={vals} nm={nm} players={players.data!} />}
         </>
       )}
@@ -150,6 +151,19 @@ function ComparePlayers({ pids, vals, nm, onRemove }: { pids: string[]; vals: Ma
         ))}
       </div>
     </section>
+  );
+}
+
+/** Risers and fallers on a page of its own (4.4), so it has an obvious spot in the Players menu. */
+export function RisersPage() {
+  const { cur, players, vals, states, loading } = useValues();
+  const ownerOf = useMemo(() => { const m = new Map<string, number>(); for (const r of cur?.rosters ?? []) for (const id of new Set([...(r.players ?? []), ...(r.reserve ?? []), ...(r.taxi ?? [])])) m.set(id, r.roster_id); return m; }, [cur]);
+  return (
+    <>
+      <div className="pagehead"><div><div className="eyebrow">Players</div><h1>Risers & fallers</h1><p className="muted intro">Whose trade value is climbing, and whose is dropping.</p></div><DataStatus states={states} /></div>
+      {loading && !vals ? <Skeleton rows={8} /> : !vals ? <div className="card empty">Values need Sleeper’s season stats, which didn’t load.</div> : <Movers vals={vals} nm={(pid) => playerName(players.data, pid)} ownerOf={ownerOf} />}
+      <p className="small"><Link to="/players/values">Every player’s value ›</Link></p>
+    </>
   );
 }
 

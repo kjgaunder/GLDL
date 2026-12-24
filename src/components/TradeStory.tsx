@@ -7,6 +7,7 @@ import { tradeStory, type TellSide } from '../lib/tradeStory';
 import { mPeople, mShort, useGm, useRegrets } from '../lib/gmData';
 import { shortTeam, type Team } from '../lib/model';
 import { int, num } from '../lib/format';
+import { DEAL_RULE } from '../lib/dealValue';
 import { Fold, initials, TeamBadge, teamColor } from './kit';
 import { VerdictTag } from './Calls';
 import { RegretCard } from './Regrets';
@@ -52,7 +53,7 @@ export function TradeTable({ id, ev, sides }: { id: string; ev: TradeEval; sides
       <div className="sechead"><h2>Side by side</h2></div>
       <div className="tbl-wrap card"><table className="tbl tdt"><thead><tr><th><span className="sr-only">Measure</span></th>{sides.map((s) => <th key={s.roster} className="num"><TeamBadge people={s.team?.people ?? []} size="sm" /><span className="tdt-n">{s.team ? shortTeam(s.team.people) : `Team ${s.roster}`}</span></th>)}</tr></thead>
         <tbody>{rows.map(([l, c]) => <tr key={l}><td>{l}</td>{c}</tr>)}</tbody></table></div>
-      <Fold>Points count only while he was in that team’s lineup; a pick counts through the player taken with it. Later trades: everything the haul was turned into. Wins it decided: games won by less than those players scored. Market prices are DynastyProcess’s (built from FantasyPros rankings), that day and on average since. Left from it today is on the site’s 0–10,000 scale, built from RosterAudit values; young players are in their first or second year.</Fold>
+      <Fold>Points count only while he was in that team’s lineup; a pick counts through the player taken with it. Later trades: everything the haul was turned into. Wins it decided: games won by less than those players scored. Market prices are DynastyProcess’s (built from FantasyPros rankings), that day and on average since. Left from it today is on the site’s 0–10,000 scale, built from RosterAudit values; young players are in their first or second year. {DEAL_RULE}</Fold>
     </section>
   );
 }

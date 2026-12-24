@@ -19,6 +19,8 @@ const MyTeam = lazy(() => import('./pages/MyTeam'));
 const SectionHub = lazy(() => import('./pages/SectionHub'));
 const C = (n: string) => lazy(() => import('./pages/Combined').then((m) => ({ default: (m as unknown as Record<string, React.ComponentType>)[n] })));
 const ProspectPage = lazy(() => import('./pages/Prospect'));
+const RookieClass = lazy(() => import('./pages/Rookies'));
+const RisersPage = lazy(() => import('./pages/ValuesPage').then((m) => ({ default: m.RisersPage })));
 const Season2021Page = lazy(() => import('./pages/Season2021'));
 const [TeamsPage, ScoresPage, PlayPage, PlayersPage, ValuesAllPage, StatsAllPage, WaiversPage, MeetingPage] = ['TeamsPage', 'ScoresPage', 'PlayPage', 'PlayersPage', 'ValuesAllPage', 'StatsAllPage', 'WaiversPage', 'MeetingPage'].map(C);
 const [StartSitPage, StandingsPage, StoriesPage, TradeHistoryPage, RecordBookPage, WhatIfAllPage] = ['StartSitPage', 'StandingsPage', 'StoriesPage', 'TradeHistoryPage', 'RecordBookPage', 'WhatIfAllPage'].map(C);
@@ -320,6 +322,8 @@ function Shell() {
           <Route path="/news" element={<ToPart to="/players" section="news" embed="news" />} />
           <Route path="/players" element={<PlayersPage />} />
           <Route path="/players/values" element={<ValuesAllPage />} />
+          <Route path="/players/risers" element={<RisersPage />} />
+          <Route path="/players/rookies" element={<RookieClass />} />
           <Route path="/players/compare" element={<ToPart to="/compare" section="players" embed="cp" />} />
           <Route path="/players/stats" element={<StatsAllPage />} />
           <Route path="/rosters" element={<ToPart to="/teams" section="rosters" embed="ros" />} />

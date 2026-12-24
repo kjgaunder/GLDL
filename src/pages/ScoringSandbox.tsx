@@ -8,7 +8,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useAll } from './exploreData';
 import { sleeper, type SStatLine } from '../lib/sleeper';
 import { teamPeopleLabel, regularWeeks, DIVISIONAL_FROM, type SeasonData, shortLabel } from '../lib/model';
-import { ALL_RULES, usable, flips, MAX_CHANGES, moreText, parseMore, ruleGroup, ruleLabel, sandbox, savedTests, saveTests, winnerOf, type SavedTest, type SGame } from '../lib/sandbox';
+import { ALL_RULES, noEffect, flips, MAX_CHANGES, moreText, parseMore, ruleGroup, ruleLabel, sandbox, savedTests, saveTests, winnerOf, type SavedTest, type SGame } from '../lib/sandbox';
 import { scenario, type OTeam } from '../lib/odds';
 import { rulesForSeason } from '../data/seasonRules';
 import { usePageTab, useParamKey, useResetParams, useTabParam } from '../components/nav';
@@ -34,7 +34,8 @@ export default function ScoringSandbox() {
   const [err, setErr] = useState<string | null>(null);
   if (!all.data || !sd) return <><Head /><Skeleton rows={4} h={60} /></>;
   const scoring = sd.league.scoring_settings ?? {};
-  const keys = [...new Set([...Object.keys(scoring), ...ALL_RULES()])].filter(usable).sort((a, b) => ruleGroup(a).localeCompare(ruleGroup(b)) || ruleLabel(a).localeCompare(ruleLabel(b)));
+  // Sleeper's own order: its headings, then its rows (4.4); anything the league has that the list doesn't name goes last
+  const keys = [...new Set([...ALL_RULES(), ...Object.keys(scoring)])];
   const key = sp.get(K('rule')) && keys.includes(sp.get(K('rule'))!) ? sp.get(K('rule'))! : keys.includes('def_forced_punts') ? 'def_forced_punts' : keys[0];
   const raw = all.data.raw[season]?.raw ?? {};
   const regW = regularWeeks(sd.league);
@@ -76,10 +77,11 @@ export default function ScoringSandbox() {
         : <>
           {tab === 'test' && <>
             <h2 className="ww-h">Change up to five rules</h2>
-            <p className="muted small" style={{ marginTop: 0 }}>{used} of {MAX_CHANGES} changes used. Any scoring setting Sleeper offers can be tried, including ones the league doesn’t use today (those start at 0).</p>
+            <p className="muted small" style={{ marginTop: 0 }}>{used} of {MAX_CHANGES} changes used. Every scoring option in Sleeper is here ({keys.length} of them), under Sleeper’s own headings and in its order, including ones the league doesn’t use today (those start at 0).</p>
             <select className="sb-rule" aria-label="Scoring rule" value={key} onChange={(e) => { set('rule', e.target.value); set('to', String(scoring[e.target.value] ?? 0)); }}>
               {[...new Set(keys.map(ruleGroup))].map((g) => <optgroup key={g} label={g}>{keys.filter((k) => ruleGroup(k) === g).map((k) => <option key={k} value={k}>{g} · {ruleLabel(k)}</option>)}</optgroup>)}
             </select>
+            {[key, ...more.map(([k]) => k)].some(noEffect) && <p className="notice small">The league starts no individual defensive players, so an IDP rule can’t change any score. It is listed because Sleeper has it.</p>}
             <div className="lk-cards sb-vals"><div><span>Current</span><b>{sgn(scoring[key] ?? 0)}</b></div><div><span>Test</span><input type="number" step="0.05" value={toStr} onChange={(e) => set('to', e.target.value)} aria-label="Test value" /></div></div>
             {more.map(([k, v], i) => (
               <div key={i} className="sb-more">

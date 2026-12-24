@@ -1,4 +1,5 @@
 import { num } from '../lib/format';
+import { gameTone, pointsTone } from '../lib/playerNfl';
 import { colsFor, liveCols, showStat } from '../lib/posStats';
 import { Link } from 'react-router-dom';
 import { useUrlSeason } from '../components/nav';
@@ -106,7 +107,7 @@ export function WeekByWeek({ pid }: { pid: string }) {
               <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 14 }}>Game log</summary>
               <div className="tbl-wrap" style={{ marginTop: 6 }}><table className="tbl">
                 <thead><tr><th>Wk</th><th>Opp</th><th className="num">Pts</th>{logCols.map((c) => <th key={c.key} className="num" title={c.info}>{c.label}</th>)}</tr></thead>
-                <tbody>{played(A).map((x) => <tr key={x.w}><td className="mono">{x.w}</td><td>{x.line?.opponent ?? '—'}</td><td className="num"><b>{num((x.pts ?? 0))}</b></td>{logCols.map((c) => <td key={c.key} className="num">{showStat(c, x.line?.stats)}</td>)}</tr>)}</tbody>
+                <tbody>{played(A).map((x) => <tr key={x.w}><td className="mono">{x.w}</td><td>{x.line?.opponent ?? '—'}</td><td className="num"><b className={`hc ${pointsTone(x.pts ?? 0, pos)}`}>{num((x.pts ?? 0))}</b></td>{logCols.map((c) => { const tone = x.line?.stats ? gameTone(c.key, c.get(x.line.stats), pos) : ''; return <td key={c.key} className="num">{tone ? <span className={`hc ${tone}`}>{showStat(c, x.line?.stats)}</span> : showStat(c, x.line?.stats)}</td>; })}</tr>)}</tbody>
               </table></div>
             </details>
           )}

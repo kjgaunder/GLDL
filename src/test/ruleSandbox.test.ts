@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_RULES, flips, MAX_CHANGES, moreText, parseMore, ruleGroup, ruleLabel, sandbox, usable } from '../lib/sandbox';
+import { ALL_RULES, flips, MAX_CHANGES, moreText, parseMore, ruleGroup, ruleLabel, sandbox, usable, RULE_GROUPS, noEffect } from '../lib/sandbox';
 
 const raw = { 1: [{ roster_id: 1, matchup_id: 1, starters: ['a'], players: ['a'] }, { roster_id: 2, matchup_id: 1, starters: ['b'], players: ['b'] }] } as never;
 const stats = new Map([[1, [{ player_id: 'a', stats: { rec: 10, rec_yd: 50 } }, { player_id: 'b', stats: { rush_yd: 100, rush_td: 1, rec_fd: 2 } }]]]) as never;
@@ -23,11 +23,16 @@ describe('rule sandbox: stacked scoring changes', () => {
     expect(parseMore(null)).toEqual([]);
   });
   it('offers the scoring settings Sleeper has, not only the ones in use', () => { expect(ALL_RULES()).toEqual(expect.arrayContaining(['rec_fd', 'bonus_rush_yd_100', 'pass_cmp', 'kr_yd'])); });
-  it('names every scoring rule the league has used, and leaves out the ones for players the league doesn’t have', () => {
-    // every key in the league's own Sleeper settings, 2022 to 2026, that isn't for individual defensive players
-    const league = ['pass_td_50p', 'rec_td_50p', 'rush_td_50p', 'fgm_yds', 'def_st_ff', 'def_st_fum_rec', 'pass_yd', 'rec', 'fum_lost', 'pts_allow_0', 'yds_allow_550p', 'st_td'];
-    expect(ALL_RULES()).toEqual(expect.arrayContaining(league)); for (const k of league) { expect(ruleLabel(k)).not.toMatch(/^[A-Z][a-z]+ [A-Z0-9]/); if (k !== 'fum_lost') expect(ruleGroup(k)).not.toBe('Other'); } // fumbles sit under Other, as before
-    expect(ruleLabel('rec_td_50p')).toBe('50+ yard receiving TD bonus'); expect(ruleGroup('bonus_fd_rb')).toBe('First downs'); expect(ruleGroup('int_ret_yd')).toBe('Defense');
-    expect(usable('idp_sack')).toBe(false); expect(usable('sack')).toBe(true); expect(new Set(ALL_RULES()).size).toBe(ALL_RULES().length); expect(ALL_RULES().length).toBeGreaterThanOrEqual(115);
+  it('names every scoring option in Sleeper, under Sleeper’s headings and in its order (4.4)', () => {
+    // every key in the league's own Sleeper settings, 2022 to 2026, the individual-defender ones included
+    const league = ['pass_td_50p', 'rec_td_50p', 'rush_td_50p', 'fgm_yds', 'def_st_ff', 'def_st_fum_rec', 'pass_yd', 'rec', 'fum_lost', 'pts_allow_0', 'yds_allow_550p', 'st_td', 'idp_def_td', 'idp_ff', 'idp_fum_rec', 'idp_int', 'idp_sack'];
+    expect(ALL_RULES()).toEqual(expect.arrayContaining(league)); for (const k of league) { expect(ruleLabel(k)).not.toMatch(/_/); expect(ruleGroup(k)).not.toBe('Other'); }
+    // the options on Sleeper's screens the 4.3 list was missing
+    expect(ALL_RULES()).toEqual(expect.arrayContaining(['tkl', 'tkl_solo', 'tkl_ast', 'blk_kick_ret_yd', 'pts_allow', 'yds_allow', 'def_st_tkl_solo', 'st_tkl_solo', 'fg_ret_yd', 'fgmiss_50_59', 'fgmiss_60p', 'bonus_rush_td_qb', 'idp_tkl', 'idp_pass_def', 'idp_blk_kick']));
+    expect(ruleLabel('rec_td_50p')).toBe('50+ yard reception TD bonus'); expect(ruleGroup('bonus_fd_rb')).toBe('Bonuses'); expect(ruleGroup('int_ret_yd')).toBe('Team defense'); expect(ruleGroup('fum_lost')).toBe('Fumbles');
+    expect(RULE_GROUPS).toEqual(['Passing', 'Rushing', 'Receiving', 'Kicking', 'Team defense', 'Special teams (team)', 'Special teams (player)', 'Fumbles', 'Bonuses', 'Individual defenders (IDP)']);
+    expect(ALL_RULES().slice(0, 3)).toEqual(['pass_yd', 'pass_td', 'pass_fd']); // Sleeper's own order, not the alphabet
+    expect(noEffect('idp_sack')).toBe(true); expect(noEffect('sack')).toBe(false); expect(usable('idp_sack')).toBe(true);
+    expect(new Set(ALL_RULES()).size).toBe(ALL_RULES().length); expect(ALL_RULES().length).toBeGreaterThanOrEqual(145);
   });
 });
