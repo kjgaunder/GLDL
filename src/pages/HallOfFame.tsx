@@ -41,7 +41,8 @@ function Banner({ h, to }: { h: (typeof HISTORY)[number]; to?: string }) {
     {h.champions.length > 1 && <em>Co-champions</em>}
     {h.champions.length === 1 && h.champions[0].label && <em>{h.champions[0].label}</em>}
   </span></>;
-  return to ? <Link to={to} className="banner">{cloth}</Link> : <span className={`banner ${h.champions.length ? '' : 'open'}`} aria-hidden="true">{cloth}</span>;
+  const cls = `banner ${h.champions.length ? '' : 'open'}`;
+  return to ? <Link to={to} className={cls}>{cloth}</Link> : <span className={cls} aria-hidden="true">{cloth}</span>;
 }
 /** A manager's logo for the rivalry header: his team's mark (a joint team's for either of its managers); a former
  *  member has none and keeps his initials. */
@@ -106,6 +107,8 @@ function TrophyRoom() {
       <section>
         <h2 className="hof-h2">Championship banners</h2>
         <div className="banners">
+          {/* the season being played hangs here too, unlettered until it has a champion (Kyle, Dec 24, 2026) */}
+          {HISTORY.filter((h) => !h.champions.length).map((h) => <Banner key={h.season} h={h} to={`/hall?tab=seasons&y=${h.season}`} />)}
           {titled.map((h) => (
             <Banner key={h.season} h={h} to={`/hall?tab=seasons&y=${h.season}`} />
           ))}
