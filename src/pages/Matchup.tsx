@@ -22,7 +22,7 @@ import { gameStories, previewStories, statGameStories } from '../lib/stories';
 import { NemesisWatch } from '../components/NemesisWatch';
 import type { SideStarter } from '../lib/needToWin';
 import { isFixtureMode } from '../lib/fixtures';
-import { Num, Skeleton, teamColor, TeamLetters } from '../components/kit';
+import { Num, Skeleton, teamColor, TeamLetters, teamInk } from '../components/kit';
 import { DataStatus, ProjToggle, h2hLink } from '../components/ui';
 import { Related } from '../components/nav';
 import { showProj } from '../components/prefs';
@@ -181,7 +181,7 @@ export default function Matchup() {
             </>;
           })()}
         </div>
-        {wa != null && showProj() && <div className="mx-w" role="img" aria-label={`${teamPeopleLabel(ta.people)} ${Math.round(wa * 100)}% to win, ${teamPeopleLabel(tb.people)} ${Math.round((1 - wa) * 100)}%`}><i style={{ width: `${Math.min(85, Math.max(15, wa * 100))}%`, background: teamColor(ta.people) }}>{Math.round(wa * 100)}%</i><i style={{ width: `${100 - Math.min(85, Math.max(15, wa * 100))}%`, background: teamColor(tb.people) }}>{Math.round((1 - wa) * 100)}%</i></div>}
+        {wa != null && showProj() && <div className="mx-w" role="img" aria-label={`${teamPeopleLabel(ta.people)} ${Math.round(wa * 100)}% to win, ${teamPeopleLabel(tb.people)} ${Math.round((1 - wa) * 100)}%`}><i style={{ width: `${Math.min(85, Math.max(15, wa * 100))}%`, background: teamColor(ta.people), color: teamInk(ta.people) }}>{Math.round(wa * 100)}%</i><i style={{ width: `${100 - Math.min(85, Math.max(15, wa * 100))}%`, background: teamColor(tb.people), color: teamInk(tb.people) }}>{Math.round((1 - wa) * 100)}%</i></div>}
         {lead ? <p className="mx-l">{lead}</p> : null}
         {live && (() => { const la = leftToPlay(ma, players.data, nfl), lb = leftToPlay(mb, players.data, nfl); return la && lb ? (
           <div className="ltp">{[la, lb].map((x, i) => <span key={i} className={i ? 'r' : ''}><b>{x.left}</b> yet to play{x.live ? <> · <b>{x.live}</b> playing</> : null}<span className="ltp-pos">{Object.entries(x.byPos).map(([p, n]) => <span key={p} className={`pos ${p}`}>{n > 1 ? `${n} ` : ''}{p}</span>)}</span></span>)}</div>

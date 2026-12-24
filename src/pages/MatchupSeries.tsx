@@ -7,7 +7,7 @@ import { shortPeople, teamPeopleLabel, type Game, type SeasonData } from '../lib
 import type { SMatchup, SPlayer } from '../lib/sleeper';
 import { margin, scoreLine, whole } from '../lib/format';
 import { playerName, playerPositions } from '../lib/allData';
-import { initials, teamColor } from '../components/kit';
+import { teamColor, TeamLetters } from '../components/kit';
 
 /** The winning and losing sides of a finished two-week game. */
 const wl = (g: Game) => (g.a.points >= g.b.points ? [g.a, g.b] : [g.b, g.a]) as [Game['a'], Game['b']];
@@ -54,7 +54,7 @@ export function BothWeeks({ g, sd, raw, players }: { g: Game; sd: SeasonData; ra
     const t = sd.teams.find((y) => y.rosterId === x.rosterId);
     return (
       <Link to={`/team/${g.season}/${x.rosterId}`} className={`mx-h ${right ? 'r' : ''} ${g.final && x !== w && g.a.points !== g.b.points ? 'behind' : ''}`} style={{ ['--tc' as string]: teamColor(x.people) }}>
-        <span className="mx-c"><b>{initials(x.people)}</b><em className={s.d ? 'long' : undefined}>{right ? s.b : s.a}</em></span>
+        <span className="mx-c"><TeamLetters people={x.people} /><em className={s.d ? 'long' : undefined}>{right ? s.b : s.a}</em></span>
         <span className="mx-n"><b>{shortPeople(x.people)}</b><small>{x.teamName}</small>{t && <small>{t.wins}–{t.losses}{t.ties ? `–${t.ties}` : ''} that season</small>}</span>
       </Link>);
   };

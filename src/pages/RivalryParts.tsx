@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import type { PersonId } from '../data/league';
 import { personName, type Game, shortLabel } from '../lib/model';
 import { margin, vsScore, whole, plural } from '../lib/format';
-import { TeamBadge, teamColor } from '../components/kit';
+import { TeamBadge, teamColor, teamInk } from '../components/kit';
 import { gameHref, gameWhen, isSeries, weekly } from '../lib/games';
 
 export interface Meet { g: Game; pa: number; pb: number; d: number; post: boolean }
@@ -46,11 +46,11 @@ export function RivalrySummary({ a, b, ms, onSeason }: { a: PersonId; b: PersonI
     <div className="rc">
       <div className="rc-vs"><div><TeamBadge people={[a]} size="lg" /><b>{personName(a)}</b></div><span>VS</span><div><TeamBadge people={[b]} size="lg" /><b>{personName(b)}</b></div></div>
       <div className="rc-score"><b>{wa} – {wb}</b>{t > 0 && <small> ({t} tie{t > 1 ? 's' : ''})</small>}<span>{lead}</span></div>
-      <div className="rc-bar" role="img" aria-label={`${first(a)} ${plural(wa, 'win')}, ${first(b)} ${plural(wb, 'win')}`}><i style={{ flex: wa || 0.0001, background: teamColor([a]) }}><em>{wa}</em></i><i style={{ flex: wb || 0.0001, background: teamColor([b]) }}><em>{wb}</em></i></div>
+      <div className="rc-bar" role="img" aria-label={`${first(a)} ${plural(wa, 'win')}, ${first(b)} ${plural(wb, 'win')}`}><i style={{ flex: wa || 0.0001, background: teamColor([a]), color: teamInk([a]) }}><em>{wa}</em></i><i style={{ flex: wb || 0.0001, background: teamColor([b]), color: teamInk([b]) }}><em>{wb}</em></i></div>
       <h2 className="ww-h">Tale of the tape</h2>
       <div className="card rc-tape">{tape.map(([k, x, y, s]) => <div key={k}><b className={s > 0 ? 'hi' : ''}>{x}</b><span>{k}</span><b className={s < 0 ? 'hi' : ''}>{y}</b></div>)}</div>
       <h2 className="ww-h">Last {last5.length === 1 ? 'meeting' : `${words[last5.length]} meetings`}</h2>
-      <div className="rc-last">{last5.map((m) => { const l = link(m.g); const w = m.d > 0 ? a : m.d < 0 ? b : null; const inner = <><b>{w ? initials(w) : 'TIE'}</b><small>{m.g.season}<br />W{m.g.weeks.join('–')}</small></>; const paint = w ? { background: teamColor([w]), color: '#fff' } : undefined; return l ? <Link key={m.g.id} to={l} className="rc-chip" style={paint}>{inner}</Link> : <span key={m.g.id} className="rc-chip" style={paint}>{inner}</span>; })}</div>
+      <div className="rc-last">{last5.map((m) => { const l = link(m.g); const w = m.d > 0 ? a : m.d < 0 ? b : null; const inner = <><b>{w ? initials(w) : 'TIE'}</b><small>{m.g.season}<br />W{m.g.weeks.join('–')}</small></>; const paint = w ? { background: teamColor([w]), color: teamInk([w]) } : undefined; return l ? <Link key={m.g.id} to={l} className="rc-chip" style={paint}>{inner}</Link> : <span key={m.g.id} className="rc-chip" style={paint}>{inner}</span>; })}</div>
       {st.n > 1 && <p className="center small">{first(st.who === 'a' ? a : b)} has won {st.n <= 10 ? words[st.n] : st.n} straight.</p>}
       {st.n === 1 && <p className="center small">{first(st.who === 'a' ? a : b)} won the last meeting.</p>}
       <h2 className="ww-h">Season history</h2>

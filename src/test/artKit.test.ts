@@ -49,3 +49,19 @@ describe('share as a picture: everything stays inside the frame’s clear area',
     expect(tradeCard({ title: 't', sides: [{ name: 'A', got: [] }, side(2, 1)] }).some((x) => x.text === 'Nothing')).toBe(true);
   });
 });
+
+import { teamColor, teamInk } from '../components/kit';
+import { TEAM_MARKS as MARKS_44 } from '../data/artKit';
+describe('team colours match the marks', () => {
+  it('each of the ten teams is painted in the colour of its own mark', () => {
+    for (const k of Object.keys(MARKS_44)) expect(teamColor(k.split('+'))).toBe(MARKS_44[k].accent);
+  });
+  it('one manager of a joint team wears the team colour', () => {
+    const joint = Object.keys(MARKS_44).find((k) => k.includes('+'))!;
+    for (const p of joint.split('+')) expect(teamColor([p])).toBe(MARKS_44[joint].accent);
+  });
+  it('words on a team colour are readable: at least 4.5 to 1', () => {
+    const lum = (c: string) => { const n = parseInt(c.slice(1), 16), f = (v: number) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f((n >> 16) & 255) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255); };
+    for (const k of [...Object.keys(MARKS_44), 'someone-gone']) { const p = k.split('+'), a = lum(teamColor(p)), b = lum(teamInk(p).length === 4 ? '#ffffff' : teamInk(p)); expect((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)).toBeGreaterThanOrEqual(4.5); }
+  });
+});

@@ -3930,3 +3930,13 @@ h1 .kit-art, h3 .kit-art { margin-right: 6px; vertical-align: -0.2em; } .eyebrow
 .gcd-c b.mk, .mx-c b.mk, .you-btn b.mk { background: none; color: inherit; padding: 0; overflow: visible; } .gcd-c b.mk svg, .mx-c b.mk svg { width: 128%; height: 128%; display: block; }
 .gcd-c b.mk { width: 34px; height: 34px; } .you-btn b.mk { display: grid; place-items: center; width: 28px; height: 28px; } .you-btn b.mk svg { width: 120%; height: 120%; }
 .you-btn.has-team:has(b.mk) { background: var(--surface); border-color: var(--line); color: var(--ink); }
+
+/* ---------- 4.4: team colours come from the graphics kit; words on them use the colour that reads (--tci) ---------- */
+.tdo-t { color: var(--tci, #fff); background: var(--tc); }
+/* with decimals on, the score is long: a little air beside the team's mark, and a slightly smaller number */
+.gcd-c { gap: 12px; } .gcd-c b.mk { flex: none; } .gcd-c em.long { font-size: 27px; } .gcd-c em.long small { font-size: 11px; }
+/* a team's colour as the colour of a number: mixed harder toward the ink on light walls so bright colours stay readable */
+:root[data-theme='light'] .hh-colors .h2h-score b.ta, :root[data-theme='light'] .hh-colors .h2h-rows b.ta { color: color-mix(in srgb, var(--ha) 38%, var(--ink)); }
+:root[data-theme='light'] .hh-colors .h2h-score b.tb2, :root[data-theme='light'] .hh-colors .h2h-rows b.tb2 { color: color-mix(in srgb, var(--hb) 38%, var(--ink)); }
+.mx-c { gap: 12px; } .mx-c b.mk { flex: none; }
+.spl i { color: var(--tci, #fff); }

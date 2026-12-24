@@ -8,7 +8,7 @@ import { mPeople, mShort, useGm, useRegrets } from '../lib/gmData';
 import { shortTeam, type Team } from '../lib/model';
 import { int, num } from '../lib/format';
 import { DEAL_RULE } from '../lib/dealValue';
-import { Fold, initials, TeamBadge, teamColor } from './kit';
+import { Fold, initials, TeamBadge, teamPaint } from './kit';
 import { VerdictTag } from './Calls';
 import { RegretCard } from './Regrets';
 
@@ -18,7 +18,7 @@ export interface StorySide { roster: number; team?: Team; got: { key: string; bo
 export function DealSides({ season, sides }: { season: string; sides: Pick<StorySide, 'roster' | 'team' | 'got'>[] }) {
   return (
     <div className="tdo-g" style={{ ['--n' as string]: Math.min(3, sides.length) }}>{sides.map((s) => (
-      <div key={s.roster} style={{ ['--tc' as string]: teamColor(s.team?.people ?? []) }}>
+      <div key={s.roster} style={teamPaint(s.team?.people ?? [])}>
         <Link to={`/team/${season}/${s.roster}`} className="tdo-t"><b>{s.team ? initials(s.team.people) : '?'}</b><span>{s.team ? shortTeam(s.team.people) : `Team ${s.roster}`} got</span></Link>
         <ul>{s.got.map((x) => <li key={x.key}>{x.body}</li>)}</ul>
       </div>))}</div>

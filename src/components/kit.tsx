@@ -1,6 +1,6 @@
 import { commas, dp } from '../lib/format';
 // Shared building blocks: theme toggle, team badges, sortable data tables with column explanations, count-up numbers.
-import { hasTeamMark, TeamMarkArt } from './art';
+import { hasTeamMark, teamAccent, TeamMarkArt } from './art';
 import { Children, Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { usePrefersReducedMotion } from '../lib/hooks';
@@ -52,12 +52,25 @@ export function ThemeToggle() {
 // ---------- team badges ----------
 const TEAM_ORDER = ['kyle-gaunder', 'ryan-gaunder', 'alex-warman', 'kyle-krager', 'lucas-meyer', 'jake-taylor', 'john-baird', 'colin-brushwyler', 'creighton-lee', 'curtis-elliot', 'josh-bushu', 'jake-bushu', 'jacob-gaunder', 'josiah-goff'];
 const PALETTE = ['#007eae', '#c93624', '#d99a1e', '#1f8a57', '#7a5cc4', '#e0602f', '#2f62c9', '#b8427c', '#5f7f1f', '#14928f', '#8a6d4a', '#5a6b80', '#a04a2a', '#14928f'];
+/** A team's colour. The ten current teams use the colour of their mark in the league's graphics kit (4.4), so bars,
+ *  borders and chips match the logo beside them; a former member, or a pairing that no longer exists,
+ *  has no mark and keeps a colour from the older palette. */
 export function teamColor(people: string[]) {
+  const own = teamAccent(people);
+  if (own) return own;
   const i = TEAM_ORDER.indexOf(people[0]);
   if (i >= 0) return PALETTE[i];
   let h = 0; for (const c of people.join()) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return PALETTE[h % PALETTE.length];
 }
+/** The text colour that reads on a team's colour: navy on the kit's bright colours, white on the older, darker ones. */
+export function teamInk(people: string[]) {
+  const c = teamColor(people), n = parseInt(c.slice(1), 16), f = (v: number) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
+  const L = 0.2126 * f((n >> 16) & 255) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255);
+  return (L + 0.05) / 0.061 > 1.05 / (L + 0.05) ? '#0b1931' : '#fff';
+}
+/** Both at once for a block painted in a team's colour: --tc for the fill, --tci for words on it. */
+export const teamPaint = (people: string[]) => ({ ['--tc' as string]: teamColor(people), ['--tci' as string]: teamInk(people) });
 export function initials(people: string[]) {
   if (people.length > 1) return people.map((p) => personName(p)[0]).join('');
   const parts = personName(people[0] ?? '?').split(/\s+/);

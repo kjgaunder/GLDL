@@ -1,6 +1,6 @@
 // GLDL service worker (Dec 2026): makes the site installable, opens quickly and offline from a saved copy, and shows
 // phone alerts. It only ever saves the site's own files: Sleeper, ESPN and the league database always go to the network.
-const VERSION = 'gldl-2'; // 2: new app icons (Dec 24, 2026), so phones drop the saved old ones
+const VERSION = 'gldl-3'; // 3: app icons in each wall colour (Dec 24, 2026), so phones drop the saved old ones
 const SHELL = `${VERSION}-shell`;
 const FILES = `${VERSION}-files`;
 const MAX_FILES = 160;

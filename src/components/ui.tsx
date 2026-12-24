@@ -182,7 +182,7 @@ export function MatchCard({ head, status, a, b, winner, to, mine, foot }: { head
   const nameOf = (x: 'a' | 'b') => shortTeam((x === 'a' ? a : b).people), will = (x: 'a' | 'b') => { const o = x === 'a' ? oa : ob, p = x === 'a' ? pctA : pctB; return p == null || !showProj() ? '' : p === 100 && o.pct! < 0.995 ? ', over 99% to win' : `, ${p}% to win`; };
   const col = (s: GSide, o: SideOdds, me: 'a' | 'b') => (
     <span className={`gcd-h ${me === 'b' ? 'r' : ''} ${lead != null && lead !== me ? 'behind' : ''}`} data-team={o.id} style={{ ['--tc' as string]: teamColor(s.people) }}>
-      <span className="gcd-c"><TeamLetters people={s.people} /><em>{started ? (s.points != null ? <Num value={s.points} decimals={dec} /> : '—') : s.proj != null ? <>{num(s.proj)}<small>proj.</small></> : ''}</em></span>
+      <span className="gcd-c"><TeamLetters people={s.people} /><em className={dec ? 'long' : undefined}>{started ? (s.points != null ? <Num value={s.points} decimals={dec} /> : '—') : s.proj != null ? <>{num(s.proj)}<small>proj.</small></> : ''}</em></span>
       <span className="gcd-n"><b>{shortTeam(s.people)}{s.rec ? <small> {s.rec}</small> : null}</b><small>{s.teamName}</small></span>
     </span>
   );

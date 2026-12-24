@@ -13,7 +13,7 @@ import { HISTORY } from '../data/history';
 import { shortTeam, teamPeopleLabel, type SeasonData, type SeasonGames, type Team } from '../lib/model';
 import { useLeaguePicks } from '../lib/leaguePicks';
 import { PicksLine } from '../components/LeaguePicks';
-import { initials, teamColor, TeamBadge } from '../components/kit';
+import { initials, teamColor, TeamBadge, teamPaint } from '../components/kit';
 import { MatchCard, ProjToggle, SignInLink } from '../components/ui';
 import { severity } from '../lib/newsImpact';
 import { playerName, playerPositions } from '../lib/allData';
@@ -22,7 +22,7 @@ import { arrived, useNow } from '../lib/hooks';
 import { pairDecimals, runLine, scoreLine } from '../lib/format';
 import type { Resolved } from '../lib/calendar';
 
-const paint = (t: Team) => ({ ['--tc' as string]: teamColor(t.people) });
+const paint = (t: Team) => teamPaint(t.people);
 const fix = (x: number, d: number) => x.toFixed(d);
 const word = (g: HGame) => (g.status === 'live' ? 'Live' : g.status === 'final' ? 'Final' : g.status === 'awaiting' ? 'Anticipated' : 'Upcoming');
 

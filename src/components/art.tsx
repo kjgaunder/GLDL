@@ -33,6 +33,14 @@ export function TeamMarkArt({ people }: { people: readonly string[] }) {
   if (!m) return null;
   return <svg viewBox={m.vb} aria-hidden="true" focusable="false"><g transform={m.g} fillRule="evenodd"><path fill="currentColor" d={m.a} /><path fill={m.accent} transform={m.bt} d={m.b} /></g></svg>;
 }
+/** The team's own colour from the kit (the second letter of its mark), or undefined for a team without a mark. */
+export function teamAccent(people: readonly string[]): string | undefined {
+  const exact = TEAM_MARKS[people.join('+')] ?? TEAM_MARKS[[...people].sort().join('+')];
+  if (exact) return exact.accent;
+  // one manager of a joint team (rivalry pages go by person) wears that team's colour
+  if (people.length === 1) for (const k in TEAM_MARKS) if (k.split('+').includes(people[0])) return TEAM_MARKS[k].accent;
+  return undefined;
+}
 export const hasTeamMark = (people: readonly string[]) => !!(TEAM_MARKS[people.join('+')] ?? TEAM_MARKS[[...people].sort().join('+')]);
 
 /** The championship trophy. Big, it is the colour picture; small (in a list, beside a name), its outline in gold. */
