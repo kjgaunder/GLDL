@@ -105,9 +105,9 @@ const PARTS: Record<string, { id: string; title: string; C: ReturnType<typeof TA
 /** The team page's five tabs (Dec 23, 2026). Every section keeps its old name, so old links open the right tab. */
 function teamTabs(cur: boolean, keepers: boolean): PTab[] {
   return [
-    { id: 'overview', title: 'Overview', parts: [...(cur ? [{ id: 'assess', title: 'The short version' }] : []), { id: 'story', title: 'Storylines' }, { id: 'schedule', title: 'Schedule' }, ...(cur ? [{ id: 'ranks', title: 'League ranks' }] : [])] },
+    { id: 'overview', title: 'Overview', parts: [...(cur ? [{ id: 'assess', title: 'The short version' }] : []), { id: 'schedule', title: 'Schedule' }] },
     { id: 'roster', title: 'Roster', split: true, parts: [{ id: 'players', title: 'Players' }, ...(cur ? [{ id: 'strength', title: 'Strength & depth' }] : []), ...(keepers ? [{ id: 'keepers', title: 'Keepers' }] : []), { id: 'origins', title: 'How it was built', also: ['waivers'] }, { id: 'compare', title: 'Compare' }] },
-    { id: 'performance', title: 'Performance', split: true, parts: [{ id: 'scoring', title: 'Scoring' }, { id: 'range', title: 'Schedule luck', also: ['luck'] }, { id: 'injuries', title: 'Injuries' }, { id: 'lineups', title: 'Lineups', also: ['continuity', 'exposure'] }, { id: 'carry', title: 'Who carried', also: ['td', 'oneplayer'] }, { id: 'report', title: 'Season report' }] },
+    { id: 'performance', title: 'Performance', split: true, parts: [{ id: 'story', title: 'Storylines' }, ...(cur ? [{ id: 'ranks', title: 'League ranks' }] : []), { id: 'scoring', title: 'Scoring' }, { id: 'range', title: 'Schedule luck', also: ['luck'] }, { id: 'injuries', title: 'Injuries' }, { id: 'lineups', title: 'Lineups', also: ['continuity', 'exposure'] }, { id: 'carry', title: 'Who carried', also: ['td', 'oneplayer'] }, { id: 'report', title: 'Season report' }] },
     ...(cur ? [{ id: 'dynasty', title: 'Dynasty', parts: [{ id: 'outlook', title: 'Outlook' }, { id: 'future', title: 'The next few years' }, { id: 'picks', title: 'Draft picks' }] }] : []),
     { id: 'history', title: 'History', parts: [{ id: 'gm', title: 'Every decision', also: ['regret'] }, { id: 'seasons', title: 'Season by season' }, { id: 'best', title: 'Trophy case' }, { id: 'rivals', title: 'Rivals' }, { id: 'explore', title: 'More' }] },
   ];
@@ -167,7 +167,7 @@ export default function TeamPage() {
         <div><b><Num value={t.pf} /></b><span>points, {ordinal(pfRank)}</span></div>
         <div><b><Num value={t.pa} /></b><span>against, {ordinal(paRank)}</span></div>
       </div>
-      <PageTabs tabs={teamTabs(isCur, isCur && kw.open)} alias={{ construction: 'origins', dynasty: 'outlook' }} label={`${teamPeopleLabel(t.people)}, ${season}`} extra={isCur && team?.rosterId === t.rosterId ? <Link to="/trade-center" className="ptab-link">Front Office</Link> : undefined}>
+      <PageTabs tabs={teamTabs(isCur, isCur && kw.open)} alias={{ construction: 'origins', dynasty: 'outlook' }} label={`${teamPeopleLabel(t.people)}, ${season}`} extra={<>{isCur && team?.rosterId === t.rosterId && <Link to="/trade-center" className="ptab-link">Front Office</Link>}<Link to={`/wrapped/${season}/${t.rosterId}`} className="ptab-link">Wrapped</Link><Link to={`/explore/manager/${t.people[0]}`} className="ptab-link">Career</Link></>}>
         {/* ---- overview ---- */}
         {isCur && <JSection id="assess" title="The short version" eager><Assessment t={t} /><PosRanks t={t} /></JSection>}
         <JSection id="story" title={isCur && (!seasonGames || mine.some((g) => !g.final)) ? `${season} so far` : `${season} in short`} eager>

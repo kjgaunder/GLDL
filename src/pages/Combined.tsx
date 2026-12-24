@@ -240,7 +240,7 @@ export function TeamsPage() {
 
 /** League · Scores: every week, the stat changes after the games, and next season's schedule. */
 export function ScoresPage() {
-  return <CombinedPage eyebrow="League" title="Scores" intro="Every matchup since 2022." parts={[
+  return <CombinedPage eyebrow="Every week since 2022" title="Games" intro="Every matchup, any week." parts={[
     { id: 'scores', title: 'Every week', sub: 'Every matchup since 2022', page: Scores, embed: 'sc' },
     { id: 'corrections', title: 'Score corrections', sub: 'Stat changes after the games', page: ScoreCorrections, embed: 'cor' },
     { id: 'next', title: 'Next season', sub: 'The schedule as it’s revealed', page: NextSeason, embed: 'next' },

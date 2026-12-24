@@ -1,4 +1,6 @@
 import { MySeed } from '../components/MySeed';
+import { useUniverse } from '../lib/gmData';
+import type { Universe } from '../lib/universe';
 import { ScheduleNote } from '../components/SeasonAgain';
 import { margin, num } from '../lib/format';
 import { useMemo, useState } from 'react';
@@ -23,9 +25,10 @@ import { teamPeopleLabel } from '../lib/model';
 
 type SRow = Ranked<Team> & { an?: TeamAnalytics; streak: string; last5: string; mx?: TeamMax; div?: { w: number; l: number; t: number } | null; gp: number };
 
-function enrich(cur: SeasonData, rows: Ranked<Team>[], games: Game[], mx?: Map<number, TeamMax>): SRow[] {
+function enrich(cur: SeasonData, rows: Ranked<Team>[], games: Game[], mx?: Map<number, TeamMax>, uni?: Universe | null): SRow[] {
   const done = games.filter((g) => g.final);
   const an = seasonAnalytics(done, cur.teams.map((t) => t.key));
+  if (uni?.full && uni.season === cur.season) for (const a of an) { const rid = cur.teams.find((t) => t.key === a.key)?.rosterId, ut = uni.teams.find((t) => t.id === String(rid)); if (ut) a.luck = ut.w - ut.avg; } // the same schedule luck as team pages (4.2)
   return rows.map((r) => {
     const mine = done.filter((g) => g.a.key === r.team.key || g.b.key === r.team.key).sort((x, y) => x.weeks[0] - y.weeks[0])
       .map((g) => { const me = g.a.key === r.team.key ? g.a : g.b, op = g.a.key === r.team.key ? g.b : g.a; return me.points > op.points ? 'W' : me.points < op.points ? 'L' : 'T'; });
@@ -63,7 +66,7 @@ function standingCols(compact?: boolean, seedLabel = 'Seed', withDiv = false, ex
     { key: 'benchpts', label: 'Bench', num: true, value: (r) => (mxOk(r) ? r.mx!.bench : null), render: (r) => (mxOk(r) ? f2(r.mx!.bench) : '—'), hideMobile: true, info: 'Every point your bench scored. Some is unavoidable depth; Max PF shows what was actually usable.' },
     { key: 'divrec', label: 'Div rec', num: true, value: (r) => (r.div ? r.div.w + r.div.t / 2 : null), render: (r) => (r.div ? `${r.div.w}–${r.div.l}${r.div.t ? `–${r.div.t}` : ''}` : '—'), hideMobile: true, info: 'Record against your own division.' },
     { key: 'med', label: 'Vs median', num: true, value: (r) => r.an?.medianPct ?? null, render: (r) => r.an ? `${r.an.medW}–${r.an.medL}${r.an.medT ? `–${r.an.medT}` : ''}` : '—', hideMobile: true, info: 'Record against the league median: a win every week you outscored the middle score of the week.' },
-    { key: 'luck', label: 'Luck', num: true, value: (r) => r.an?.luck ?? null, render: (r) => r.an ? `${r.an.luck >= 0 ? '+' : ''}${r.an.luck.toFixed(1)}` : '—', info: 'Actual wins minus expected wins (all-play: each week, the share of teams you outscored). Positive: luckier than your scores.' },
+    { key: 'luck', label: 'Luck', num: true, value: (r) => r.an?.luck ?? null, render: (r) => r.an ? `${r.an.luck >= 0 ? '+' : ''}${r.an.luck.toFixed(1)}` : '—', info: 'Schedule luck: real wins minus the average wins these scores earn across 10,000 possible schedules. Positive: luckier than the scores. The same number as on team pages.' },
     ...(ex ? [{ key: 'power', label: 'Power', num: true, value: (r: SRow) => ex.power(r.team.key), render: (r: SRow) => { const p = ex.power(r.team.key); return p == null ? '—' : `#${p}`; }, info: 'Power ranking: record vs the median, recent form, scoring and consistency. See Power rankings.' } as Col<SRow>] : []),
     { key: 'streak', label: 'Streak', value: (r) => r.streak, hideMobile: true, info: 'Current run of wins (W) or losses (L).' },
     { key: 'last5', label: 'Last 5', value: (r) => (r.last5.match(/W/g) ?? []).length, render: (r) => <span className="form">{r.last5.split('').map((c, i) => <i key={i} className={c}>{c}</i>)}</span>, hideMobile: true, info: 'Results of the last five games, oldest first.' },
@@ -74,6 +77,7 @@ function standingCols(compact?: boolean, seedLabel = 'Seed', withDiv = false, ex
 }
 
 export function StandingsTables({ cur, games, compact, raw, extras }: { cur: SeasonData; games: Game[]; compact?: boolean; raw?: Record<number, SMatchup[]>; extras?: StandingExtras }) {
+  const uni = useUniverse(cur.season).data;
   const st = standings(cur.teams, games);
   const players = usePlayers(!compact && !!raw);
   const mx = useMemo(() => {
@@ -86,7 +90,7 @@ export function StandingsTables({ cur, games, compact, raw, extras }: { cur: Sea
   const table = (rows: Ranked<Team>[], title: string, cut?: number, seedLabel = 'Seed') => (
     <div>
       <div className="sechead" style={{ marginTop: compact ? 10 : 18 }}><h3>{title}</h3><span className="eyebrow">Weeks 1–{(cur.league.settings.playoff_week_start || 15) - 1}</span></div>
-      <DataTable rows={enrich(cur, rows, games, mx)} pool={enrich(cur, cur.teams.map((team) => ({ team, rank: 0 })), games, mx)} rowKey={(r) => r.team.key} cols={standingCols(compact, seedLabel, false, extras)} rowClass={(r, _i, sorted) => (!sorted && cut && r.rank === cut + 1 ? 'cutline' : undefined)} />
+      <DataTable rows={enrich(cur, rows, games, mx, uni)} pool={enrich(cur, cur.teams.map((team) => ({ team, rank: 0 })), games, mx, uni)} rowKey={(r) => r.team.key} cols={standingCols(compact, seedLabel, false, extras)} rowClass={(r, _i, sorted) => (!sorted && cut && r.rank === cut + 1 ? 'cutline' : undefined)} />
     </div>
   );
   const foot = !compact && raw && <p className="muted hide-m" style={{ fontSize: 12 }}>{players.data ? (missing.length ? `Max PF, Max PA and bench skip week${missing.length > 1 ? 's' : ''} ${missing.join(', ')}: Sleeper has no player points for ${missing.length > 1 ? 'them' : 'it'}.` : 'Max PF, Max PA, bench and efficiency use Sleeper’s points for every rostered player.') : 'Loading player data for Max PF, Max PA, bench and efficiency…'}</p>;
@@ -151,12 +155,13 @@ export default function League() {
 }
 
 function OverallTable({ cur, games }: { cur: SeasonData; games: Game[] }) {
+  const uni = useUniverse(cur.season).data;
   if (!cur.teams.some((t) => t.division)) return null; // no divisions: the table above is already the whole league
   const st = standings(cur.teams, games);
   return (
     <section>
       <div className="sechead" style={{ marginTop: 18 }}><h3>All {cur.teams.length} teams</h3><span className="eyebrow">Regardless of division</span></div>
-      <DataTable rows={enrich(cur, st.overall, games)} rowKey={(r) => r.team.key} cols={standingCols(false, 'Rank', true)} />
+      <DataTable rows={enrich(cur, st.overall, games, undefined, uni)} rowKey={(r) => r.team.key} cols={standingCols(false, 'Rank', true)} />
       <p className="muted" style={{ fontSize: 13 }}>Overall rank sets regular-season lottery entries for the four non-playoff teams ({rulesForSeason(cur.season).book === '2026' ? <Link to={ruleHref('F8', '2026')}>F8</Link> : <Link to="/rules/G1">G1</Link>}).</p>
     </section>
   );
@@ -166,10 +171,14 @@ function OverallTable({ cur, games }: { cur: SeasonData; games: Game[] }) {
 
 /** Everything the cards, leaders and chart need, from the season's regular-season games. */
 function useStandingsData(cur: SeasonData, games: Game[]) {
+  const uni = useUniverse(cur.season).data;
   return useMemo(() => {
     const done = games.filter((g) => g.final), left = games.filter((g) => !g.final);
     const divisional = cur.teams.some((t) => t.division);
     const an = seasonAnalytics(done, cur.teams.map((t) => t.key), left.map((g) => ({ a: g.a.key, b: g.b.key })));
+    // one luck number everywhere (4.2): real wins minus the average across the 10,000 possible schedules, the number team
+    // pages show. Until that file is in, or for a season it doesn't cover whole, the week-by-week estimate stands in.
+    if (uni?.full) for (const a of an) { const rid = cur.teams.find((t) => t.key === a.key)?.rosterId, ut = uni.teams.find((t) => t.id === String(rid)); if (ut) a.luck = ut.w - ut.avg; }
     const cut = divisional ? 3 : cur.league.settings.playoff_teams || 4, wk = lastWeekDone(cur, games);
     const sims = done.length ? [...oddsAfter(cur, games, wk).values()] : [], proofs = done.length ? proofsAfter(cur, games, wk) : new Map();
     const pfRank = new Map([...cur.teams].sort((a, b) => b.pf - a.pf).map((t, i) => [t.key, i + 1]));
@@ -177,16 +186,17 @@ function useStandingsData(cur: SeasonData, games: Game[]) {
     const opp = new Map<string, Team>();
     if (thisWeek != null) for (const g of left.filter((x) => x.weeks[0] === thisWeek)) { const ta = cur.teams.find((t) => t.key === g.a.key), tb = cur.teams.find((t) => t.key === g.b.key); if (ta && tb) { opp.set(ta.key, tb); opp.set(tb.key, ta); } }
     return { done, left, an, sims, proofs, pfRank, thisWeek, opp, cut };
-  }, [cur, games]);
+  }, [cur, games, uni]);
 }
 
 /** A strip of league leaders, each linking to the page that explains it. */
 function LeagueLeaders({ cur, games }: { cur: SeasonData; games: Game[] }) {
+  const uni = useUniverse(cur.season).data;
   const d = useStandingsData(cur, games);
   if (!d.done.length) return null;
   const by = (f: (k: string) => number, dir = -1) => [...cur.teams].sort((a, b) => dir * (f(a.key) - f(b.key)))[0];
   const an = (k: string) => d.an.find((x) => x.key === k)!;
-  const rows = enrich(cur, cur.teams.map((t, i) => ({ team: t, rank: i + 1 })) as never, games);
+  const rows = enrich(cur, cur.teams.map((t, i) => ({ team: t, rank: i + 1 })) as never, games, undefined, uni);
   const streak = (k: string) => { const r = rows.find((x) => x.team.key === k)!; return r.streak.startsWith('W') ? Number(r.streak.slice(1)) : 0; };
   const items: [string, Team, string, string][] = [
     ['Most points', by((k) => cur.teams.find((t) => t.key === k)!.pf), '', '/explore/records?tab=scores'],

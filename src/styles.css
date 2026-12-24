@@ -1742,7 +1742,7 @@ b.blue, .tw-grid b.blue { color: var(--blue); } :root[data-theme="dark"] b.blue 
 .po-pun b { font-family: var(--head); font-weight: 900; font-style: normal; font-size: clamp(26px, 7vw, 38px); line-height: 1; } .po-pun span { font-weight: 800; font-style: normal; } .po-pun small { font-weight: 700; }
 
 /* ---- GLDL LIVE ---- */
-.lv { --lv-bg: var(--navy-3); --lv-card: var(--navy); --lv-line: rgba(255,255,255,.12); --lv-cyan: #22d3ee; --lv-gold: var(--gold); --lv-red: #ef2b2d; --lv-green: #22c55e;
+.lv { --lv-bg: var(--navy-3); --lv-card: var(--navy); --lv-line: rgba(255,255,255,.12); --lv-cyan: var(--s3); --lv-gold: var(--gold); --lv-red: #ef2b2d; --lv-green: #22c55e;
   background: var(--lv-bg); color: #f4f7fb; margin: 0 -16px; padding: 0 16px 20px; min-height: 70vh; }
 @media (min-width: 900px) { .lv { margin: 0; padding: 0 24px 24px; } }
 .lv a { color: inherit; }
@@ -1824,8 +1824,8 @@ b.blue, .tw-grid b.blue { color: var(--blue); } :root[data-theme="dark"] b.blue 
 .lv-pl .lv-face { width: 32px; height: 32px; } .lv-pl b { display: block; font-size: 14px; overflow-wrap: anywhere; } .lv-pl small { font-size: 11px; color: #bdb3a5; }
 .lv-pl em { font-style: normal; font-family: var(--head); font-weight: 800; font-size: 18px; } .lv-pl.g-playing em { color: var(--lv-cyan); } .lv-pl.g-done { opacity: .75; }
 @media (max-width: 560px) { .lv-two { grid-template-columns: 1fr; } }
-.lv-promo { --lv-red: #ef2b2d; display: flex; align-items: center; gap: 10px; background: var(--navy-3); color: #fff !important; padding: 12px 14px; margin: 10px 0; text-decoration: none; border-left: 5px solid #22d3ee; flex-wrap: wrap; } .lv-promo.on { border-left-color: #ef2b2d; }
-.lv-promo b { font-family: var(--head); font-style: italic; font-size: 20px; color: #22d3ee; } .lv-promo em { margin-left: auto; font-style: normal; font-weight: 800; }
+.lv-promo { --lv-red: #ef2b2d; display: flex; align-items: center; gap: 10px; background: var(--navy-3); color: #fff !important; padding: 12px 14px; margin: 10px 0; text-decoration: none; border-left: 5px solid var(--s3); flex-wrap: wrap; } .lv-promo.on { border-left-color: #ef2b2d; }
+.lv-promo b { font-family: var(--head); font-style: italic; font-size: 20px; color: var(--s3); } .lv-promo em { margin-left: auto; font-style: normal; font-weight: 800; }
 @media (max-width: 640px) { .lv-tabs { scrollbar-width: none; } .lv-tabs::-webkit-scrollbar { display: none; } .lv-team { padding: 0; } }
 .p-chip.cy { background: var(--cyan, #2fd0e8); color: var(--navy); }
 .cy-note { border-left-color: var(--cyan, #2fd0e8); }
@@ -1875,23 +1875,23 @@ b.blue, .tw-grid b.blue { color: var(--blue); } :root[data-theme="dark"] b.blue 
 /* TV Mode */
 .lvtv a { color: inherit; }
 .lvtv { position: fixed; inset: 0; z-index: 1000; background: var(--navy-3); color: #f4f7fb; display: flex; flex-direction: column; font-size: clamp(14px, 1.3vw, 22px); }
-.tv-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 2vw; border-bottom: 4px solid var(--lv-cyan, #22d3ee); flex-wrap: wrap; }
-.tv-brand { font-family: var(--head); font-weight: 900; font-style: italic; font-size: 1.8em; display: flex; align-items: center; gap: 10px; color: #22d3ee; }
+.tv-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 2vw; border-bottom: 4px solid var(--lv-cyan, var(--s3)); flex-wrap: wrap; }
+.tv-brand { font-family: var(--head); font-weight: 900; font-style: italic; font-size: 1.8em; display: flex; align-items: center; gap: 10px; color: var(--s3); }
 .tv-brand em { font-style: normal; color: #dcd7cf; font-size: .55em; }
 .tv-ctl { display: flex; flex-wrap: wrap; gap: 4px; opacity: .55; transition: opacity .2s; }
 .tv-ctl:hover, .tv-ctl:focus-within { opacity: 1; }
 .tv-ctl button { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.3); padding: 4px 10px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
-.tv-ctl button.on { background: #22d3ee; color: var(--navy-3); border-color: #22d3ee; }
-.tv-body { flex: 1; overflow: hidden; padding: 1.5vh 2vw; display: grid; gap: 1.5vw; --lv-card: var(--navy); --lv-line: rgba(255,255,255,.12); --lv-cyan: #22d3ee; --lv-gold: var(--gold); --lv-red: #ef2b2d; --lv-green: #22c55e; }
+.tv-ctl button.on { background: var(--s3); color: var(--navy-3); border-color: var(--s3); }
+.tv-body { flex: 1; overflow: hidden; padding: 1.5vh 2vw; display: grid; gap: 1.5vw; --lv-card: var(--navy); --lv-line: rgba(255,255,255,.12); --lv-cyan: var(--s3); --lv-gold: var(--gold); --lv-red: #ef2b2d; --lv-green: #22c55e; }
 .tv-body.m-split { grid-template-columns: 1.3fr 1fr; }
 .tv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(28vw, 1fr)); gap: 1.2vw; align-content: start; }
 .tv-grid.col { grid-template-columns: 1fr; gap: .8vh; }
 .tv-game { background: var(--navy); padding: 1.2vh 1.2vw; border-left: 6px solid #3a4b63; }
-.tv-game.mine { border-left-color: #22d3ee; }
+.tv-game.mine { border-left-color: var(--s3); }
 .tv-game > div:not(.lv-win) { display: grid; grid-template-columns: 1fr auto auto; align-items: baseline; gap: 1vw; }
 .tv-game span { font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tv-game b { font-family: var(--head); font-weight: 900; font-size: 2.2em; line-height: 1.05; color: #dcd7cf; }
-.tv-game .lead b { color: #22d3ee; }
+.tv-game .lead b { color: var(--s3); }
 .tv-game em { font-style: normal; font-size: .7em; color: #bdb3a5; }
 .tv-game.lg { font-size: 1.6em; } .tv-game.lg b { font-size: 2.6em; }
 .tv-feed { display: grid; gap: 1vh; align-content: start; overflow: hidden; }
@@ -3721,3 +3721,23 @@ td:has(> .pcell), th:has(> .pcell) { padding-top: 5px; padding-bottom: 7px; }
 :root .yt-players .magnet b { font: 700 14px/1.15 var(--body); color: var(--mag-ink); margin: 0; vertical-align: baseline; }
 :root .yt-players .magnet > i { color: #fff; } .yt-players dd { padding: 8px 10px 10px 0; }
 .mx-c, .mx-h.behind .mx-c { background: transparent; padding-inline: 10px; }
+
+/* 4.2: what goes with the chosen week on Games */
+.wk-go { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 10px 0 4px; }
+.wk-go a { display: flex; flex-direction: column; gap: 2px; min-height: 52px; justify-content: center; padding: 8px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); color: var(--ink); font: 700 15px/1.15 var(--body); text-decoration: none; }
+.wk-go a small { font-weight: 400; font-size: 12.5px; color: var(--muted); }
+@media (hover: hover) { .wk-go a:hover { border-color: var(--ink-2); text-decoration: none; } }
+
+/* the card behind a number: the same lines for every stat */
+.gl-card { margin: 4px 0 12px; padding: 12px 14px; background: var(--card); border-left: 4px solid var(--gold); display: grid; gap: 10px; } .gl-card > div { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 10px; }
+.gl-card dt { font: 600 11px/1.4 var(--body); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); } .gl-card dd { margin: 0; line-height: 1.45; }
+@media (max-width: 520px) { .gl-card > div { grid-template-columns: 1fr; gap: 2px; } }
+
+/* GLDL LIVE in the Draft Room look (4.2): it sits on the wall you picked, cards are the same warm panels, and the
+   header stacks on a phone so the week picker never lands on the title */
+.lv { --lv-bg: var(--bg); --lv-card: var(--card); --lv-line: var(--line); --lv-ink: var(--ink); color: var(--lv-ink); }
+/* on the Light wall LIVE stays a dark room: it is built like a broadcast, and every color in it assumes a dark wall */
+[data-theme='light'] .lv { --lv-bg: #1c1814; --lv-card: #26211b; --lv-line: rgba(255,255,255,.12); --lv-ink: #f4ecdd; }
+.lv-head { flex-wrap: wrap; border-bottom-width: 2px; } .lv-head h1 { color: var(--lv-ink); font-style: normal; font-size: clamp(30px, 8vw, 48px); } .lv-brand { font-style: normal; }
+.lv-head > div:first-child { flex: 1 1 220px; min-width: 0; } .lv-meta { flex: 0 1 auto; }
+@media (max-width: 560px) { .lv .lv-head .lv-meta { flex: 1 1 100%; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; } }

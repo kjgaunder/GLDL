@@ -1,5 +1,5 @@
 import { known, liveParams } from '../lib/query';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useLeague } from '../lib/context';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
@@ -31,7 +31,7 @@ export default function Scores() {
 
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow">Every week since 2022</div><h1>Scores</h1></div><DataStatus states={[current, games, all]} /></div>
+      <div className="pagehead"><div><div className="eyebrow">Every week since 2022</div><h1>Games</h1></div><DataStatus states={[current, games, all]} /></div>
       {!sd || !sg ? <><div style={{ height: 10 }} /><Skeleton rows={6} /></> : (
         <>
           <div className="wkpick">
@@ -42,6 +42,8 @@ export default function Scores() {
             </select>
             <button className="chip" aria-label="Next week" disabled={playable.indexOf(week) >= playable.length - 1} onClick={() => set('week', String(playable[playable.indexOf(week) + 1]))}>›</button>
           </div>
+          {/* 4.2: a finished week links straight to its recap; the rows above already carry LIVE, Start or sit and Picks */}
+          {(week < curWeek || !isCur) && <nav className="wk-go" aria-label={`Week ${week}`}><Link to={`/league/around?tab=recap&season=${season}&recap-week=${week}`}>Week {week} recap<small>League Wrap, awards, lineup calls</small></Link></nav>}
           <div className="grid g2" style={{ marginTop: 6 }}>
             <div>
               <WeekGames cur={sd} sg={sg} week={curWeek} sel={week} title={`${season} · ${week > reg ? `Playoffs, Week ${week}` : `Week ${week}`}`} labels={sg.games} summary />

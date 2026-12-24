@@ -1,4 +1,5 @@
 import { Fold, Skeleton } from '../components/kit';
+import { useMyTeam } from '../lib/myTeam';
 import { Suspense, lazy, useMemo, useState, type ReactNode } from 'react';
 import { ClinchTracker } from '../components/ClinchTracker';
 import { ForYou } from '../components/ForYou';
@@ -166,10 +167,23 @@ export function PlayoffBrackets({ cur, sg, week, noScores, fold }: { cur: Season
   );
 }
 
+/** Once the season is over, the four things an owner reaches for come first on Home (4.2): his Season Wrapped, the
+ *  trophy room, the lottery and his keepers. A visitor gets the league's versions of the same four. */
+function SeasonOverGo({ cur, season }: { cur: SeasonData; season: string }) {
+  const { team } = useMyTeam(), rid = (team ?? cur.teams[0])?.rosterId;
+  return (
+    <nav className="wk-go" aria-label="After the season">
+      {rid != null && cur.season === season && <Link to={`/wrapped/${season}/${rid}`}>{team ? 'Your Season Wrapped' : 'Season Wrapped'}<small>{team ? 'your season in cards' : 'every team’s season in cards'}</small></Link>}
+      <Link to="/hall">Trophy room<small>the champion, awards, the punishment</small></Link>
+      <Link to="/draft?tab=lottery">Draft lottery<small>odds, the simulator, the draw</small></Link>
+      <Link to="/draft?tab=keepers">Keepers<small>{team ? 'plan yours' : 'every team’s'}</small></Link>
+    </nav>
+  );
+}
 function OffseasonHome({ cur }: { cur: SeasonData }) {
   // a new league that hasn't drafted yet still looks back on the season before it
   const season = cur.league.status === 'complete' ? cur.season : String(Number(cur.season) - 1);
-  return <><Suspense fallback={<Skeleton rows={3} h={60} />}><SeasonReview season={season} /></Suspense><Suspense fallback={null}><OffseasonStories season={season} /></Suspense></>;
+  return <><SeasonOverGo cur={cur} season={season} /><Suspense fallback={<Skeleton rows={3} h={60} />}><SeasonReview season={season} /></Suspense><Suspense fallback={null}><OffseasonStories season={season} /></Suspense></>;
 }
 
 export function ErrorPanel({ error }: { error: Error }) {

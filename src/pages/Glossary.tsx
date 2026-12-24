@@ -2,7 +2,7 @@
 // shows it. Entries open by their key (#luck), which is where the ⓘ buttons beside stats link to.
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { GROUPS, KIND_LABEL, STATS } from '../lib/glossary';
+import { GROUPS, KIND_LABEL, KIND_TRUST, STATS } from '../lib/glossary';
 
 export default function Glossary() {
   const [q, setQ] = useState('');
@@ -25,7 +25,7 @@ export default function Glossary() {
             <div className="gl-list">{list.map((s) => (
               <details key={s.key} id={`stat-${s.key}`} className={`gl-item jump-target ${want === s.key ? 'on' : ''}`} open={want === s.key || !!q.trim() || undefined}>
                 <summary><b>{s.name}</b><span className={`gl-kind ${s.kind}`}>{KIND_LABEL[s.kind]}</span><small>{s.short}</small></summary>
-                <p>{s.how} <Link to={s.to}>Where it’s shown ›</Link></p>
+                <dl className="gl-card"><div><dt>How it’s worked out</dt><dd>{s.how}</dd></div><div><dt>How far to trust it</dt><dd>{KIND_TRUST[s.kind]}</dd></div><div><dt>Where it’s shown</dt><dd><Link to={s.to}>Open the page ›</Link></dd></div></dl>
               </details>))}
             </div>
           </section>
