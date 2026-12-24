@@ -8,7 +8,7 @@
     <meta name="apple-mobile-web-app-title" content="GLDL" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#14110e" />
-    <script>try{var d=document.documentElement,t=localStorage.getItem("gldl.theme"),w=localStorage.getItem("gldl.wall");if(t!=="light")t="dark";d.dataset.theme=t;if(t==="dark"&&(w==="lake"||w==="graphite"))d.dataset.wall=w;var x=localStorage.getItem("gldl.text");if(x==="lg"||x==="xl")d.dataset.text=x;}catch(e){}</script>
+    <script>try{var d=document.documentElement,t=localStorage.getItem("gldl.theme"),w=localStorage.getItem("gldl.wall");if(t!=="light")t="dark";d.dataset.theme=t;if(w&&/^(lake|graphite|navy|plum|brick|forest|black|mist)$/.test(w)&&(w==="mist")===(t==="light"))d.dataset.wall=w;var x=localStorage.getItem("gldl.text");if(x==="lg"||x==="xl")d.dataset.text=x;}catch(e){}</script>
     <!-- the site is open to friends and family but isn't meant for search engines (public/_headers says the same for files) -->
     <meta name="robots" content="noindex, nofollow, noarchive" />
     <meta name="description" content="Great Lakes Dynasty League: matchups, standings, rules, history and draft for our dynasty fantasy football league." />

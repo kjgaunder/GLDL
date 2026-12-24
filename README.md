@@ -84,6 +84,8 @@ The connection check page lists these, and they also show next to the affected d
 
 ## Update 4 (December 20, 2026): player valuation model v2
 
+Run **`supabase/UPDATE-9-UNTRADEABLES.sql`** once in Supabase → SQL Editor after update 8 (safe to run again; it changes no existing data). It adds each team's "won't trade" list to the trade block. Until it is run, blocks save as before and the site says the list needs the update.
+
 Run **`supabase/UPDATE-4.sql`** once in Supabase → SQL Editor (safe to run again). It adds the `value_snapshots` table that stores one row per player per day: Win-Now, Dynasty and Trade ratings, ranks, confidence and the model version. The first signed-in member to open Player values each day saves that day's snapshot from their browser; nobody can write a past date, and rows are never changed. History charts and 30-day risers/fallers read only recorded days.
 
 Run **`supabase/UPDATE-5.sql`** once in Supabase → SQL Editor (safe to run again). It lets an official save rebuilt past values (Official panel → Settings → Rebuild past values): one set per regular-season week since 2022, worked out from Sleeper's weekly stats with GLDL scoring only. They're stored under a separate `rebuilt-` model name, can only be saved by officials, and never overwrite anything.
