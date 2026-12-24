@@ -53,7 +53,7 @@ const weekKicks = (season: string, week: number) => {
 
 const YourTrade = lazy(() => import('./YourTrade'));
 interface Item { k: string; title: string; text: string; to: string }
-interface Fact { k: string; label: string; lines: { big?: string; text: string; to: string; cls?: string }[] }
+interface Fact { k: string; label: string; lines: { big?: string; text: string; to: string; cls?: string; /** a player: drawn as a magnet */ mag?: { pos: string; name: string; sub: string } }[] }
 const lower = (x: string) => x.charAt(0).toLowerCase() + x.slice(1);
 
 export function ForYou({ cur, sg, week, me, title }: { cur: SeasonData; sg: SeasonGames; /** 0 in the offseason */ week: number; me: string; /** the viewer's chance at the title, once it can be worked out */ title?: TitleChance | null }) {
@@ -97,8 +97,8 @@ export function ForYou({ cur, sg, week, me, title }: { cur: SeasonData; sg: Seas
     if (P) {
       const lineup = (r: number | undefined) => { for (const w of [week, week - 1]) { const s = sg.raw[w]?.find((m) => m.roster_id === r)?.starters?.filter((p) => p && p !== '0'); if (s?.length) return s; } return []; };
       const own = new Set(cur.rosters.find((r) => r.roster_id === rid)?.players ?? []), SEV: Record<string, number> = { out: 0, doubtful: 1, questionable: 2 }, tag = (p: string) => { const x = P[p]; return `${x?.injury_status === 'IR' ? 'IR' : (x?.injury_status ?? '').toLowerCase()}${x?.injury_body_part ? ` (${x.injury_body_part.toLowerCase()})` : ''}`; };
-      const hurt = lineup(rid).filter((p) => severity(P[p]) in SEV).sort((x, y) => SEV[severity(P[x])] - SEV[severity(P[y])]), fresh = news.filter((n) => n.pid && own.has(n.pid) && n.kind === 'injury' && !hurt.includes(n.pid)).map((n) => n.pid!), l = [...hurt, ...fresh].slice(0, 3).map((p) => ({ text: `${playerName(P, p)}, ${tag(p)}${hurt.includes(p) ? '' : ', on your bench'}`, to: `/explore/player/${p}`, cls: severity(P[p]) === 'out' ? 'bad' : undefined }));
-      const say = news.find((n) => n.pid && own.has(n.pid) && n.kind === 'headline'); if (say && l.length < 3) l.push({ text: say.text, to: `/explore/player/${say.pid}`, cls: undefined });
+      const hurt = lineup(rid).filter((p) => severity(P[p]) in SEV).sort((x, y) => SEV[severity(P[x])] - SEV[severity(P[y])]), fresh = news.filter((n) => n.pid && own.has(n.pid) && n.kind === 'injury' && !hurt.includes(n.pid)).map((n) => n.pid!), l = [...hurt, ...fresh].slice(0, 3).map((p) => ({ text: `${playerName(P, p)}, ${tag(p)}${hurt.includes(p) ? '' : ', on your bench'}`, to: `/explore/player/${p}`, cls: severity(P[p]) === 'out' ? 'bad' : undefined, mag: { pos: P[p]?.position ?? '', name: playerName(P, p), sub: `${tag(p)}${hurt.includes(p) ? ', in your lineup' : ', on your bench'}` } as { pos: string; name: string; sub: string } | undefined }));
+      const say = news.find((n) => n.pid && own.has(n.pid) && n.kind === 'headline'); if (say && l.length < 3) l.push({ text: say.text, to: `/explore/player/${say.pid}`, cls: undefined, mag: undefined });
       if (l.length) facts.push({ k: 'players', label: 'Your players', lines: l });
       // a nemesis in the other lineup this week
       const set = sg.games.find((g) => week > 0 && g.weeks.includes(week) && g.state !== 'tbd' && (g.a.rosterId === rid || g.b.rosterId === rid)), foeId = mine0?.matchup_id != null ? ms0.find((m) => m.matchup_id === mine0.matchup_id && m.roster_id !== rid)?.roster_id : set ? (set.a.rosterId === rid ? set.b : set.a).rosterId : undefined;
@@ -132,7 +132,7 @@ export function ForYou({ cur, sg, week, me, title }: { cur: SeasonData; sg: Seas
     <section className="yt" style={{ ['--tc' as string]: teamColor(team.people) }}>
       <header><TeamBadge people={team.people} /><h2>Your week<small>{team.teamName || teamPeopleLabel(team.people)}</small></h2><Link to={`/team/${cur.season}/${team.rosterId}`}>Open</Link></header>
       {needs.map((x) => <Link key={x.k} to={x.to} className="fy-item"><b>{x.title}</b><span>{x.text}</span></Link>)}
-      <dl>{facts.map((f) => <div key={f.k} className={`yt-${f.k}`}><dt>{f.label}</dt><dd>{f.k === 'trade' ? <Suspense fallback={<span className="yt-wait">Checking the roster</span>}><YourTrade t={team} /></Suspense> : f.lines.map((l) => <Link key={l.text} to={l.to} className={l.cls}>{l.big && <b>{l.big}</b>}{l.text}</Link>)}</dd></div>)}</dl>
+      <dl>{facts.map((f) => <div key={f.k} className={`yt-${f.k}`}><dt>{f.label}</dt><dd>{f.k === 'trade' ? <Suspense fallback={<span className="yt-wait">Checking the roster</span>}><YourTrade t={team} /></Suspense> : f.lines.map((l) => l.mag ? <Link key={l.text} to={l.to} className="magnet"><i className={l.mag.pos}>{l.mag.pos}</i><span><b>{l.mag.name}</b><small className={l.cls}>{l.mag.sub}</small></span></Link> : <Link key={l.text} to={l.to} className={l.cls}>{l.big && <b>{l.big}</b>}{l.text}</Link>)}</dd></div>)}</dl>
     </section>
   );
 }

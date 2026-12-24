@@ -52,6 +52,6 @@ describe('Your team', () => {
     expect(result.textContent).toMatch(/You (beat|lost to|tied) .+, \d+–\d+\. You’re \d+(st|nd|rd|th)/);
     // what needs doing is above the facts, and the hurt starter is among your players
     expect(document.querySelector('.yt')!.children[1].textContent).toContain('Lineup check');
-    expect(screen.getByText('Your players').parentElement!.textContent).toContain('Starter t0, out');
+    expect(screen.getByText('Your players').parentElement!.textContent).toContain('Starter t0out'); // 4.1: each player is a magnet, his name over his status
   });
 });

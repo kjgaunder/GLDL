@@ -74,8 +74,9 @@ export function tabFor(path: string, mine?: string | null): Tab {
  *  place of the card pages, so no spot opens a page of buttons any more. */
 export function HubBar() {
   const { pathname } = useLocation(), { to } = useMyTeam();
-  const mine = !!to && pathname === to;
-  const h = mine ? { hub: HUBS.find((x) => x.key === 'my')!, active: HUBS.find((x) => x.key === 'my')!.tabs[0] } : hubFor(pathname);
+  // your own team page has Front Office as its last tab, so it needs no row above it (4.1)
+  if ((!!to && pathname === to) || pathname === '/my') return null;
+  const h = hubFor(pathname);
   if (!h) return null;
   const sub = h.active.sub ? h.active.views : undefined, at = sub && (sub.find(([v]) => v === pathname) ?? (/^\/explore\/(analytics|continuity|carry|td|bonus|exposure)$/.test(pathname) ? sub[1] : pathname === '/explore/report' ? sub[0] : sub[2]));
   return (

@@ -23,7 +23,7 @@ export function partFor(t: PTab, want: string | null, alias: Record<string, stri
 }
 
 /** `param`: the address key that names the tab; tabs inside another page's tab use their own key and don't stick. */
-export function PageTabs({ tabs, alias = {}, label, children, param = 'tab' }: { tabs: PTab[]; alias?: Record<string, string>; label: string; children: ReactNode; param?: string }) {
+export function PageTabs({ tabs, alias = {}, label, children, param = 'tab', extra }: { tabs: PTab[]; alias?: Record<string, string>; label: string; children: ReactNode; param?: string; /** a link at the end of the row to a page of its own (4.1: Front Office on your team page) */ extra?: ReactNode }) {
   const [sp, setSp] = useSearchParams();
   const want = sp.get(param), inner = param !== 'tab', cur = tabFor(tabs, want, alias);
   const part = partFor(cur, want, alias), tapped = useRef<string | null>(null);
@@ -47,7 +47,7 @@ export function PageTabs({ tabs, alias = {}, label, children, param = 'tab' }: {
       <div ref={top} />
       <div ref={bar} className={`ptabs ${inner ? 'inner' : ''}`} role="tablist" aria-label={label}
         onKeyDown={(e) => { if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return; e.preventDefault(); const i = (tabs.indexOf(cur) + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length; go(tabs[i].id); (bar.current?.children[i] as HTMLElement | undefined)?.focus(); }}>
-        {tabs.map((t) => <button key={t.id} type="button" role="tab" aria-selected={t === cur} tabIndex={t === cur ? 0 : -1} className={t === cur ? 'on' : ''} onClick={() => go(t.id)}>{t.title}</button>)}
+        {tabs.map((t) => <button key={t.id} type="button" role="tab" aria-selected={t === cur} tabIndex={t === cur ? 0 : -1} className={t === cur ? 'on' : ''} onClick={() => go(t.id)}>{t.title}</button>)}{extra}
       </div>
       {part ? <nav className="ptabs-in split" aria-label={`Parts of ${cur.title}`}>{cur.parts.map((p, i) => <button key={p.id} type="button" className={p.id === part ? 'on' : ''} aria-current={p.id === part ? 'true' : undefined} onClick={() => go(i ? p.id : cur.id)}>{p.title}</button>)}</nav>
         : cur.parts.length > 2 && <nav className="ptabs-in" aria-label={`Parts of ${cur.title}`}>{cur.parts.map((p) => <a key={p.id} href={`#sec-${p.id}`} onClick={(e) => { e.preventDefault(); jumpTo(p.id); }}>{p.title}</a>)}</nav>}

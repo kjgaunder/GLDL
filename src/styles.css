@@ -3692,3 +3692,32 @@ td:has(> .pcell), th:has(> .pcell) { padding-top: 5px; padding-bottom: 7px; }
 .pagehead .yr { color: var(--muted); }
 .thbtn.sorted > span[aria-hidden] { color: inherit; }
 .cs-track em, .cs-now em, :root[data-theme='dark'] .cs-now em { color: var(--ink); font-weight: 700; }
+
+/* 4.1: the win-chance bar on Home is a thin bar; the numbers sit with the names */
+.spl.big { height: 12px; } .spl.big b, .spl.big em { display: none; }
+.hq-p { display: block; font: 800 30px/1 var(--head); margin-bottom: 2px; }
+/* the score at the top of a matchup: numbers on the wall, the team's color as its badge and a rule under it */
+.mx-c { background: transparent; color: var(--ink); min-height: 64px; padding: 8px 2px; border-bottom: 5px solid color-mix(in srgb, var(--tc) 86%, #000); }
+.mx-c b { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r); background: color-mix(in srgb, var(--tc) 78%, #000); color: #fff; font: 800 15px/1 var(--body); }
+.mx-h.behind .mx-c em { color: var(--ink-2); }
+@media (min-width: 900px) { .mx-c { min-height: 90px; padding: 10px 4px; } .mx-c b { font-size: 18px; width: 52px; height: 52px; } }
+/* magnets inside Your week */
+.yt-players dd { display: grid; gap: 6px; } .yt-players .magnet small.bad { color: #a32410; font-weight: 700; }
+
+/* a tab that is a page of its own */
+.ptabs .ptab-link { display: inline-flex; align-items: center; white-space: nowrap; text-decoration: none; }
+/* position ranks as big numbers on a team's Overview */
+.posbig { margin-top: 14px; } .posbig-g { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.posbig-g a { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); color: var(--ink); text-decoration: none; }
+.posbig-g a .pos { align-self: flex-start; } .posbig-g b { font: 800 26px/1 var(--head); }
+.posbig-g a.low b { color: var(--orange); } .posbig p { margin: 8px 0 0; }
+/* laptop header: the decimals switch and the season label live in settings, as on phones */
+.mast-tools .dec-wrap, .mast-tools .season-pill { display: none; }
+.ptabs .ptab-link { flex: 1 0 auto; justify-content: center; border-bottom: 5px solid transparent; font: 800 18px/1.1 var(--head); padding: 12px 8px 8px; color: var(--muted); }
+.ptabs .ptab-link::after { content: '›'; margin-left: 5px; }
+@media (min-width: 900px) { .ptabs .ptab-link { flex: 0 0 auto; padding-inline: 18px; font-size: 20px; } }
+
+:root .yt-players dd a.magnet { display: flex; padding: 0; color: var(--mag-ink); text-decoration: none; }
+:root .yt-players .magnet b { font: 700 14px/1.15 var(--body); color: var(--mag-ink); margin: 0; vertical-align: baseline; }
+:root .yt-players .magnet > i { color: #fff; } .yt-players dd { padding: 8px 10px 10px 0; }
+.mx-c, .mx-h.behind .mx-c { background: transparent; padding-inline: 10px; }

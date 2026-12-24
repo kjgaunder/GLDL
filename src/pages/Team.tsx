@@ -7,6 +7,7 @@ import { Suspense, lazy, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useLeague } from '../lib/context';
 import { useAll, useMoves, usePlayers, useRows } from './exploreData';
+import { usePosRanks } from '../components/TeamDynasty';
 import { useMyTeam } from '../lib/myTeam';
 import { useAuth } from '../lib/auth';
 import { DidYouKnow } from '../components/DidYouKnow';
@@ -108,9 +109,24 @@ function teamTabs(cur: boolean, keepers: boolean): PTab[] {
     { id: 'roster', title: 'Roster', split: true, parts: [{ id: 'players', title: 'Players' }, ...(cur ? [{ id: 'strength', title: 'Strength & depth' }] : []), ...(keepers ? [{ id: 'keepers', title: 'Keepers' }] : []), { id: 'origins', title: 'How it was built', also: ['waivers'] }, { id: 'compare', title: 'Compare' }] },
     { id: 'performance', title: 'Performance', split: true, parts: [{ id: 'scoring', title: 'Scoring' }, { id: 'range', title: 'Schedule luck', also: ['luck'] }, { id: 'injuries', title: 'Injuries' }, { id: 'lineups', title: 'Lineups', also: ['continuity', 'exposure'] }, { id: 'carry', title: 'Who carried', also: ['td', 'oneplayer'] }, { id: 'report', title: 'Season report' }] },
     ...(cur ? [{ id: 'dynasty', title: 'Dynasty', parts: [{ id: 'outlook', title: 'Outlook' }, { id: 'future', title: 'The next few years' }, { id: 'picks', title: 'Draft picks' }] }] : []),
-    { id: 'history', title: 'History', parts: [{ id: 'gm', title: 'Every decision', also: ['regret'] }, { id: 'seasons', title: 'Season by season' }, { id: 'best', title: 'High points' }, { id: 'rivals', title: 'Rivals' }, { id: 'explore', title: 'More' }] },
+    { id: 'history', title: 'History', parts: [{ id: 'gm', title: 'Every decision', also: ['regret'] }, { id: 'seasons', title: 'Season by season' }, { id: 'best', title: 'Trophy case' }, { id: 'rivals', title: 'Rivals' }, { id: 'explore', title: 'More' }] },
   ];
 }
+/** Where this team's starters rank at each position: the big numbers on the Overview (4.1). The same ranks as
+ *  Roster, Strength & depth, which each one opens. */
+function PosRanks({ t }: { t: Team }) {
+  // the same ranks the short version quotes, so the two never disagree
+  const P = usePosRanks(), me = P?.score.find((s) => s.rid === t.rosterId);
+  if (!P || !me) return null;
+  const n = P.score.length, rows = (['QB', 'RB', 'WR', 'TE'] as const).map((p) => ({ p, r: P.rk(p, 'st', (me[p] as { st: number }).st) }));
+  return (
+    <div className="posbig">
+      <div className="posbig-g">{rows.map(({ p, r }) => <Link key={p} to="?tab=strength" className={r === 1 ? 'top' : r > n * 0.6 ? 'low' : ''} aria-label={`${p} starters: ${ordinal(r)} of ${n}`}><span className={`pos ${p}`}>{p}</span><b>{ordinal(r)}</b></Link>)}</div>
+      <p className="muted small">Where his starters rank at each position, of {n} teams.</p>
+    </div>
+  );
+}
+
 /** One part of a grouped section: the first under the section's own heading, the rest with a heading and their old id. */
 function SubPart({ id, title, first, children }: { id: string; title: string; first: boolean; children: React.ReactNode }) {
   if (first) return <><h3 className="jsub-h">{title}</h3>{children}</>;
@@ -151,9 +167,9 @@ export default function TeamPage() {
         <div><b><Num value={t.pf} /></b><span>points, {ordinal(pfRank)}</span></div>
         <div><b><Num value={t.pa} /></b><span>against, {ordinal(paRank)}</span></div>
       </div>
-      <PageTabs tabs={teamTabs(isCur, isCur && kw.open)} alias={{ construction: 'origins', dynasty: 'outlook' }} label={`${teamPeopleLabel(t.people)}, ${season}`}>
+      <PageTabs tabs={teamTabs(isCur, isCur && kw.open)} alias={{ construction: 'origins', dynasty: 'outlook' }} label={`${teamPeopleLabel(t.people)}, ${season}`} extra={isCur && team?.rosterId === t.rosterId ? <Link to="/trade-center" className="ptab-link">Front Office</Link> : undefined}>
         {/* ---- overview ---- */}
-        {isCur && <JSection id="assess" title="The short version" eager><Assessment t={t} /></JSection>}
+        {isCur && <JSection id="assess" title="The short version" eager><Assessment t={t} /><PosRanks t={t} /></JSection>}
         <JSection id="story" title={isCur && (!seasonGames || mine.some((g) => !g.final)) ? `${season} so far` : `${season} in short`} eager>
           <TeamForm t={t} games={seasonGames ?? []} />
           <WhySeason season={season} t={t} />
@@ -209,7 +225,7 @@ export default function TeamPage() {
           {lineage.length > 0 && <p>Franchise lineage: {lineage.map((x, i) => <span key={i}>{i ? '; before that it was ' : 'took over '}<Link to={`/explore/manager/${x.people[0]}`}>{teamPeopleLabel(x.people as never)}</Link>’s{i ? '' : ' roster'} ({x.from === x.to ? x.from : `${x.from}–${x.to}`})</span>)}. Records stay with the manager.</p>}
           <TeamSeasons t={t} season={season} all={all.data} />
         </JSection>
-        <JSection id="best" title="High points"><ManagerShelf person={t.people[0]} /><Suspense fallback={<Skeleton rows={3} />}><Career id={t.people[0]} season="all" all={all.data} /></Suspense><DidYouKnow who={t.people[0]} /></JSection>
+        <JSection id="best" title="Trophy case"><ManagerShelf person={t.people[0]} /><Suspense fallback={<Skeleton rows={3} />}><Career id={t.people[0]} season="all" all={all.data} /></Suspense><DidYouKnow who={t.people[0]} /></JSection>
         <JSection id="rivals" title="Rivals"><TeamRivals t={t} games={all.data?.games} /></JSection>
         <JSection id="explore" title="More about this franchise"><TeamExplore season={season} t={t} /></JSection>
       </PageTabs>
