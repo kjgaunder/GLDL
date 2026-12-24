@@ -59,7 +59,7 @@ export default function Rules() {
   const [tab, tabBar] = usePageTab([{ key: 'book', label: 'Rulebook' }, { key: 'sandbox', label: 'Scoring sandbox' }]);
   if (tab === 'sandbox' && !id) return (
     <>
-      <div className="pagehead"><div><div className="eyebrow">League office</div><h1>Rules</h1></div></div>
+      <div className="pagehead"><div><div className="eyebrow">League</div><h1>Rules</h1></div></div>
       {tabBar}
       <p className="muted small" style={{ margin: '0 0 8px' }}>Change one scoring rule and see which past games and standings would change. A preview only: official scores never change.</p>
       <Embedded name="sbx" tabs><Suspense fallback={<Skeleton rows={6} />}><ScoringSandbox /></Suspense></Embedded>

@@ -130,7 +130,7 @@ export function ForYou({ cur, sg, week, me, title }: { cur: SeasonData; sg: Seas
   if (!team) return null;
   return (
     <section className="yt" style={{ ['--tc' as string]: teamColor(team.people) }}>
-      <header><TeamBadge people={team.people} /><h2>Your team<small>{team.teamName || teamPeopleLabel(team.people)}</small></h2><Link to={`/team/${cur.season}/${team.rosterId}`}>Open</Link></header>
+      <header><TeamBadge people={team.people} /><h2>Your week<small>{team.teamName || teamPeopleLabel(team.people)}</small></h2><Link to={`/team/${cur.season}/${team.rosterId}`}>Open</Link></header>
       {needs.map((x) => <Link key={x.k} to={x.to} className="fy-item"><b>{x.title}</b><span>{x.text}</span></Link>)}
       <dl>{facts.map((f) => <div key={f.k} className={`yt-${f.k}`}><dt>{f.label}</dt><dd>{f.k === 'trade' ? <Suspense fallback={<span className="yt-wait">Checking the roster</span>}><YourTrade t={team} /></Suspense> : f.lines.map((l) => <Link key={l.text} to={l.to} className={l.cls}>{l.big && <b>{l.big}</b>}{l.text}</Link>)}</dd></div>)}</dl>
     </section>

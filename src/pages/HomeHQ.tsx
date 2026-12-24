@@ -32,11 +32,18 @@ function Split({ a, b, big }: { a: HSide; b: HSide; big?: boolean }) {
   return <span className={`spl ${big ? 'big' : ''}`} role="img" aria-label={a.pct == null ? `${shortTeam(a.t.people)} against ${shortTeam(b.t.people)}` : `${shortTeam(a.t.people)} ${p}%, ${shortTeam(b.t.people)} ${100 - p}%`}><i style={{ ...paint(a.t), width: `${w}%` }}>{big && w >= 34 && <b>{initials(a.t.people)}</b>}{a.pct != null && <em>{p}%</em>}</i><i style={{ ...paint(b.t), width: `${100 - w}%` }}>{b.pct != null && <em>{100 - p}%</em>}{big && 100 - w >= 34 && <b>{initials(b.t.people)}</b>}</i></span>;
 }
 
-export function LeadBand({ cur, sg, week, games, wait }: { cur: SeasonData; sg: SeasonGames; week: number; games: HGame[]; /** shown until the league's history is in, so the headline doesn't change under you */ wait: ReactNode }) {
-  const { me, team } = useMyTeam(), all = useAll(), auth = useAuth(), task = HISTORY.find((h) => h.season === cur.season)?.punishment, nfl = useNflWeek(cur.season, week).now, t = useNow(60_000).getTime();
+/** The week's lead story and the game it is about. Home shows that game once, in the lead, and leaves it out of the list below. */
+export function useLead(cur: SeasonData, sg: SeasonGames, week: number, games: HGame[]) {
+  const { me } = useMyTeam(), all = useAll(), task = HISTORY.find((h) => h.season === cur.season)?.punishment;
   const L = useMemo(() => leadStory({ cur, games: sg.games, every: all.data?.games ?? [], week, me, next: games.map(leadGame), task: task ? task.charAt(0).toLowerCase() + task.slice(1) : null }), [cur, sg, all.data, week, me, games, task]);
-  if (!arrived(all)) return <>{wait}</>;
-  if (!L) return null; const G = games.find((g) => g.a.t.rosterId === L.g.a && g.b.t.rosterId === L.g.b)!, first = L.g.a === L.rid ? G.a : G.b, second = first === G.a ? G.b : G.a, live = G.status === 'live' || G.status === 'final', d = live && first.pts != null && second.pts != null ? (G.status === 'live' ? runLine : scoreLine)(first.pts, second.pts).d : 0;
+  const ready = arrived(all), G = ready && L ? games.find((g) => g.a.t.rosterId === L.g.a && g.b.t.rosterId === L.g.b) : undefined;
+  return { L, G, ready };
+}
+export function LeadBand({ cur, sg, week, games, wait }: { cur: SeasonData; sg: SeasonGames; week: number; games: HGame[]; /** shown until the league's history is in, so the headline doesn't change under you */ wait: ReactNode }) {
+  const { team } = useMyTeam(), auth = useAuth(), nfl = useNflWeek(cur.season, week).now, t = useNow(60_000).getTime();
+  const { L, G, ready } = useLead(cur, sg, week, games);
+  if (!ready) return <>{wait}</>;
+  if (!L || !G) return null; const first = L.g.a === L.rid ? G.a : G.b, second = first === G.a ? G.b : G.a, live = G.status === 'live' || G.status === 'final', d = live && first.pts != null && second.pts != null ? (G.status === 'live' ? runLine : scoreLine)(first.pts, second.pts).d : 0;
   return (
     <section className="hq" style={paint(first.t)}>
       <p className="hq-k"><span>{L.kicker}</span><span>{G.status === 'live' ? <b className="on">Live</b> : G.status === 'final' ? 'Final' : nfl?.next ? kickLabel(nfl.next, t) : ''}</span></p>
@@ -82,15 +89,17 @@ function Row({ g }: { g: HGame }) {
   return <Link to={g.to} className={`hr ${g.mine ? 'mine' : ''}`}><span className="hr-l">{g.label ? g.label.replace(' · ', ', ') : 'This week'}{live && <em className={g.status}>{word(g)}</em>}</span><span className="hr-g"><TeamBadge people={g.a.t.people} size="sm" /><b>{shortTeam(g.a.t.people)}</b><span className="hr-v">{val(g.a)}</span><span className="hr-v r">{val(g.b)}</span><b className="r">{shortTeam(g.b.t.people)}</b><TeamBadge people={g.b.t.people} size="sm" /></span><Split a={g.a} b={g.b} /></Link>;
 }
 /** Playoff games (and your own) as posters, the rest as one line each. */
-export function HomeGames({ cur, sg, week, games, byes, awaiting }: { cur: SeasonData; sg: SeasonGames; week: number; games: HGame[]; byes: Team[]; awaiting: boolean }) {
+export function HomeGames({ cur, sg, week, games: every, byes, awaiting }: { cur: SeasonData; sg: SeasonGames; week: number; games: HGame[]; byes: Team[]; awaiting: boolean }) {
+  // the lead story's game is at the top of Home already: it isn't repeated here (4.0)
+  const lead = useLead(cur, sg, week, every).G, games = lead ? every.filter((g) => g.id !== lead.id) : every;
   const picks = useLeaguePicks(week <= 17 ? cur.season : undefined, week), post = week > sg.regularWeeks, order = [/^Championship/, /^Semifinal/, /^Wild Card/, /^Third/, /^Fifth/, /^Seventh/, /Toilet Bowl Final/, /./], rank = (g: HGame) => order.findIndex((r) => r.test(g.label ?? 'x')), sorted = [...games].sort((x, y) => Number(y.mine) - Number(x.mine) || rank(x) - rank(y)), top = sorted.filter((g) => g.mine || (post && g.type === 'playoff' && /^(Championship|Semifinal|Wild Card)/.test(g.label ?? ''))), rest = sorted.filter((g) => !top.includes(g));
   if (!games.length) return null;
   return (
     <section>
-      <div className="sechead"><h2>{post ? 'The games' : `Week ${week}`}</h2><span className="sechead-tools"><ProjToggle /><Link to="/scores" className="eyebrow">All weeks</Link></span></div>
+      <div className="sechead"><h2>{lead ? (post ? 'The other games' : `The rest of Week ${week}`) : post ? 'The games' : `Week ${week}`}</h2><span className="sechead-tools"><ProjToggle /><Link to="/scores" className="eyebrow">All weeks</Link></span></div>
       <div className="pss">{top.map((g) => <Poster key={g.id} g={g} week={week} picks={picks} />)}</div>
       <div className="hrs">{rest.map((g) => <Row key={g.id} g={g} />)}</div>
-      <p className="small muted" style={{ margin: '6px 0 0' }}>{games.some((g) => g.a.proj != null) ? 'Projections from Sleeper; the bars are each team’s chance to win.' : ''}{awaiting ? ' Last week’s results set these games, and Sleeper hasn’t posted them yet.' : ''}{byes.length ? ` On a bye: ${byes.map((t) => shortTeam(t.people)).join(', ')}.` : ''}</p>
+      <p className="small muted" style={{ margin: '6px 0 0' }}>{every.some((g) => g.a.proj != null) ? 'Projections from Sleeper; the bars are each team’s chance to win.' : ''}{awaiting ? ' Last week’s results set these games, and Sleeper hasn’t posted them yet.' : ''}{byes.length ? ` On a bye: ${byes.map((t) => shortTeam(t.people)).join(', ')}.` : ''}</p>
     </section>
   );
 }

@@ -94,7 +94,7 @@ export default function RecapPage() {
           <>
             <header className="recap-hero">
               <div className="eyebrow">{season} · Week {week}{week > regW ? ' · Playoffs' : ''}</div>
-              <h2>{r.headline}</h2>
+              <h2 className="sent">{r.headline}</h2>
               <p>{r.dek}</p>
             </header>
             <LeagueWrap season={season} week={week} />

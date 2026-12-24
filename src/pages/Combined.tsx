@@ -313,7 +313,7 @@ export function MeetingPage() {
   const [sp] = useSearchParams();
   // the shared display (the TV at the meeting) shows meeting mode alone
   if (sp.get('display') === '1') return <Suspense fallback={<Skeleton rows={6} />}><Meeting /></Suspense>;
-  return <CombinedPage eyebrow="League Office" title="Annual meeting" intro="Propose, meet, vote, and see the results." parts={[
+  return <CombinedPage eyebrow="Commissioner’s Office" title="Annual meeting" intro="Propose, meet, vote, and see the results." parts={[
     { id: 'proposals', title: 'Proposals', sub: 'Suggest a rule change or punishment idea', page: Proposals, embed: 'prop' },
     { id: 'meeting', title: 'Meeting mode', sub: 'Agenda, awards, punishment, proposals, draft', page: Meeting, embed: 'mtg' },
     { id: 'votes', title: 'Votes & results', sub: 'Open ballots and every result', page: Vote, embed: 'vote' },

@@ -1,6 +1,7 @@
 // The saved results of the data job's look back at decisions, injuries, nemeses and schedules, as hooks. Each file loads
 // once per visit, only on a page that uses it, and every page reads the same numbers.
 import { useAsync } from './hooks';
+import { sharedTitle } from './coChamps';
 import { dataFile } from './nflData';
 import type { GmFile } from './gm';
 import type { League, Regret } from './regret';
@@ -19,7 +20,10 @@ const file = <T,>(name: string) => () => useAsync(() => dataFile<T>(name), [name
 export const useGm = file<GmFile & { valued: string }>('gm.json');
 export const useRegrets = file<RegretFile>('regrets.json');
 export const useRebuilt = file<RebuiltFile>('rebuilt.json');
-export const useInjuries = file<TaxFile>('injuries.json');
+// a co-champion won the title: the replay only knows the final's winner, so the saved file is corrected as it is read
+const withCoChamps = (f: TaxFile | null): TaxFile | null => { if (f) for (const S of f.seasons) for (const t of S.teams) if (sharedTitle(S.season, t.rid) && t.real.title === false) t.real.title = true; return f; };
+const injuriesRaw = file<TaxFile>('injuries.json');
+export const useInjuries = (): ReturnType<typeof injuriesRaw> => { const q = injuriesRaw(); if (q.data) withCoChamps(q.data); return q; };
 export const useNemeses = file<NemesisFile>('nemesis.json');
 export const useInsights = file<{ v: 1; built: string; list: Discovery[] }>('insights.json');
 export const useAging = file<AgingFile>('aging.json');

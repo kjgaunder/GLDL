@@ -1,13 +1,10 @@
 import { installAutoSort } from './lib/autoSort';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import '@fontsource/big-shoulders-display/latin-600';
-import '@fontsource/big-shoulders-display/latin-800';
-import '@fontsource/big-shoulders-display/latin-900';
-import '@fontsource/public-sans/latin-400';
-import '@fontsource/public-sans/latin-600';
-import '@fontsource/public-sans/latin-700';
-import '@fontsource/public-sans/latin-800';
+import '@fontsource-variable/saira/wdth.css';
+import '@fontsource/saira-semi-condensed/latin-600.css';
+import '@fontsource/saira-semi-condensed/latin-700.css';
+import '@fontsource/saira-semi-condensed/latin-800.css';
 import './styles.css';
 import App from './App';
 import { authInUrl, db } from './lib/backend';

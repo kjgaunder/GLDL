@@ -23,6 +23,12 @@ export function units(sc: Record<string, number>): Unit[] {
 
 export const countFor = (pts: number, u: Unit) => Math.ceil(pts / u.value - 1e-9);
 
+/** The most one player (or one defense) has ever had in a single NFL game. A need past this has never happened, so the
+ *  page says so instead of printing it as if it could (4.0: "25 sacks"). Facts from the NFL record book. */
+export const GAME_MOST: Record<string, number> = { rec_td: 6, rush_td: 6, pass_td: 7, rec_yd: 336, rush_yd: 296, pass_yd: 554, rec: 21, fg: 8, sack: 12, int: 9, def_td: 4 };
+/** false when the count is more than anyone has ever done in one game */
+export const realistic = (n: number, u: Unit) => n <= (GAME_MOST[u.key] ?? Infinity);
+
 /** A natural mix for one position: touchdowns first, the rest in yards (or catches). */
 export function mixFor(pts: number, pos: string, sc: Record<string, number>): string | null {
   if (pts <= 0) return null;
@@ -30,10 +36,11 @@ export function mixFor(pts: number, pos: string, sc: Record<string, number>): st
   const td = us.find((u) => /td/.test(u.key) && (pos !== 'QB' || u.key === 'pass_td'));
   const yd = us.find((u) => /yd/.test(u.key) && (pos !== 'QB' || u.key === 'pass_yd'));
   const one = us[0];
-  if (!td || !yd) return one ? `${countFor(pts, one)} ${countFor(pts, one) === 1 ? one.one : one.label}` : null;
+  if (!td || !yd) return one ? (realistic(countFor(pts, one), one) ? `${countFor(pts, one)} ${countFor(pts, one) === 1 ? one.one : one.label}` : 'more than anyone has done in one game') : null;
   const tds = Math.floor(pts / td.value);
   const rest = pts - tds * td.value;
   const yds = Math.ceil(rest / yd.value - 1e-9);
+  if (tds > (GAME_MOST[td.key] ?? Infinity) || yds > (GAME_MOST[yd.key] ?? Infinity)) return 'more than anyone has done in one game';
   const parts = [tds ? `${tds} ${tds === 1 ? td.one : td.label}` : '', yds ? `${yds} ${yd.label.replace('rushing or receiving ', '').replace(/^(\w+) yards$/, '$1 yards')}` : ''].filter(Boolean);
   return parts.join(' + ');
 }

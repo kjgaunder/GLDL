@@ -44,7 +44,7 @@ function Row({ c, pid, raw, right, avg }: { c: LineupCtx; pid?: string; raw?: nu
   const p = describe(c, pid, raw);
   const meta = [p.team, p.vs ? `vs ${p.vs}` : null, p.away && p.away !== 'Bye' ? p.away : null].filter(Boolean).join(' · ');
   return (
-    <div className={`lu-row ${right ? 'right' : ''}`}>
+    <div className={`lu-row mg p-${c.players?.[pid]?.position ?? 'X'} ${right ? 'right' : ''}`}>
       <span className="lu-who"><Link to={`/explore/player/${pid}`} className="pn">{playerName(c.players, pid)}</Link>
         <span className="pm">{meta}{avg != null ? <span className="hide-m">{meta ? ' · ' : ''}avg {num(avg)}</span> : null}{p.flag && p.flag !== 'BYE' ? <b className="fc-flag"> {p.flag}</b> : null}</span></span>
       <span className="pp">{p.flag === 'BYE' ? <small className="lu-tag">Bye</small> : p.pts == null ? '—' : num(p.pts)}{showProj() && p.proj != null && p.flag !== 'BYE' && <small>proj {num(p.proj)}</small>}</span>

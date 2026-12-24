@@ -23,7 +23,7 @@ export default function AllTools() {
   const secs = teamSections(keepersOpen).filter(([, l]) => hit(`${l} team page`));
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow"><Link to="/s/office">League Office</Link></div><h1>Every page</h1></div></div>
+      <div className="pagehead"><div><div className="eyebrow"><Link to="/s/office">Commissioner’s Office</Link></div><h1>Every page</h1></div></div>
       <input className="rd-q" placeholder="Filter pages, e.g. trade, playoff, draft" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter pages" />
       {!list && <button type="button" className="capped-btn" style={{ marginTop: 8 }} onClick={() => setOpen(true)}>Show every page</button>}
       {list && cur && team && secs.length > 0 && (

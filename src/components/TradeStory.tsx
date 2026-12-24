@@ -31,7 +31,7 @@ export function TradeOpening({ id, when, season, ev, sides, label }: { id: strin
     <section className="tdo">
       <p className="tdo-k">{when}{sides.length > 2 ? `, ${sides.length} teams` : ''}</p>
       <DealSides season={season} sides={sides} />
-      <h2>{tell.head}</h2>
+      <h2 className="sent">{tell.head}</h2>
       <p className="tdo-p">{tell.text}</p>
     </section>
   );

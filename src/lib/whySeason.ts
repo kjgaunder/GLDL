@@ -1,6 +1,7 @@
 // Why a season went the way it did: schedule, injuries and lineup calls put side by side, then in one sentence. When more
 // than one is mentioned together, the number behind it is the whole season played again with both changed at once.
 import type { LineSeason } from './gm';
+import { sharedTitle } from './coChamps';
 import type { TaxSeason, TaxTeam } from './injuryTax';
 import type { Universe, UniTeam } from './universe';
 import { kindness, pctOf } from './universeText';
@@ -36,8 +37,8 @@ export function whyHeadline({ season, name, joint, u, t, line, rid }: WhyIn): st
     if (po <= 0.1 && (both ?? 0) <= 0.25) return `No other schedule, clean bill of health or better lineup was likely to save ${name}’s ${season}.`;
     return null;
   }
-  if (u.post && u.champion === ut.id) { const ti = ut.ti / u.sims; return ti >= 0.9 ? `Nothing about ${name}’s ${season} title was luck: ${he} ${joint ? 'win' : 'wins'} it in ${pctOf(ut.ti, u.sims)} of possible schedules.` : ti < 0.4 ? `${name}’s ${season} title took some luck: ${he} ${joint ? 'win' : 'wins'} it in ${pctOf(ut.ti, u.sims)} of possible schedules.` : `${name} earned the ${season} title: ${he} ${joint ? 'win' : 'wins'} it in ${pctOf(ut.ti, u.sims)} of possible schedules.`; }
-  if (u.post && t?.healthy[1].title && !t.real.title) return `Injuries may have cost ${name} the ${season} title: healthy, the same season most likely ends with it.`;
+  if (u.post && (u.champion === ut.id || sharedTitle(season, ut.id))) { const ti = ut.ti / u.sims; return ti >= 0.9 ? `Nothing about ${name}’s ${season} title was luck: ${he} ${joint ? 'win' : 'wins'} it in ${pctOf(ut.ti, u.sims)} of possible schedules.` : ti < 0.4 ? `${name}’s ${season} title took some luck: ${he} ${joint ? 'win' : 'wins'} it in ${pctOf(ut.ti, u.sims)} of possible schedules.` : `${name} earned the ${season} title: ${he} ${joint ? 'win' : 'wins'} it in ${pctOf(ut.ti, u.sims)} of possible schedules.`; }
+  if (u.post && t?.healthy[1].title && !t.real.title && !sharedTitle(season, ut.id)) return `Injuries may have cost ${name} the ${season} title: healthy, the same season most likely ends with it.`;
   if (t && t.cost >= 90 && made) return `${name} made the ${season} playoffs despite losing about ${n0(t.cost)} points to injuries${po <= 0.4 ? ', with help from the schedule' : ''}.`;
   if (po <= 0.4) return `The schedule was kind to ${name} in ${season}: these scores make the playoffs in only ${pctOf(ut.po, u.sims)} of the ones it could have had.`;
   if (po >= 0.95 && ut.w - ut.avg <= -1.5) return `${name} was better in ${season} than ${his} record: the same scores average ${ut.avg.toFixed(1)} wins.`;

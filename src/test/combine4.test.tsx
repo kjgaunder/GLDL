@@ -106,17 +106,19 @@ describe('the calendar and every page are on the League office page', () => {
 describe('the menus follow', () => {
   it('old addresses light the row of the page that holds them', () => {
     expect(hubFor('/explore/power')?.active.label).toBe('Teams');
-    expect(hubFor('/explore/carry')?.active.label).toBe('Analytics');
-    expect(hubFor('/trade-lab')?.active.label).toBe('Trade center');
+    expect(hubFor('/explore/carry')?.active.label).toBe('League tables'); // 4.0: analytics, The Perfect GM and roster building share one row item
+    expect(hubFor('/trade-lab')?.active.label).toBe('Front Office'); // 4.0: the trade center is My Team's Front Office
     expect(hubFor('/keepers')?.active.label).toBe('Draft Central');
     expect(hubFor('/players/compare')?.active.label).toBe('Stats & compare');
     expect(hubFor('/calendar')?.active.label).toBe('Office');
-    expect(tabFor('/sandbox')).toBe('office');
+    expect(tabFor('/sandbox')).toBe('league'); // 4.0: the rules are under League
   });
   it('rows got shorter: no Power rankings, Calculator, Keepers or Calendar row of their own', () => {
     const labels = HUBS.flatMap((h) => h.tabs.map((t) => t.label));
     for (const gone of ['Power rankings', 'Calculator', 'Keepers', 'Calendar', 'Finder']) expect(labels, gone).not.toContain(gone);
-    expect(HUBS.find((h) => h.key === 'trades')!.tabs.map((t) => t.label)).toEqual(['Trade center', 'Trades & moves', 'Draft Central']);
+    // 4.0: six spots; Front Office is My Team's, the draft and trades are League's
+    expect(HUBS.map((h) => h.title)).toEqual(['Games', 'My Team', 'Players', 'League', 'History', 'Commissioner’s Office']);
+    expect(HUBS.find((h) => h.key === 'my')!.tabs.map((t) => t.label)).toEqual(['Team page', 'Front Office']);
   });
   it('cards point at the new pages and parts', () => {
     const cards = SECTIONS.flatMap((s) => s.groups.flatMap((g) => g.cards.map(([to]) => to)));

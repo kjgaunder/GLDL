@@ -13,23 +13,23 @@ import { isFixtureMode, isSnapshotBuild } from '../lib/fixtures';
 import { useMyTeam } from '../lib/myTeam';
 import { useAuth } from '../lib/auth';
 import { backendReady } from '../lib/backend';
-import { initials, Num, teamColor, TeamBadge, ThemeToggle } from './kit';
+import { initials, Num, teamColor, TeamBadge } from './kit';
 import { gameOdds, ownerLabel, roundedPair, type SideOdds } from '../lib/matchodds';
 
 const base = import.meta.env.BASE_URL;
 export const asset = (p: string) => base + p;
 
 const NAV: { to: string; tab: Tab; label: string; icon: ReactNode }[] = [
-  { to: '/', tab: 'home', label: 'Home', icon: <path d="M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6h-6v6H4a1 1 0 01-1-1z" /> },
-  { to: '/s/league', tab: 'league', label: 'League', icon: <path d="M4 20V10h4v10M10 20V4h4v16M16 20v-7h4v7" /> },
-  { to: '/my', tab: 'my', label: 'My Team', icon: <><path d="M8 3L3 6l2 5 2-1v11h10V10l2 1 2-5-5-3a4 4 0 01-8 0z" /></> },
-  { to: '/s/players', tab: 'players', label: 'Players', icon: <><circle cx="12" cy="7" r="4" /><path d="M4 21v-1a6 6 0 0112 0v1M17 11l2 2 3-4" /></> },
-  { to: '/s/trades', tab: 'trades', label: 'Front Office', icon: <path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7" /> },
-  { to: '/s/history', tab: 'history', label: 'History', icon: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></> },
+  { to: '/', tab: 'home', label: 'Home', icon: <path d="M4 11l8-7 8 7v8a1 1 0 01-1 1h-4v-6h-6v6H5a1 1 0 01-1-1z" /> },
+  { to: '/scores', tab: 'games', label: 'Games', icon: <><rect x="3" y="5" width="18" height="14" rx="1.5" /><path d="M12 5v14M7 10v4M17 10v4" /></> },
+  { to: '/my', tab: 'my', label: 'My Team', icon: <path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z" /> },
+  { to: '/players', tab: 'players', label: 'Players', icon: <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4.4 3.6-7 8-7s8 2.600 8 7" /></> },
+  { to: '/league', tab: 'league', label: 'League', icon: <path d="M4 6h16M4 12h16M4 18h10" /> },
+  { to: '/hall', tab: 'history', label: 'History', icon: <path d="M7 4h10v4a5 5 0 01-10 0zM7 6H4a3 3 0 003 4M17 6h3a3 3 0 01-3 4M12 13v4M8 20h8" /> },
 ];
 
 export function Masthead({ seasonLabel }: { seasonLabel?: string }) {
-  const { pathname } = useLocation(), { to: mine } = useMyTeam();
+  const { pathname } = useLocation(), { to: mine, team: myTeam } = useMyTeam();
   const tab = tabFor(pathname, mine), [said, setSaid] = useState(false);
   // changing the decimals reloads the page, so the label that names the new setting shows after it
   useEffect(() => { try { if (!sessionStorage.getItem('gldl.dec')) return; sessionStorage.removeItem('gldl.dec'); } catch { return; } setSaid(true); const t = setTimeout(() => setSaid(false), 2200); return () => clearTimeout(t); }, []);
@@ -49,16 +49,14 @@ export function Masthead({ seasonLabel }: { seasonLabel?: string }) {
         </Link>
         <nav className="mast-nav" aria-label="Main">
           {NAV.map((n) => <NavLink key={n.to} to={n.tab === 'my' && mine ? mine : n.to} end={n.to === '/'} className={() => (n.tab === tab ? 'on' : '')} aria-current={n.tab === tab ? 'page' : undefined}>{n.label}</NavLink>)}
-          <NavLink to="/s/office" className={() => (tab === 'office' ? 'on' : '')} aria-current={tab === 'office' ? 'page' : undefined}>League Office</NavLink>
         </nav>
         <div className="mast-tools">
           <MemberSignIn />
           <SearchButton />
           <span className="dec-wrap"><button type="button" className="theme-btn dec-btn" aria-label={`Decimals: ${DEC_LABELS[decMode()].toLowerCase()}. Tap to change.`} title={`Decimals: ${DEC_LABELS[decMode()].toLowerCase()}`} onClick={() => { try { sessionStorage.setItem('gldl.dec', '1'); } catch { /* private mode */ } setDecMode(((decMode() + 1) % 3) as 0 | 1 | 2); }}><span>0</span><span className={decMode() >= 1 ? '' : 'off'}>.0</span><span className={decMode() >= 2 ? '' : 'off'}>0</span></button>{said && <em role="status">{DEC_LABELS[decMode()]}</em>}</span>
           {seasonLabel && <span className="season-pill" aria-label="Current season">{seasonLabel}</span>}
-          <ThemeToggle />
-          <Link to="/s/office" className={`theme-btn office-btn ${tab === 'office' ? 'on' : ''}`} aria-label="League office: rules, calendar, votes, meeting, account" title="League office" aria-current={tab === 'office' ? 'page' : undefined}>
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+          <Link to="/s/office" className={`theme-btn office-btn you-btn ${myTeam ? 'has-team' : ''} ${tab === 'office' ? 'on' : ''}`} style={myTeam ? { ['--tb' as string]: teamColor(myTeam.people) } : undefined} aria-label={`${myTeam ? 'Your team, ' : ''}wall color, account and the Commissioner’s Office`} title="You and the Commissioner’s Office" aria-current={tab === 'office' ? 'page' : undefined}>
+            {myTeam ? <b>{initials(myTeam.people)}</b> : <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4.4 3.6-7 8-7s8 2.600 8 7" /></svg>}
           </Link>
         </div>
       </div>

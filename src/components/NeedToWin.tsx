@@ -2,7 +2,7 @@
 // yards, catches and field goals under GLDL scoring, and what each starter still to play would need.
 import { shortLabel } from '../lib/model';
 import { useState } from 'react';
-import { countFor, mixFor, sideNeed, units, type SideStarter } from '../lib/needToWin';
+import { countFor, mixFor, realistic, sideNeed, units, type SideStarter } from '../lib/needToWin';
 import { margin, whole } from '../lib/format';
 
 type Target = 'win' | 'big' | 'proj';
@@ -31,7 +31,7 @@ export function NeedToWin({ mine, theirs, myName, theirName, scoring, name, dark
       <p className={`ntw-line ${target !== 'proj' && gap > 0 ? 'need' : 'ok'}`}><b>{headline}</b>{target !== 'proj' && <> Your {left.length} starter{left.length === 1 ? '' : 's'} still to play need {margin(Math.max(0, needFromRest))} in all.</>}</p>
       {show > 0 && <>
         <div className="ntw-sub">{target === 'proj' ? 'That’s about' : 'Extra needed, any one of'}</div>
-        <div className="ntw-units">{us.filter((u) => left.some((x) => u.pos.includes(x.pos))).slice(0, 6).map((u) => { const n = countFor(show, u); return <div key={u.key}><b>{n.toLocaleString()}</b><span>{n === 1 ? u.one : u.label}</span></div>; })}</div>
+        <div className="ntw-units">{us.filter((u) => left.some((x) => u.pos.includes(x.pos))).map((u) => ({ u, n: countFor(show, u) })).filter((x) => realistic(x.n, x.u)).slice(0, 6).map(({ u, n }) => <div key={u.key}><b>{n.toLocaleString()}</b><span>{n === 1 ? u.one : u.label}</span></div>)}</div>
       </>}
       <div className="ntw-sub">Starter by starter{target !== 'proj' && gap > 0 ? ' (if one player makes it all up)' : ''}</div>
       <div className="ntw-pl">

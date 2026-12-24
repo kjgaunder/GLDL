@@ -36,7 +36,7 @@ describe('one League office page', () => {
   it('has the old office page’s links and the display settings, and the old address lands on it', () => {
     render(<MemoryRouter initialEntries={['/more']}><Routes><Route path="/more" element={<More />} /><Route path="/s/:key" element={<><SectionHub /><Where /></>} /></Routes></MemoryRouter>);
     expect(screen.getByText('at /s/office')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'League Office' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Commissioner’s Office' })).toBeTruthy(); // renamed in 4.0
     expect(screen.getByRole('link', { name: /Connection check/ })).toBeTruthy();
     expect(screen.getByRole('link', { name: /Manager sign-in/ })).toBeTruthy(); // not signed in
     expect(screen.queryByRole('link', { name: /Official panel/ })).toBeNull();

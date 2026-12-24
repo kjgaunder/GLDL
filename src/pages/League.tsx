@@ -192,8 +192,8 @@ function LeagueLeaders({ cur, games }: { cur: SeasonData; games: Game[] }) {
     ['Most points', by((k) => cur.teams.find((t) => t.key === k)!.pf), '', '/explore/records?tab=scores'],
     ['Power rankings No. 1', by((k) => -an(k).powerRank, -1), '', '/teams?tab=power'],
     ['Hottest', by(streak), '', '/scores'],
-    ['Unluckiest', by((k) => an(k).luck, 1), '', `/teams?tab=luck&season=${cur.season}`],
-    ['Luckiest', by((k) => an(k).luck), '', `/teams?tab=luck&season=${cur.season}`],
+    ['Worst schedule luck', by((k) => an(k).luck, 1), '', `/teams?tab=luck&season=${cur.season}`],
+    ['Best schedule luck', by((k) => an(k).luck), '', `/teams?tab=luck&season=${cur.season}`],
   ];
   items[0][2] = `${num(by((k) => cur.teams.find((t) => t.key === k)!.pf).pf)} PF`;
   items[1][2] = `power ${an(items[1][1].key).power.toFixed(0)}`;
@@ -279,6 +279,15 @@ function TeamCards({ cur, games }: { cur: SeasonData; games: Game[] }) {
   );
 }
 
+/** Division records don't always cover the same number of games: when the schedule gave teams different numbers of
+ *  division games, the page says so (4.0). Counted from the games themselves. */
+function divNote(cur: SeasonData, games: Game[]): string {
+  const div = new Map(cur.teams.map((t) => [t.rosterId, t.division])), n = new Map<number, number>();
+  for (const g of games) { if (g.type !== 'regular') continue; const a = div.get(g.a.rosterId), b = div.get(g.b.rosterId); if (a == null || a !== b) continue; for (const r of [g.a.rosterId, g.b.rosterId]) n.set(r, (n.get(r) ?? 0) + g.weeks.length); }
+  const c = [...n.values()]; if (!c.length) return ''; const lo = Math.min(...c), hi = Math.max(...c);
+  return lo === hi ? '' : ` Division records don’t all cover the same number of games: the schedule gave some teams ${lo} division games and others ${hi}.`;
+}
+
 /** The full standings table by division, with status (clinched / eliminated / odds), games behind and power rank. */
 function FullStandings({ cur, games, raw }: { cur: SeasonData; games: Game[]; raw?: Record<number, SMatchup[]> }) {
   const d = useStandingsData(cur, games);
@@ -293,7 +302,7 @@ function FullStandings({ cur, games, raw }: { cur: SeasonData; games: Game[]; ra
   return (
     <>
       <StandingsTables cur={cur} games={games} raw={raw} extras={extras} />
-      <p className="muted small">Dashed line: the playoff cut.</p>
+      <p className="muted small">Dashed line: the playoff cut.{divNote(cur, games)}</p>
     </>
   );
 }

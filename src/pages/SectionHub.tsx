@@ -13,6 +13,7 @@ import { inDays } from '../lib/format';
 import { DisplaySettings } from '../components/DisplaySettings';
 import { Embedded } from '../components/nav';
 import { Skeleton, TeamBadge } from '../components/kit';
+import { OLD_SECTIONS } from '../components/hubs';
 // the League office page also holds the calendar and the list of every page (fourth round of combining)
 const Calendar = lazy(() => import('./Calendar'));
 const AllTools = lazy(() => import('./AllTools'));
@@ -41,7 +42,7 @@ export const SECTIONS: Section[] = [
     { q: 'What happened', cards: [['/hall', 'Hall of Fame', 'Trophies, every season, how titles are won'], ['/explore/records', 'Record book', 'All-time bests, and records in reach'], ['/explore/h2h', 'Rivalry center', 'Any two managers, every game'], ['/explore/managers', 'Managers', 'Everyone who’s played, ranked']] },
     { q: 'Drama and what-ifs', cards: [['/explore/heartbreak', 'Close games & nemeses', 'Heartbreaks, nemeses, spoilers'], ['/explore/whatif-rosters', 'Alternate history', 'Other schedules, moves undone'], ['/time-machine', 'Time Machine', 'The league on any date'], ['/players/values?tab=bombs&bomb-tab=off', 'Off a cliff', 'Aging stars who fell, and who was holding them']] },
   ] },
-  { key: 'office', title: 'League Office', intro: 'Rules, dates, votes and your account.', groups: [
+  { key: 'office', title: 'Commissioner’s Office', intro: 'Rules, dates, votes and your account.', groups: [
     { q: 'Rules', cards: [['/rules', 'Rulebook', 'Every rule, searchable'], ['/rules?tab=sandbox', 'Scoring sandbox', 'Test a rule change on past games'], ['/explore/glossary', 'Stat glossary', 'What every number means']] },
     { q: 'Dates and decisions', cards: [['/s/office#g-calendar', 'Calendar', 'Deadlines, draft, meeting'], ['/meeting', 'Annual meeting', 'Proposals, meeting mode, votes']] },
     { q: 'You and the site', cards: [['/account', 'Account', 'Your profile and password'], ['/app', 'Phone app and alerts', 'Install GLDL, choose your alerts'], ['/status', 'Connection check', 'Is Sleeper reachable?'], ['/s/office#g-every-page', 'Every page', 'The full list, searchable']] },
@@ -63,11 +64,13 @@ export default function SectionHub() {
   // the next league date, for the Calendar card (and the meeting's own countdown on its card)
   const upcoming = allEvents().filter((e) => e.at && e.at > now);
   const nextLine = (focus?: string) => { const e = focus ? upcoming.find((x) => x.focus === focus || x.id.includes(focus)) : upcoming[0]; return e?.at ? `${focus ? '' : `${e.title.split(' and ')[0]} `}${inDays(e.at.getTime(), now.getTime())}` : null; };
-  if (!s) return <Navigate to="/" replace />;
+  // 4.0: only the Commissioner's Office is still a page of its own; the other card pages open their spot's first page
+  if (!s || s.key !== 'office') return <Navigate to={OLD_SECTIONS[key] ?? '/'} replace />;
   const cur = current.data;
   // League: every team; History: every manager, in the team colors used everywhere else
-  const faces: { q: string; list: Face[] } | null = s.key === 'league' && cur ? { q: 'Every team', list: [...cur.teams].sort((a, b) => b.wins - a.wins || b.pf - a.pf).map((t) => ({ to: `/team/${cur.season}/${t.rosterId}`, people: t.people, name: shortTeam(t.people), sub: `${t.wins}–${t.losses}${t.ties ? `–${t.ties}` : ''}` })) }
-    : s.key === 'history' ? { q: 'Every manager', list: [...PEOPLE].sort((a, b) => Number(!!a.former) - Number(!!b.former) || Number(b.id === me) - Number(a.id === me)).map((p) => ({ to: `/explore/manager/${p.id}`, people: [p.id], name: p.name, sub: p.former ? 'former' : '' })) } : null;
+  const kind: string = s.key;
+  const faces: { q: string; list: Face[] } | null = kind === 'league' && cur ? { q: 'Every team', list: [...cur.teams].sort((a, b) => b.wins - a.wins || b.pf - a.pf).map((t) => ({ to: `/team/${cur.season}/${t.rosterId}`, people: t.people, name: shortTeam(t.people), sub: `${t.wins}–${t.losses}${t.ties ? `–${t.ties}` : ''}` })) }
+    : kind === 'history' ? { q: 'Every manager', list: [...PEOPLE].sort((a, b) => Number(!!a.former) - Number(!!b.former) || Number(b.id === me) - Number(a.id === me)).map((p) => ({ to: `/explore/manager/${p.id}`, people: [p.id], name: p.name, sub: p.former ? 'former' : '' })) } : null;
   const base = s.key === 'office' ? officeGroups(s.groups, auth, nextLine) : s.groups;
   const groups = base;
   const display = s.key === 'office'; // the office page ends with this device's display settings

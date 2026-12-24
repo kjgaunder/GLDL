@@ -20,7 +20,7 @@ export function pageDirectory(): { to: string; label: string; sub: string; where
   const add = (to: string, label: string, sub: string, where: string) => { const k = to; if (!out.has(k)) out.set(k, { to, label, sub, where }); else if (!out.get(k)!.sub && sub) out.get(k)!.sub = sub; };
   for (const s of SECTIONS) for (const g of s.groups) for (const [to, t, sub] of g.cards) add(to, t, sub, `${s.title} · ${g.q}`);
   for (const h of HUBS) for (const t of h.tabs) { if (t.to !== '/team/') add(t.to, t.label, '', h.title); for (const [to, l] of t.views ?? []) add(to, l, '', `${h.title} · ${t.label}`); }
-  for (const [to, l] of EXTRA) { const i = l.indexOf(':'); add(to, i > 0 ? l.slice(0, i) : l, i > 0 ? l.slice(i + 1).trim() : '', 'League office'); }
+  for (const [to, l] of EXTRA) { const i = l.indexOf(':'); add(to, i > 0 ? l.slice(0, i) : l, i > 0 ? l.slice(i + 1).trim() : '', 'Commissioner’s Office'); }
   return [...out.values()];
 }
 /** Sections of a team page, so "carry" or "luck" can open them on your own team. Keepers is there only in the

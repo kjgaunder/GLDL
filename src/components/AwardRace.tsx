@@ -10,7 +10,7 @@ import { LineChart } from './LineChart';
 import { useMyTeam } from '../lib/myTeam';
 
 type Race = 'mvp' | 'moty' | 'unlucky';
-const RACES: [Race, string, string][] = [['mvp', 'MVP', 'points while on a GLDL roster'], ['moty', 'Manager of the Year', 'points for'], ['unlucky', 'Unluckiest Team', 'points against']];
+const RACES: [Race, string, string][] = [['mvp', 'MVP', 'points while on a GLDL roster'], ['moty', 'Manager of the Year', 'points for'], ['unlucky', 'Unluckiest Team', 'most points against, the award’s rule']];
 interface Line { id: string; name: string; short: string; tot: number[]; /** both managers of a joint team */ two?: boolean }
 export interface RaceData { lines: Line[]; /** who led after each week */ leaders: Line[]; changes: number }
 

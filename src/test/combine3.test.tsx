@@ -76,7 +76,7 @@ describe('the menus follow the combined pages', () => {
     expect(hubFor('/vote')?.active.label).toBe('Annual meeting');
     expect(hubFor('/explore/moves')?.active.label).toBe('Trades & moves');
     expect(hubFor('/explore/dynasty')?.active.label).toBe('Teams');
-    expect(tabFor('/explore/origins')).toBe('players');
+    expect(tabFor('/explore/origins')).toBe('league'); // 4.0: roster building's league tables sit under League
     expect(tabFor('/news')).toBe('players');
   });
   it('no tab or view is an old address, and every row stays short', () => {

@@ -1,13 +1,17 @@
-// Display settings for this device (numbers and text size), shown on the League office page.
+// Display settings for this device (wall color, numbers and text size), shown in the Commissioner's Office.
 import { useState } from 'react';
 import { decMode, setDecMode, DEC_LABELS, type DecMode } from '../lib/format';
 import { setTextSize, textSize, TEXT_LABELS, type TextSize } from './prefs';
+import { useWall, WALLS } from './kit';
 
 export function DisplaySettings() {
-  const [n, setN] = useState<TextSize>(textSize);
+  const [n, setN] = useState<TextSize>(textSize), [wall, setWall] = useWall();
   return (
     <div className="card pad">
-      <b>Numbers</b>
+      <b>Wall color</b>
+      <div className="chips" role="radiogroup" aria-label="Wall color" style={{ margin: '8px 0 6px' }}>{WALLS.map(([k, label]) => <button key={k} role="radio" aria-checked={wall === k} className={`chip ${wall === k ? 'on' : ''}`} onClick={() => setWall(k)}>{label}</button>)}</div>
+      <span className="muted small">The color behind everything on this device. Black walnut is the one the site starts with.</span>
+      <div style={{ marginTop: 14 }}><b>Numbers</b></div>
       <div className="chips" role="radiogroup" aria-label="Numbers" style={{ margin: '8px 0 6px' }}>{([0, 1, 2] as DecMode[]).map((m) => <button key={m} role="radio" aria-checked={decMode() === m} className={`chip ${decMode() === m ? 'on' : ''}`} onClick={() => setDecMode(m)}>{DEC_LABELS[m]}</button>)}</div>
       <span className="muted small">How scores and point totals show. Whatever you pick, an extra decimal appears when two different scores would otherwise look tied. The 0.0 button at the top does the same.</span>
       <div style={{ marginTop: 14 }}>

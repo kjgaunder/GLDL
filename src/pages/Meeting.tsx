@@ -150,7 +150,7 @@ function ProposalsStage({ season }: { season: string }) {
   return rules.length ? (
     <div className="card pad present">
       <div className="eyebrow">Rule proposal {i + 1} of {rules.length} · {p.author}</div>
-      <h2 style={{ fontSize: 34, margin: '6px 0' }}>{p.title}</h2>
+      <h2 className="sent" style={{ fontSize: 34, margin: '6px 0' }}>{p.title}</h2>
       {p.body && <p style={{ fontSize: 18 }}>{p.body}</p>}
       <div className="chips"><button className="chip" disabled={i === 0} onClick={() => setI(i - 1)}>‹ Previous</button><button className="chip" disabled={i === rules.length - 1} onClick={() => setI(i + 1)}>Next ›</button></div>
     </div>
@@ -166,7 +166,7 @@ function VotingStage({ season, results }: { season: string; results: boolean }) 
       {err && <div className="notice">{err}</div>}
       {list.length ? list.map((x) => results ? <ResultCard key={x.id} b={x} /> : (
         <div key={x.id} className="card pad present">
-          <h2>{x.title}</h2>
+          <h2 className="sent">{x.title}</h2>
           <div className="mono" style={{ fontSize: 20, margin: '8px 0' }}>{x.teams_voted} of 10 teams voted</div>
           {!x.text_vote && (x.my_team_voted ? <div className="notice info">Your team has voted.</div> : <div className="chips"><button className="chip on" onClick={() => api.vote(x.id, 'a').then(() => b.refresh(true)).catch((e) => setErr(e.message))}>{x.option_a}</button><button className="chip" onClick={() => api.vote(x.id, 'b').then(() => b.refresh(true)).catch((e) => setErr(e.message))}>{x.option_b}</button></div>)}
           <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>Totals stay hidden until an official closes the vote. Six Pass votes needed.</div>
