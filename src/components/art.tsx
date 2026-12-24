@@ -28,20 +28,21 @@ export function LotteryBall({ n, size = 56 }: { n?: number | null; size?: number
 }
 /** A team's two-letter mark, for the ten current teams. The first letter takes the ink colour of wherever it sits,
  *  so one drawing works on every wall; the second is the team's own colour. null for anyone else (the caller shows initials). */
+/** A team's mark: by its people, in either order; one manager of a joint team gets that team's mark. */
+function markOf(people: readonly string[]) {
+  const exact = TEAM_MARKS[people.join('+')] ?? TEAM_MARKS[[...people].sort().join('+')];
+  if (exact || people.length !== 1) return exact;
+  for (const k in TEAM_MARKS) if (k.split('+').includes(people[0])) return TEAM_MARKS[k];
+  return undefined;
+}
 export function TeamMarkArt({ people }: { people: readonly string[] }) {
-  const m = TEAM_MARKS[people.join('+')] ?? TEAM_MARKS[[...people].sort().join('+')];
+  const m = markOf(people);
   if (!m) return null;
   return <svg viewBox={m.vb} aria-hidden="true" focusable="false"><g transform={m.g} fillRule="evenodd"><path fill="currentColor" d={m.a} /><path fill={m.accent} transform={m.bt} d={m.b} /></g></svg>;
 }
 /** The team's own colour from the kit (the second letter of its mark), or undefined for a team without a mark. */
-export function teamAccent(people: readonly string[]): string | undefined {
-  const exact = TEAM_MARKS[people.join('+')] ?? TEAM_MARKS[[...people].sort().join('+')];
-  if (exact) return exact.accent;
-  // one manager of a joint team (rivalry pages go by person) wears that team's colour
-  if (people.length === 1) for (const k in TEAM_MARKS) if (k.split('+').includes(people[0])) return TEAM_MARKS[k].accent;
-  return undefined;
-}
-export const hasTeamMark = (people: readonly string[]) => !!(TEAM_MARKS[people.join('+')] ?? TEAM_MARKS[[...people].sort().join('+')]);
+export const teamAccent = (people: readonly string[]): string | undefined => markOf(people)?.accent;
+export const hasTeamMark = (people: readonly string[]) => !!markOf(people);
 
 /** The championship trophy. Big, it is the colour picture; small (in a list, beside a name), its outline in gold. */
 export function Trophy({ size = 36 }: { size?: number }) {

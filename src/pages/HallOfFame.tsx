@@ -2,7 +2,7 @@ import { liveParams } from '../lib/query';
 // Hall of Fame: Trophy room, Seasons vault, Rivalries and the Record book.
 // Champions, Toilet Bowl losers and punishments come from the league history file (src/data/history.ts);
 // game results come from Sleeper. Graphics are drawn here: no photos or outside artwork.
-import { AwardIcon, Trophy } from '../components/art';
+import { AwardIcon, hasTeamMark, TeamMarkArt, Trophy } from '../components/art';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { HISTORY } from '../data/history';
@@ -12,7 +12,7 @@ import { useAll, useRows } from './exploreData';
 import { allTime } from '../lib/history';
 import { h2hLink } from '../components/ui';
 import { whole, plural } from '../lib/format';
-import { Skeleton } from '../components/kit';
+import { Skeleton, TeamBadge } from '../components/kit';
 import { CoChampions2022, MostTitles } from './Explore';
 import { ManagerShelves } from '../components/Badges';
 import { useUrlSeason } from '../components/nav';
@@ -31,26 +31,22 @@ type HTab = (typeof TABS)[number][0];
 // ---- drawn graphics ----
 /** The championship trophy: the league's own picture now (it was a drawing made in code). */
 export function TrophySvg({ size = 160 }: { size?: number }) { return <span className="hof-art"><Trophy size={Math.round(size * 1.25)} /></span>; }
-export function RingSvg({ size = 150 }: { size?: number }) {
-  return (
-    <svg viewBox="0 0 140 120" width={size} height={size * 0.86} aria-hidden="true" className="hof-art">
-      <defs><linearGradient id="rg" x1="0" x2="1"><stop offset="0" stopColor="#a8740a" /><stop offset=".5" stopColor="#ffd56b" /><stop offset="1" stopColor="#8f6208" /></linearGradient></defs>
-      <path d="M30 70 Q70 125 110 70" fill="none" stroke="url(#rg)" strokeWidth="14" />
-      <rect x="28" y="14" width="84" height="70" rx="16" fill="url(#rg)" />
-      <rect x="38" y="24" width="64" height="50" rx="10" fill="#10243a" />
-      {Array.from({ length: 14 }, (_, i) => { const a = (i / 14) * Math.PI * 2; return <circle key={i} cx={70 + Math.cos(a) * 38} cy={49 + Math.sin(a) * 31} r="3" fill="#f4f8ff" />; })}
-      <text x="70" y="55" textAnchor="middle" fontSize="15" fontWeight="900" fill="#ffd56b" fontFamily="sans-serif">GLDL</text>
-    </svg>
-  );
+/** A championship banner: the year, who won it, and how. The Trophy room hangs one per title; the Season vault shows
+ *  that year's own (4.4.5: it replaced a drawing of a ring). A season still being played gets an unlettered one. */
+function Banner({ h, to }: { h: (typeof HISTORY)[number]; to?: string }) {
+  const cloth = <><span className="banner-rod" /><span className="banner-cloth">
+    <b>{h.season}</b>
+    {h.champions.map((x, i) => <span key={i} className="banner-nm">{names(x.people)}</span>)}
+    {!h.champions.length && <em>To be decided</em>}
+    {h.champions.length > 1 && <em>Co-champions</em>}
+    {h.champions.length === 1 && h.champions[0].label && <em>{h.champions[0].label}</em>}
+  </span></>;
+  return to ? <Link to={to} className="banner">{cloth}</Link> : <span className={`banner ${h.champions.length ? '' : 'open'}`} aria-hidden="true">{cloth}</span>;
 }
-export function HelmetSvg({ initials, flip, light }: { initials: string; flip?: boolean; light?: boolean }) {
-  return (
-    <svg viewBox="0 0 120 100" width="120" height="100" aria-hidden="true" className="hof-art" style={flip ? { transform: 'scaleX(-1)' } : undefined}>
-      <path d="M14 62 Q12 14 62 10 Q108 10 108 56 L108 70 L74 70 L66 84 L30 84 Q16 80 14 62 Z" fill={light ? '#eef2f6' : '#10243a'} stroke={light ? '#9aa7b4' : '#ffbc43'} strokeWidth="3" />
-      <path d="M74 62 L116 62 M80 70 L116 70 M96 56 L96 84" stroke={light ? '#10243a' : '#ffbc43'} strokeWidth="4" fill="none" />
-      <text x="52" y="52" textAnchor="middle" fontSize="26" fontWeight="900" fill={light ? '#10243a' : '#ffbc43'} fontFamily="sans-serif" style={flip ? { transform: 'scaleX(-1)', transformOrigin: '52px 44px' } : undefined}>{initials}</text>
-    </svg>
-  );
+/** A manager's logo for the rivalry header: his team's mark (a joint team's for either of its managers); a former
+ *  member has none and keeps his initials. */
+function RivalMark({ id }: { id: PersonId }) {
+  return hasTeamMark([id]) ? <span className="riv-mark"><TeamMarkArt people={[id]} /></span> : <TeamBadge people={[id]} size="lg" />;
 }
 export function BookSvg() {
   return (
@@ -62,7 +58,6 @@ export function BookSvg() {
     </svg>
   );
 }
-const initialsOf = (ids: PersonId[]) => ids.map((id) => personName(id).split(' ').map((w) => w[0]).join('')).join('/');
 
 // ---- shared data ----
 const finals = (games?: Game[]) => (games ?? []).filter((g) => g.final);
@@ -112,15 +107,7 @@ function TrophyRoom() {
         <h2 className="hof-h2">Championship banners</h2>
         <div className="banners">
           {titled.map((h) => (
-            <Link key={h.season} to={`/hall?tab=seasons&y=${h.season}`} className="banner">
-              <span className="banner-rod" />
-              <span className="banner-cloth">
-                <b>{h.season}</b>
-                {h.champions.map((x, i) => <span key={i} className="banner-nm">{names(x.people)}</span>)}
-                {h.champions.length > 1 && <em>Co-champions</em>}
-                {h.champions.length === 1 && h.champions[0].label && <em>{h.champions[0].label}</em>}
-              </span>
-            </Link>
+            <Banner key={h.season} h={h} to={`/hall?tab=seasons&y=${h.season}`} />
           ))}
         </div>
         {titled.some((h) => h.season === '2022' && h.champions.length > 1) && <div className="hof-co"><CoChampions2022 /></div>}
@@ -212,7 +199,7 @@ function SeasonVault({ seasons }: { games?: Game[]; seasons?: { season: string; 
           <div className="hof-kicker">{live ? 'Season in progress' : h.champions.length > 1 ? 'Co-champions' : 'Champion'}</div>
           {!live && <div className="hof-nm">{h.champions.map((x) => names(x.people)).join(' & ')}</div>}
         </div>
-        <RingSvg size={140} />
+        <div className="hof-banner"><Banner h={h} /></div>
       </section>
       {!live && h.runnerUp && champ && <section className="champ-card">
         <div className="champ-h">Championship{h.championshipWeeks ? ` · Weeks ${h.championshipWeeks}` : ''}</div>
@@ -262,7 +249,7 @@ function Rivalries({ games }: { games: Game[] }) {
       <div className="riv-pick"><select aria-label="First manager" value={a} onChange={(e) => setA(e.target.value)}>{people.filter((p) => p.id !== b).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select><span>vs</span><select aria-label="Second manager" value={b} onChange={(e) => setB(e.target.value)}>{people.filter((p) => p.id !== a).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
       <section className="hof-hero riv">
         <div className="hof-kicker center">All-time series</div>
-        <div className="riv-helmets"><div><HelmetSvg initials={initialsOf([a])} /><b>{personName(a)}</b></div><span className="riv-vs">VS</span><div><HelmetSvg initials={initialsOf([b])} flip light /><b>{personName(b)}</b></div></div>
+        <div className="riv-helmets"><div><RivalMark id={a as PersonId} /><b>{personName(a)}</b></div><span className="riv-vs">VS</span><div><RivalMark id={b as PersonId} /><b>{personName(b)}</b></div></div>
         <div className="riv-score">{s.aw} – {s.bw}{s.t ? ` – ${s.t}` : ''}</div>
         <div className="center small">{s.games} game{s.games === 1 ? '' : 's'}{s.playoff ? ` · ${s.playoff} playoff meeting${s.playoff > 1 ? 's' : ''}` : ''}{s.close ? ` · ${s.close} decided by under 8` : ''}</div>
         <div className="center"><Link className="hof-btn" to={h2hLink([a], [b])}>View all meetings ›</Link></div>
