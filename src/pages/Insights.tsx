@@ -1,3 +1,4 @@
+import { formerOk } from '../lib/former';
 import { PlayerBomb } from '../components/TimeBombs';
 import { liveParams } from '../lib/query';
 import { AwardRace } from '../components/AwardRace';
@@ -9,6 +10,8 @@ import { PlayerCareer } from './PlayerCareer';
 import { awardStories, playerStories, statPlayerStories } from '../lib/stories';
 import { PlayerSplits } from './Splits';
 import { colsFor, liveCols, showStat } from '../lib/posStats';
+import { nflSeason, rankTone } from '../lib/playerNfl';
+import { NflTeamCard } from './PlayerNflTeam';
 import { PlayerCell, PLink, EmbedCtx, useParamKey } from '../components/nav';
 import { tradeLenses, IMMEDIATE_WEEKS, type TradeEval } from '../lib/tradeLenses';
 import { Related } from '../components/nav';
@@ -20,6 +23,7 @@ import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom';
 import { Link, useSearchParams, useParams } from 'react-router-dom';
 import { useValues } from './valueData';
+import { useAwardExtras } from './awardExtras';
 import { MarketNote, TierBadge } from './ValuesPage';
 import { useValueHistory } from '../lib/snapshots';
 import { MODEL } from '../lib/valuation';
@@ -143,7 +147,7 @@ export function Moves() {
           <option value="moves">All manager moves</option><option value="trade">Trades</option><option value="waiver">Waiver claims</option><option value="free_agent">Free agents</option><option value="commissioner">Commissioner moves</option><option value="draft">Draft picks</option><option value="import">Roster imports (Jul 5, 2022)</option><option value="admin_pick">Administrative pick changes</option><option value="everything">Everything</option>
         </select>
         <select aria-label="Season" value={season} onChange={(e) => setP('season', e.target.value, 'all')}><option value="all">All years</option>{all.data?.seasons.map((s) => <option key={s.season}>{s.season}</option>)}</select>
-        <select aria-label="Owner" value={owner} onChange={(e) => setP('owner', e.target.value, 'all')}><option value="all">Everyone</option>{peopleSorted().map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}</select>
+        <select aria-label="Owner" value={owner} onChange={(e) => setP('owner', e.target.value, 'all')}><option value="all">Everyone</option>{peopleSorted().filter((p) => formerOk(p, owner)).map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}</select>
         <label className="chip" style={{ gap: 6 }}><input type="checkbox" checked={showVal} onChange={(e) => { const n = liveParams(sp); if (e.target.checked) n.set(K('val'), '1'); else { n.delete(K('val')); if (sort === 'value') n.delete(K('sort')); } setSp(n, { replace: true }); }} /> Show values</label>
       </div>
       <Missing m={moves.data} />
@@ -258,7 +262,7 @@ export function Trades() {
       <div className="chips filters" style={{ alignItems: 'center' }}>
         <input type="search" aria-label="Search player, manager or team" placeholder="Search player, manager or team" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: '1 1 200px' }} />
         <select aria-label="Season" value={season} onChange={(e) => setP('season', e.target.value, 'all')}><option value="all">All years</option>{all.data?.seasons.map((x) => <option key={x.season}>{x.season}</option>)}</select>
-        <select aria-label="Owner" value={owner} onChange={(e) => setP('owner', e.target.value, 'all')}><option value="all">Everyone</option>{peopleSorted().map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}</select>
+        <select aria-label="Owner" value={owner} onChange={(e) => setP('owner', e.target.value, 'all')}><option value="all">Everyone</option>{peopleSorted().filter((p) => formerOk(p, owner)).map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}</select>
         <select aria-label="Teams in the trade" value={size} onChange={(e) => setP('size', e.target.value, 'all')}><option value="all">Any size</option><option value="2">Two-team</option><option value="3">Three or more teams</option></select>
       </div>
       <div className="sortbar" role="tablist" aria-label="Sort trades">
@@ -481,7 +485,7 @@ const AWARD_RULE: Record<string, string> = {
 const PLAYER_TABS: PTab[] = [
   { id: 'overview', title: 'Overview', parts: [{ id: 'overview', title: 'Overview' }] },
   { id: 'career', title: 'GLDL career', split: true, parts: [{ id: 'seasons', title: 'Seasons', also: ['hurt'] }, { id: 'history', title: 'Every move', also: ['trades'] }, { id: 'roi', title: 'What each team got', also: ['regret'] }, { id: 'rivals', title: 'Against managers', also: ['nemesis'] }] },
-  { id: 'stats', title: 'Stats', split: true, parts: [{ id: 'gamelog', title: 'Game log' }, { id: 'compare', title: 'Seasons compared' }, { id: 'splits', title: 'Splits' }, { id: 'boom', title: 'Boom or bust' }] },
+  { id: 'stats', title: 'Stats', split: true, parts: [{ id: 'gamelog', title: 'Game log' }, { id: 'compare', title: 'Seasons compared' }, { id: 'splits', title: 'Splits' }, { id: 'boom', title: 'Boom or bust' }, { id: 'nflteam', title: 'NFL team' }] },
   { id: 'value', title: 'Dynasty', parts: [{ id: 'dynasty', title: 'Value and outlook' }, { id: 'deals', title: 'His market' }] },
 ];
 const PLAYER_ALIAS = { impact: 'seasons', lineups: 'seasons' };
@@ -558,6 +562,7 @@ export function PlayerPage() {
       </JSection>
       <JSection id="splits" cap={720} capWhat="splits" title="Splits"><div className="p-pane"><PlayerSplits pid={pid} /></div></JSection>
       <JSection id="boom" cap={800} capWhat="Show the full boom-or-bust breakdown" title="Boom or bust"><div className="p-pane"><BoomCard pid={pid} /></div></JSection>
+      <JSection id="nflteam" title={`${W.His} NFL team`}><div className="p-pane"><NflTeamCard pid={pid} /></div></JSection>
       <JSection id="dynasty" cap={800} capWhat="Show the full dynasty outlook" title="Value and outlook" eager><PlayerBomb pid={pid} /><div className="p-pane"><ValueLine pid={pid} events={moves.data?.events} all={all.data} /><RatingsCard pid={pid} /><DynastyOutlook pid={pid} p={p} /><ValueCards pid={pid} /></div></JSection>
       <JSection id="deals" title={`${W.His} market`}><div className="p-pane"><PlayerDeals pid={pid} owner={owner} /></div></JSection>
       </PageTabs>
@@ -739,15 +744,16 @@ function FiveSeasons({ pid }: { pid: string }) {
   const last = cur ? Number(cur.season) : null;
   const seasons = last ? [last - 4, last - 3, last - 2, last - 1, last].map(String) : [];
   const stats = useAfter(current, last, async () => {
-    const got = await Promise.all(seasons.map((x) => sleeper.seasonStats(x).then((r) => r.data.find((l) => l.player_id === pid)).catch(() => null)));
-    return seasons.map((x, i) => ({ season: x, line: got[i] }));
+    const sc = current.data?.league.scoring_settings ?? {};
+    const got = await Promise.all(seasons.map((x) => sleeper.seasonStats(x).then((r) => { const pos = new Map(r.data.map((l) => [l.player_id, l.player?.position])); return { line: r.data.find((l) => l.player_id === pid), fin: nflSeason(x, r.data, pid, (id) => pos.get(id), sc) }; }).catch(() => null)));
+    return seasons.map((x, i) => ({ season: x, line: got[i] === null ? null : got[i]!.line, fin: got[i]?.fin ?? null }));
   }, [pid, seasons.join(',')]);
   if (!cur) return null;
   const scoring = cur.league.scoring_settings ?? {};
   const rows = (stats.data ?? []).map((r) => {
     const gp = r.line?.stats?.gp ?? 0;
     const pts = r.line && gp > 0 ? fantasyPoints(r.line.stats, scoring) : null;
-    return { season: r.season, gp, pts, ppg: pts != null && gp ? pts / gp : null, failed: r.line === null, st: r.line?.stats ?? null };
+    return { season: r.season, gp, pts, ppg: pts != null && gp ? pts / gp : null, failed: r.line === null, st: r.line?.stats ?? null, team: r.line?.team ?? null, fin: r.fin };
   });
   const max = Math.max(1, ...rows.map((r) => r.ppg ?? 0));
   const posOf = (stats.data ?? []).map((r) => r.line?.player?.position).find(Boolean) ?? '';
@@ -770,10 +776,10 @@ function FiveSeasons({ pid }: { pid: string }) {
             })}
           </svg>
           <div className="tbl-wrap"><table className="tbl">
-            <thead><tr><th>Season</th><th className="num">PPG</th><th className="num">Games</th><th className="num">Points</th>{cols.map((c) => <th key={c.key} className="num" title={c.info}>{c.label}</th>)}</tr></thead>
-            <tbody>{[...rows].reverse().map((r) => <tr key={r.season}><td className="mono">{r.season}</td><td className="num"><b>{r.ppg != null ? num(r.ppg) : '—'}</b></td><td className="num">{r.gp || '—'}</td><td className="num">{r.pts != null ? num(r.pts) : '—'}</td>{cols.map((c) => <td key={c.key} className="num">{r.st ? showStat(c, r.st) : '—'}</td>)}</tr>)}</tbody>
+            <thead><tr><th>Season</th><th>Team</th><th className="num" title="Where he finished at his position in total GLDL points">{posOf} finish</th><th className="num">PPG</th><th className="num">Games</th><th className="num">Points</th>{cols.map((c) => <th key={c.key} className="num" title={c.info}>{c.label}</th>)}</tr></thead>
+            <tbody>{[...rows].reverse().map((r) => <tr key={r.season}><td className="mono">{r.season}</td><td>{(r.gp && r.team) || '—'}</td><td className="num">{r.fin?.rank ? <span className={`hc ${rankTone(r.fin.rank, posOf)}`} title={`Of ${r.fin.of} who scored`}>{posOf}{r.fin.rank}</span> : '—'}</td><td className="num"><b>{r.ppg != null ? num(r.ppg) : '—'}</b></td><td className="num">{r.gp || '—'}</td><td className="num">{r.pts != null ? num(r.pts) : '—'}</td>{cols.map((c) => <td key={c.key} className="num">{r.st ? showStat(c, r.st) : '—'}</td>)}</tr>)}</tbody>
           </table></div>
-          <p className="muted" style={{ fontSize: 12, margin: '4px 0 0' }}>From Sleeper’s season stat lines, every season by today’s GLDL scoring so they compare fairly. — means no games that season (or Sleeper had no line{rows.some((r) => r.failed) ? '; some seasons didn’t load' : ''}).</p>
+          <p className="muted" style={{ fontSize: 12, margin: '4px 0 0' }}>From Sleeper’s season stat lines, every season by today’s GLDL scoring so they compare fairly. Finish is his rank in total points among everyone at his position that season; Team is the one he ended the season on. — means no games that season (or Sleeper had no line{rows.some((r) => r.failed) ? '; some seasons didn’t load' : ''}).</p>
         </>
       )}
     </section>
@@ -1134,6 +1140,8 @@ export function AwardsPanel({ presentable, season: pageSeason }: { presentable?:
   const nflSeason = nfl.data?.league_season ?? nfl.data?.season;
   const [sel, setSel] = useState<string>();
   const [show, setShow] = useState<number | null>(null), [five, setFive] = useState(false);
+  // asked for before the early return below, with the same season the page settles on
+  const X = useAwardExtras((pageSeason && all.data?.seasons.some((s) => s.season === pageSeason) ? pageSeason : null) ?? sel ?? all.data?.seasons[0]?.season ?? '');
   if (!all.data) return <section className="card pad"><h3>Award leaders (B2)</h3><div className="empty">Loads from Sleeper.</div></section>;
   const season = (pageSeason && all.data.seasons.some((s) => s.season === pageSeason) ? pageSeason : null) ?? sel ?? all.data.seasons[0].season;
   const sd = all.data.seasons.find((s) => s.season === season)!;
@@ -1148,7 +1156,7 @@ export function AwardsPanel({ presentable, season: pageSeason }: { presentable?:
   const teamName = (r: number) => { const t = sd.teams.find((x) => x.rosterId === r); return t ? teamPeopleLabel(t.people) : `Roster ${r}`; };
   // award lists link each team to that season's team page
   const teamLink = (r: number) => <Link to={`/team/${season}/${r}`} style={{ color: 'inherit' }}>{teamName(r)}</Link>;
-  const aw = seasonAwards({ season, sd, prev, games: all.data.games, regW, wr: moves.data?.wr ?? [], events: moves.data?.events ?? [], hasPP, isRookie: (pid) => isRookie(players.data?.[pid], season, nflSeason) });
+  const aw = seasonAwards({ season, sd, prev, games: all.data.games, regW, wr: moves.data?.wr ?? [], events: moves.data?.events ?? [], hasPP, isRookie: (pid) => isRookie(players.data?.[pid], season, nflSeason), posOf: X.posOf, tradeValue: X.tradeValue });
   // End-of-season projection while games remain: each player's points per week he's been on a GLDL roster, over
   // the full regular season; team totals scale by games left. Labeled as projections.
   const remain = live ? Math.max(0, regW - lastWk) : 0;
@@ -1167,7 +1175,7 @@ export function AwardsPanel({ presentable, season: pageSeason }: { presentable?:
     ['Manager of the Year', list(aw.moty, (x) => <People ids={x.t.people} />, (x, f) => `${f(x.pf)} PF`, remain > 0 ? (x) => `pace ~${Math.round(teamProj(x.pf))}` : undefined)],
     ['Most Improved Team', aw.improved.length ? list(aw.improved, (x) => <People ids={x.t.people} />, (x) => `${sgn(x.dw, String(x.dw))} W, ${sgn(x.dpf, f2(x.dpf))} PF`) : na('no prior season to compare'), true],
     ['Unluckiest Team', list(aw.unlucky, (x) => <People ids={x.t.people} />, (x, f) => `${f(x.pa)} PA`, remain > 0 ? (x) => `pace ~${Math.round(teamProj(x.pa))}` : undefined)],
-    ['Trade Maker', moves.data ? (aw.tradeMaker.length ? list(aw.tradeMaker, (x) => teamLink(x.rosterId), (x) => `${x.trades} trade${x.trades === 1 ? '' : 's'}`) : na('no trades recorded')) : na('needs transactions')],
+    ['Trade Maker', moves.data ? (aw.tradeMaker.length ? list(aw.tradeMaker, (x) => teamLink(x.rosterId), (x) => `${x.trades} trade${x.trades === 1 ? '' : 's'}`, (x) => (x.value != null ? `${Math.round(x.value).toLocaleString()} in value moved` : null)) : na('no trades recorded')) : na('needs transactions')],
     ['Free Agent Acquisition', aw.freeAgent.length ? list(aw.freeAgent, (x) => <>{pl(x.pid)} <span className="muted">for {teamLink(x.team)}</span></>, (x, f) => f(x.pts)) : na('needs transactions and player points'), true],
     ['Rookie of the Year', aw.rookie.length ? list(aw.rookie, (x) => <>{pl(x.pid)} <span className="muted">({teamLink(x.team)})</span></>, (x, f) => f(x.pts)) : aw.rookiePicks === 0 && hasPP && players.data ? na('no first-year NFL players were drafted this season') : na('needs draft and player points'), true],
     ['Playoff MVP', aw.playoffMvp.length ? list(aw.playoffMvp, (x) => <>{pl(x.pid)} <span className="muted">({teamLink(x.team)})</span></>, (x, f) => f(x.pts)) : na('needs playoff player points')],

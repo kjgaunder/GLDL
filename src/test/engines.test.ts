@@ -114,7 +114,7 @@ describe('trades judged six ways', () => {
       [3, [...roster('c', 0.5, 23), P('vet', 'QB', 4000, 19, 31), P('kid1', 'QB', 2500, 14, 23), P('kid2', 'QB', 2400, 14, 24), Pk(2027, 1, 3, 3500), Pk(2028, 1, 3, 3000)]], [4, roster('d', 0.8, 27)]]), L0);
     const { trios } = findTrios(W, 1, { aim: 'win', pos: ['RB'] }, nm), r = trios.find((x) => x.t.id === 'player:target')!; expect(r).toBeTruthy(); expect([r.a, r.b]).toEqual([2, 3]);
     expect(r.x.every((q) => at(W, 1, q.id))).toBe(true); expect(r.y.every((q) => at(W, 3, q.id))).toBe(true); expect(at(W, 2, r.t.id)).toBeTruthy(); expect(Math.min(r.aSide.feas.level, r.bSide.feas.level)).toBeGreaterThanOrEqual(2); expect(r.mine.myPpg).toBeGreaterThan(1);
-    const n = playTrio(W, r, 1), ids = (L: typeof W) => [...L.teams.values()].flatMap((t) => t.list.map((q) => q.id)).sort(); expect(ids(n)).toEqual(ids(W)); expect(at(n, 1, r.t.id)).toBeTruthy(); expect(r.y.every((q) => at(n, 2, q.id))).toBe(true); expect(r.x.every((q) => at(n, 3, q.id))).toBe(true);
+    const n = playTrio(W, r, 1), ids = (L: typeof W) => [...L.teams.values()].flatMap((t) => t.list.map((q) => q.id)).sort(); expect(ids(n)).toEqual(ids(W)); expect(at(n, 1, r.t.id)).toBeTruthy(); expect(r.z.every((q) => at(n, 2, q.id))).toBe(true); expect(r.y.every((q) => at(n, 2, q.id))).toBe(true); expect(r.x.every((q) => at(n, 3, q.id))).toBe(true);
     // the same league where the owner of the back simply wants my first: no third team needed
     const E = readLeague(new Map([[1, W.teams.get(1)!.list], [3, W.teams.get(2)!.list], [2, W.teams.get(4)!.list], [4, [...roster('c', 0.5, 23), P('back', 'RB', 4000, 15, 27), Pk(2028, 1, 3, 3000)]]]), L0); expect(findTrios(E, 1, { aim: 'win', pos: ['RB'] }, nm).trios.some((x) => x.t.id === 'player:back')).toBe(false);
   });
@@ -173,4 +173,12 @@ describe('the best stand-in for an injured player', () => {
     expect(standIn(list, [spell({})], pos)).toEqual({ pid: 'new', out: 'star', from: 3, starts: 2, pts: 27, share: 0.68 }); // not the old bench back, the quarterback, or a week 6 pickup
   });
   it('nobody without a real absence to fill', () => { expect(standIn(list, [spell({ starts: 0 })], pos)).toBeUndefined(); expect(standIn(list, [spell({ from: 1 })], pos)).toBeUndefined(); });
+});
+
+describe('three-team trades that are not a circle (4.3)', () => {
+  it('the calculator link sends the extra piece straight to the owner, and leaves a plain loop as it was', async () => {
+    const { trioLink } = await import('../lib/tradeLinks');
+    expect(trioLink(1, 2, 3, 'player:t', ['player:y'], ['player:x'], ['player:z'])).toContain('player:t~1,player:y~2,player:x~3,player:z~2');
+    expect(trioLink(1, 2, 3, 'player:t', ['player:y'], ['player:x'])).toMatch(/m=player:t~1,player:y~2,player:x~3$/);
+  });
 });

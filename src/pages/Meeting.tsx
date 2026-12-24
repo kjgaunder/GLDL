@@ -1,8 +1,11 @@
 import { liveParams } from '../lib/query';
-import { useContext, useState } from 'react';
+import { createContext, useContext, useMemo, useRef, useState } from 'react';
 import { EmbedCtx } from '../components/nav';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api, backendReady, type PunishmentState } from '../lib/backend';
+import { api as realApi, backendReady as realReady, teamIdFor, type PunishmentState } from '../lib/backend';
+import * as PM from '../lib/practiceMeeting';
+import { personName, teamPeopleLabel } from '../lib/model';
+import { Skeleton } from '../components/kit';
 import { ExpectedFromLeague } from './ExpectedOpponents';
 import { useAuth } from '../lib/auth';
 import { useAsync } from '../lib/hooks';
@@ -29,27 +32,98 @@ const STAGE_HELP: Record<string, { what: string; you: string; time?: string }> =
 
 const STAGES = [['agenda', 'Agenda'], ['awards', 'Awards'], ['punishment', 'Punishment'], ['proposals', 'Proposals'], ['voting', 'Voting'], ['results', 'Results'], ['draft', 'Draft'], ['schedule', 'Schedule']] as const;
 
+/** The database calls meeting mode makes. The real night uses the league's database; a practice run swaps in a copy
+ *  that lives on this device only (lib/practiceMeeting), so the same screens can be rehearsed without touching anything. */
+type MApi = Pick<typeof realApi, 'meeting' | 'setMeeting' | 'proposals' | 'ballots' | 'punishment' | 'vote' | 'punishmentVote' | 'revealPunishments' | 'startPunishment' | 'advancePunishment' | 'maddenWinner' | 'schedule' | 'revealWeeks'>
+  & { openBallot?: (id: string) => Promise<unknown>; closeBallot?: (id: string) => Promise<unknown> };
+const MCtx = createContext<{ api: MApi; ready: boolean; official: boolean | null; tick: number; practice: boolean }>({ api: realApi, ready: realReady, official: null, tick: 0, practice: false });
+const useM = () => useContext(MCtx);
+/** An official on the real night; always one in a practice run. */
+function useOfficial() { const c = useM(), { official } = useAuth(); return c.official ?? !!official; }
+
 export default function Meeting() {
+  const [sp] = useSearchParams();
+  return sp.get('practice') === '1' ? <PracticeMeeting /> : <RealMeeting />;
+}
+
+function RealMeeting() {
   const season = useUpcomingSeason();
-  const { member, official } = useAuth();
+  const { member } = useAuth();
+  const [sp, setSp] = useSearchParams();
+  if (!realReady) return <><Head season={season} /><NotConnected what="Meeting mode" /><PracticeLink sp={sp} setSp={setSp} /></>;
+  if (!member) return <><Head season={season} /><div className="notice info">Meeting mode is for the league’s managers. <SignInLink />.</div></>;
+  return <MeetingView season={season} extra={<button className="chip" onClick={() => { const n = liveParams(sp); n.set('practice', '1'); setSp(n); }}>Practice run</button>} />;
+}
+function PracticeLink({ sp, setSp }: { sp: URLSearchParams; setSp: (n: URLSearchParams) => void }) {
+  return <p className="small"><button className="chip" onClick={() => { const n = liveParams(sp); n.set('practice', '1'); setSp(n); }}>Open a practice run</button> It runs on this device only and needs no connection to the league database.</p>;
+}
+
+/** A rehearsal: the same eight stages on a copy that lives on this device. You are the official, and you can vote as
+ *  any manager, so every step of the night can be tried, voting included, without changing anything real. */
+function PracticeMeeting() {
+  const { current } = useLeague();
+  const teams = useMemo<PM.PracticeTeam[]>(() => (current.data?.teams ?? []).map((t) => ({ id: teamIdFor(t.people), label: teamPeopleLabel(t.people), people: t.people.map((p) => ({ id: p, name: personName(p) })) })), [current.data]);
+  if (!teams.length) return <Skeleton rows={4} h={60} />;
+  return <PracticeRun teams={teams} />;
+}
+function PracticeRun({ teams }: { teams: PM.PracticeTeam[] }) {
+  const [sp, setSp] = useSearchParams();
+  const [s, setS] = useState(() => PM.loadPractice(teams)), ref = useRef(s), [tick, setTick] = useState(0);
+  const run = (fn: (x: PM.PracticeState) => PM.PracticeState) => { try { const n = fn(ref.current); ref.current = n; PM.savePractice(n); setS(n); setTick((t) => t + 1); return Promise.resolve(); } catch (e) { return Promise.reject(e as Error); } };
+  const api = useMemo(() => ({
+    meeting: () => Promise.resolve([PM.meetingRow(ref.current)]),
+    setMeeting: (_season: string, _active: boolean | null, stage: string | null) => run((x) => PM.setStage(x, stage ?? x.stage)),
+    proposals: () => Promise.resolve(PM.proposalRows(ref.current)),
+    ballots: () => Promise.resolve(PM.ballotRows(ref.current, teams)),
+    punishment: () => Promise.resolve(PM.punishmentRow(ref.current)),
+    vote: (id: string, choice: 'a' | 'b') => run((x) => PM.castVote(x, teams, id, choice)),
+    punishmentVote: (_season: string, ids: string[]) => run((x) => PM.castPunishment(x, ids)),
+    revealPunishments: () => run(PM.revealPunishments),
+    startPunishment: () => run(PM.startRound1),
+    advancePunishment: () => run((x) => PM.advancePunishment(x)),
+    maddenWinner: (_season: string, id: string) => run((x) => PM.maddenWinner(x, id)),
+    schedule: () => Promise.resolve(PM.scheduleRow(ref.current)),
+    revealWeeks: (_season: string, n: number) => run((x) => PM.revealWeeks(x, n)),
+    openBallot: (id: string) => run((x) => PM.setBallot(x, id, 'open')),
+    closeBallot: (id: string) => run((x) => PM.closeBallot(x, id)),
+  }) as unknown as MApi, [teams]); // eslint-disable-line react-hooks/exhaustive-deps
+  const me = teams.find((t) => t.people.some((p) => p.id === s.as));
+  const leave = () => { const n = liveParams(sp); n.delete('practice'); setSp(n); };
+  return (
+    <MCtx.Provider value={{ api, ready: true, official: true, tick, practice: true }}>
+      <div className="practice-bar card pad" role="region" aria-label="Practice run">
+        <div className="row-between"><b>Practice run</b><span className="chips"><button className="chip" onClick={() => void run(() => PM.newPractice(teams))}>Start over</button><button className="chip" onClick={leave}>Leave practice</button></span></div>
+        <p className="small" style={{ margin: '4px 0 8px' }}>Nothing here touches the league. No real vote, punishment round, schedule or stage changes, and nobody else sees it. Every proposal and the schedule are stand-ins.</p>
+        <div className="chips" style={{ alignItems: 'center' }}>
+          <label className="small" htmlFor="pm-as">Voting as</label>
+          <select id="pm-as" value={s.as} onChange={(e) => void run((x) => PM.voteAs(x, e.target.value))}>{teams.flatMap((t) => t.people.map((p) => <option key={p.id} value={p.id}>{p.name}{t.people.length > 1 ? ` (shares a team vote)` : ''}</option>))}</select>
+          <button className="chip" onClick={() => void run((x) => PM.fillRest(x, teams))}>Everyone else votes at random</button>
+        </div>
+        {me && me.people.length > 1 && <p className="small muted" style={{ margin: '6px 0 0' }}>{me.label} share one team vote on rules, and each gets his own vote on the punishment.</p>}
+      </div>
+      <MeetingView season="practice" />
+    </MCtx.Provider>
+  );
+}
+
+function MeetingView({ season, extra }: { season: string; extra?: React.ReactNode }) {
+  const { api, tick, practice } = useM(), official = useOfficial();
   const [sp, setSp] = useSearchParams();
   const display = sp.get('display') === '1';
   const embedded = !!useContext(EmbedCtx);
   const live = { visibleMs: 3000, hiddenMs: 30000 };
-  const m = useAsync(() => (backendReady && member ? api.meeting(season).then((r) => r[0] ?? null) : Promise.resolve(null)), [season, member?.id], live);
+  const m = useAsync(() => api.meeting(season).then((r) => r[0] ?? null), [season, tick, api], live);
   const stage = m.data?.stage ?? 'agenda';
   const [err, setErr] = useState<string>();
   const act = (p: Promise<unknown>) => p.then(() => m.refresh(true)).catch((e) => setErr((e as Error).message));
-  if (!backendReady) return <><Head season={season} /><NotConnected what="Meeting mode" /></>;
-  if (!member) return <><Head season={season} /><div className="notice info">Meeting mode is for the league’s managers. <SignInLink />.</div></>;
-  const toggle = <button className="chip" onClick={() => { const n = liveParams(sp); if (display) n.delete('display'); else n.set('display', '1'); setSp(n); }}>{display ? 'Phone view' : 'Shared display'}</button>;
+  const toggle = <><button className="chip" onClick={() => { const n = liveParams(sp); if (display) n.delete('display'); else n.set('display', '1'); setSp(n); }}>{display ? 'Phone view' : 'Shared display'}</button>{extra}</>;
   return (
     <div className={display ? 'display-mode' : ''}>
       {/* on the Annual meeting page the head is hidden, so the shared-display switch sits above the stages */}
       {embedded ? <div className="chips" style={{ justifyContent: 'flex-end', marginBottom: 8 }}>{toggle}</div> : <Head season={season}>{toggle}</Head>}
-      <MeetingStepper stage={stage} official={!!official} go={(k) => act(api.setMeeting(season, true, k, null))} />
+      <MeetingStepper stage={stage} official={official} go={(k) => act(api.setMeeting(season, true, k, null))} />
       {!official && <div className="status" style={{ marginBottom: 8 }}>Following the officials’ screen. Updates every few seconds.</div>}
-      {err && <div className="notice" role="alert">{err}</div>}
+      {err && <div className="notice" role="alert">{err} <button className="linkish" onClick={() => setErr(undefined)}>Dismiss</button></div>}
       {stage === 'agenda' && <><AgendaBuilder season={season} /><Agenda /><ExpectedFromLeague /></>}
       {stage === 'awards' && <AwardsPanel presentable />}
       {stage === 'punishment' && <PunishmentStage season={season} onError={setErr} />}
@@ -57,6 +131,7 @@ export default function Meeting() {
       {(stage === 'voting' || stage === 'results') && <VotingStage season={season} results={stage === 'results'} />}
       {stage === 'draft' && <DraftStage />}
       {stage === 'schedule' && <ScheduleStage season={season} onError={setErr} />}
+      {practice && stage === 'schedule' && <p className="muted small">This is a stand-in schedule (a plain round robin), not next season’s.</p>}
     </div>
   );
 }
@@ -89,15 +164,16 @@ function MeetingStepper({ stage, official, go }: { stage: string; official: bool
 }
 
 function Head({ season, children }: { season: string; children?: React.ReactNode }) {
-  return <div className="pagehead"><div><div className="eyebrow">Annual meeting · {season}</div><h1>Meeting mode</h1></div>{children}</div>;
+  return <div className="pagehead"><div><div className="eyebrow">Annual meeting · {season}</div><h1>{season === 'practice' ? 'Meeting mode: practice' : 'Meeting mode'}</h1></div><span className="chips">{children}</span></div>;
 }
 
 /** One agenda for the night, built from what's already in the app: rule proposals, open votes, awards,
  * punishment submissions, draft and schedule. Officials can tick items off and reorder; the list is kept on this device. */
 function AgendaBuilder({ season }: { season: string }) {
-  const props = useAsync(() => (backendReady ? api.proposals(season) : Promise.resolve([])), [season]);
-  const ballots = useAsync(() => (backendReady ? api.ballots(season) : Promise.resolve([])), [season]);
-  const pun = useAsync(() => (backendReady ? api.punishment(season) : Promise.resolve(null)), [season]);
+  const { api, ready: backendReady, tick } = useM();
+  const props = useAsync(() => (backendReady ? api.proposals(season) : Promise.resolve([])), [season, tick, api]);
+  const ballots = useAsync(() => (backendReady ? api.ballots(season) : Promise.resolve([])), [season, tick, api]);
+  const pun = useAsync(() => (backendReady ? api.punishment(season) : Promise.resolve(null)), [season, tick, api]);
   const rules = (props.data ?? []).filter((p) => p.kind === 'rule' && p.source === 'official');
   const waiting = (ballots.data ?? []).filter((b) => b.status !== 'closed');
   const punCount = pun.data?.proposals?.length ?? (props.data ?? []).filter((p) => p.kind === 'punishment').length;
@@ -143,7 +219,8 @@ function Agenda() {
 }
 
 function ProposalsStage({ season }: { season: string }) {
-  const list = useAsync(() => api.proposals(season), [season], { visibleMs: 5000 });
+  const { api, tick } = useM();
+  const list = useAsync(() => api.proposals(season), [season, tick, api], { visibleMs: 5000 });
   const rules = (list.data ?? []).filter((p) => p.kind === 'rule' && p.source === 'official');
   const [i, setI] = useState(0);
   const p = rules[i];
@@ -158,12 +235,18 @@ function ProposalsStage({ season }: { season: string }) {
 }
 
 function VotingStage({ season, results }: { season: string; results: boolean }) {
-  const b = useAsync(() => api.ballots(season), [season], { visibleMs: 3000 });
+  const { api, tick, practice } = useM();
+  const b = useAsync(() => api.ballots(season), [season, tick, api], { visibleMs: 3000 });
   const [err, setErr] = useState<string>();
   const list = (b.data ?? []).filter((x) => (results ? x.status === 'closed' : x.status === 'open' || x.status === 'advance'));
   return (
     <div className="grid">
       {err && <div className="notice">{err}</div>}
+      {practice && !results && (
+        <div className="card pad"><h3 style={{ marginTop: 0 }}>Official controls (practice)</h3><p className="small muted" style={{ marginTop: 0 }}>On the real night officials open and close votes from the official panel. Here they are on this screen. Close a vote, then go to Results.</p>
+          {(b.data ?? []).map((x) => <div key={x.id} className="ev"><div><div className="what">{x.title}</div><div className="muted small">{x.status === 'draft' ? 'Not open yet' : x.status === 'closed' ? 'Closed' : `Open · ${x.teams_voted} of 10 teams voted`}</div></div><span className="chips">{x.status === 'draft' && <button className="chip on" onClick={() => api.openBallot?.(x.id).then(() => b.refresh(true)).catch((e) => setErr((e as Error).message))}>Open vote</button>}{(x.status === 'open' || x.status === 'advance') && <button className="chip" onClick={() => api.closeBallot?.(x.id).then(() => b.refresh(true)).catch((e) => setErr((e as Error).message))}>Close vote</button>}</span></div>)}
+        </div>
+      )}
       {list.length ? list.map((x) => results ? <ResultCard key={x.id} b={x} /> : (
         <div key={x.id} className="card pad present">
           <h2 className="sent">{x.title}</h2>
@@ -177,8 +260,9 @@ function VotingStage({ season, results }: { season: string; results: boolean }) 
 }
 
 function PunishmentStage({ season, onError }: { season: string; onError: (e: string) => void }) {
-  const { official } = useAuth();
-  const s = useAsync(() => api.punishment(season), [season], { visibleMs: 3000 });
+  const { api, tick } = useM();
+  const official = useOfficial();
+  const s = useAsync(() => api.punishment(season), [season, tick, api], { visibleMs: 3000 });
   const st: PunishmentState | null | undefined = s.data;
   const [sel, setSel] = useState<string[]>([]);
   const act = (p: Promise<unknown>) => p.then(() => { setSel([]); s.refresh(true); }).catch((e) => onError((e as Error).message));
@@ -244,9 +328,10 @@ function DraftStage() {
 }
 
 function ScheduleStage({ season, onError }: { season: string; onError: (e: string) => void }) {
-  const { official } = useAuth();
+  const { api, tick } = useM();
+  const official = useOfficial();
   const { current } = useLeague();
-  const s = useAsync(() => api.schedule(season), [season], { visibleMs: 3000 });
+  const s = useAsync(() => api.schedule(season), [season, tick, api], { visibleMs: 3000 });
   const label = (id: string) => (current.data ? teamLabelById(current.data.teams, id) : id);
   const weeks = s.data?.weeks ?? [];
   const revealed = s.data?.revealed_weeks ?? 0;

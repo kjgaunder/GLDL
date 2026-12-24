@@ -1,5 +1,6 @@
 // The eight B2 season awards, ranked (top 5 each, ties kept). Every award except Playoff MVP and Trade Maker
 // counts the regular season only: playoff and consolation weeks never add to a player's or team's total.
+import { isKDef } from './kdef';
 import type { Game, SeasonData } from './model';
 import { production, type MoveEvent, type WeekRoster } from './moves';
 import { ranked } from './ties';
@@ -26,8 +27,15 @@ export interface PlayerAward { pid: string; pts: number; team: number }
 export interface AwardInput {
   season: string; sd: SeasonData; prev?: SeasonData; games: Game[]; regW: number;
   wr: WeekRoster[]; events: MoveEvent[]; hasPP: boolean; isRookie: (pid: string) => boolean; n?: number;
+  /** A player's position, so kickers and defenses can be left out of Free Agent Acquisition. */
+  posOf?: (pid: string) => string | undefined;
+  /** Today's trade value of a player or pick: the Trade Maker tie-breaker. Leave it out and ties stay ties. */
+  tradeValue?: (asset: string) => number | null;
 }
-export function seasonAwards({ season, sd, prev, games, regW, wr, events, hasPP, isRookie, n = 5 }: AwardInput) {
+/** Kickers and defenses don't count for Free Agent Acquisition (league member's call, Dec 2026): any one you pick up
+ *  is all but guaranteed points. A Sleeper defense's id is its team code, so it is caught even with no position. */
+export const faEligible = (pid: string, pos?: string) => !isKDef(pid, pos);
+export function seasonAwards({ season, sd, prev, games, regW, wr, events, hasPP, isRookie, posOf, tradeValue, n = 5 }: AwardInput) {
   const sw = wr.filter((w) => w.season === season);
   const players = (keep: (w: WeekRoster) => boolean) => {
     const m = new Map<string, { pts: number; by: Map<number, number> }>();
@@ -49,12 +57,17 @@ export function seasonAwards({ season, sd, prev, games, regW, wr, events, hasPP,
   // wins first, then points: a points gap can never outrank a whole win
   const improved = ranked(imp, (x) => x.dw * 1e6 + x.dpf, n);
 
-  const tc = new Map<number, number>();
-  events.filter((e) => e.season === season && e.kind === 'trade').forEach((e) => new Set(e.legs.flatMap((l) => [l.from, l.to]).filter((x): x is number => x != null)).forEach((r) => tc.set(r, (tc.get(r) ?? 0) + 1)));
-  const tradeMaker = ranked([...tc].map(([rosterId, trades]) => ({ rosterId, trades })), (x) => x.trades, n);
+  // Trade Maker: the number of trades decides it. Teams level on trades are split by the value that changed hands in
+  // them (everything the team sent and got, at today's trade values): a whole trade always outranks any amount of value.
+  const tc = new Map<number, number>(), tv = new Map<number, number>();
+  events.filter((e) => e.season === season && e.kind === 'trade').forEach((e) => {
+    new Set(e.legs.flatMap((l) => [l.from, l.to]).filter((x): x is number => x != null)).forEach((r) => tc.set(r, (tc.get(r) ?? 0) + 1));
+    if (tradeValue) for (const l of e.legs) { const v = tradeValue(l.asset) ?? 0; for (const r of [l.from, l.to]) if (r != null) tv.set(r, (tv.get(r) ?? 0) + v); }
+  });
+  const tradeMaker = ranked([...tc].map(([rosterId, trades]) => ({ rosterId, trades, value: tradeValue ? Math.round(tv.get(rosterId) ?? 0) : null })), (x) => x.trades * 1e9 + (x.value ?? 0), n);
 
   const until = { season, leg: regW, ts: 0 };
-  const adds = events.filter((e) => e.season === season && (e.kind === 'waiver' || e.kind === 'free_agent') && e.leg <= regW).flatMap((e) => e.legs.filter((l) => l.to != null && l.from == null && l.asset.startsWith('player:')).map((l) => ({ e, pid: l.asset.slice(7), team: l.to! })));
+  const adds = events.filter((e) => e.season === season && (e.kind === 'waiver' || e.kind === 'free_agent') && e.leg <= regW).flatMap((e) => e.legs.filter((l) => l.to != null && l.from == null && l.asset.startsWith('player:')).map((l) => ({ e, pid: l.asset.slice(7), team: l.to! }))).filter((x) => faEligible(x.pid, posOf?.(x.pid)));
   // league formula (Dec 2026): starting-lineup points through the regular season
   const freeAgent = hasPP ? ranked(adds.map((x) => ({ ...x, pts: production(wr, x.pid, x.team, x.e, until).started })), (x) => x.pts, n) : [];
   const rookiePicks = events.filter((e) => e.kind === 'draft' && e.season === season && e.legs[0]?.to != null && isRookie(e.legs[0].asset.slice(7)));

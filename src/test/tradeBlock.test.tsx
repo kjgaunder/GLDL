@@ -22,7 +22,7 @@ const ok = <T,>(data: T) => ({ data, loading: false, refresh: () => {}, updatedA
 const POS: Record<string, string> = { p1: 'QB', p2: 'RB', p3: 'WR', p4: 'TE', p5: 'WR', p6: 'RB', p7: 'QB', p8: 'WR' };
 const vals = new Map<string, PVal>(Object.entries(POS).map(([pid, pos], i) => [pid, { pid, pos, value: 8000 - i * 500, rookie: false } as PVal]));
 const players = Object.fromEntries(Object.entries(POS).map(([pid, pos]) => [pid, { player_id: pid, full_name: `Player ${pid.toUpperCase()}`, position: pos, team: 'DET' }]));
-const state: { rows: TradeBlockRow[]; calls: unknown[][] } = { rows: [], calls: [] };
+const state: { rows: TradeBlockRow[]; calls: unknown[][]; /** the database before update 9 */ old?: boolean } = { rows: [], calls: [] };
 
 vi.mock('../lib/fixtures', async () => ({ ...(await vi.importActual<typeof import('../lib/fixtures')>('../lib/fixtures')), isFixtureMode: () => false }));
 vi.mock('../lib/context', () => ({ useLeague: () => ({ current: ok(season), games: ok({ games: [], raw: {}, regularWeeks: 14 }), nfl: ok({ week: 16, season: '2026', season_type: 'regular' }) }) }));
@@ -32,8 +32,9 @@ vi.mock('../lib/backend', async () => {
   const actual = await vi.importActual<typeof import('../lib/backend')>('../lib/backend');
   return { ...actual, backendReady: true, api: {
     tradeBlocks: () => Promise.resolve(state.rows),
-    setTradeBlock: (...args: unknown[]) => { state.calls.push(args); const [offering, wants, picks, note] = args as [string[], string[], boolean, string | null];
-      state.rows = [...state.rows.filter((r) => r.team_id !== 'kyle-gaunder'), ...(offering.length || wants.length || picks || note ? [{ team_id: 'kyle-gaunder', offering, wants, picks, note, updated_at: new Date().toISOString() }] : [])]; return Promise.resolve(); },
+    setTradeBlock: (...args: unknown[]) => { state.calls.push(args); const [offering, wants, picks, note, keeping = []] = args as [string[], string[], boolean, string | null, string[] | undefined];
+      if (state.old && args[4]) return Promise.reject(new Error('Could not find the function public.set_trade_block(p_keeping, p_note, p_offering, p_picks, p_wants) in the schema cache'));
+      state.rows = [...state.rows.filter((r) => r.team_id !== 'kyle-gaunder'), ...(offering.length || wants.length || picks || note || keeping.length ? [{ team_id: 'kyle-gaunder', offering, wants, picks, note, keeping, updated_at: new Date().toISOString() }] : [])]; return Promise.resolve(); },
   } };
 });
 vi.mock('../pages/valueData', () => ({ useValues: () => ({ vals, curve: { curve: [], samples: 0 }, players: { data: players, loading: false }, all: { data: undefined, loading: true, refresh: () => {} }, moves: { data: undefined, loading: true }, loading: false }) }));
@@ -64,21 +65,40 @@ describe('trade block page', () => {
   it('saves your block from your own roster and wants, then shows it to everyone', async () => {
     wrap(<TradeBlock />);
     await screen.findByText('Your block');
-    fireEvent.click(screen.getByRole('button', { name: /Player P1/ }));
-    fireEvent.click(screen.getByRole('button', { name: /Player P3/ }));
+    // one roster list; the switch above it says what a tap marks
+    const P = (n: number) => screen.getByRole('button', { name: new RegExp(`^Player P${n}`) });
+    fireEvent.click(P(1)); fireEvent.click(P(3));
+    fireEvent.click(screen.getByRole('button', { name: /^Won’t trade/ })); fireEvent.click(P(2));
+    // a player is on one list or neither: marking P3 not for trade takes him off the block, and putting him back on the block clears the mark
+    fireEvent.click(P(3)); expect(P(3).getAttribute('aria-label')).toBe('Player P3, not for trade');
+    fireEvent.click(screen.getByRole('button', { name: /^Would move/ })); fireEvent.click(P(3)); expect(P(3).getAttribute('aria-label')).toBe('Player P3, on your block'); expect(P(2).getAttribute('aria-label')).toBe('Player P2, not for trade');
     fireEvent.click(screen.getByRole('button', { name: 'WR' }));
     fireEvent.click(screen.getByRole('button', { name: 'Youth' }));
     fireEvent.change(screen.getByPlaceholderText(/Anything the other owners should know/), { target: { value: '  Want a young WR  ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save my block' }));
     await waitFor(() => expect(state.calls).toHaveLength(1));
-    expect(state.calls[0]).toEqual([['p1', 'p3'], ['WR', 'Youth'], false, 'Want a young WR']);
+    expect(state.calls[0]).toEqual([['p1', 'p3'], ['WR', 'Youth'], false, 'Want a young WR', ['p2']]);
+    expect(await screen.findByText('Not for trade')).toBeTruthy();
     expect(await screen.findByText('“Want a young WR”')).toBeTruthy();
     expect(await screen.findByText('Saved.')).toBeTruthy();
     // Alex wants a QB, and Kyle's block has one
     expect(screen.getByText('Your block has a QB they want.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Take my block down' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear both lists' }));
     await waitFor(() => expect(state.calls).toHaveLength(2));
-    expect(state.calls[1]).toEqual([[], [], false, null]);
+    expect(state.calls[1]).toEqual([[], [], false, null, []]);
+  });
+
+  it('before the database has update 9, the block still saves and says the not-for-trade list didn’t', async () => {
+    state.old = true;
+    wrap(<TradeBlock />);
+    await screen.findByText('Your block');
+    fireEvent.click(screen.getByRole('button', { name: /^Player P1/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Won’t trade/ })); fireEvent.click(screen.getByRole('button', { name: /^Player P2/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save my block' }));
+    await waitFor(() => expect(state.calls).toHaveLength(2));
+    expect(state.calls[1]).toEqual([['p1'], [], false, null]); // the older four-value save, so the block itself isn't lost
+    expect(await screen.findByText(/needs the league database’s update 9/)).toBeTruthy();
+    state.old = false;
   });
 
   it('filters by position offered and by what teams want', async () => {

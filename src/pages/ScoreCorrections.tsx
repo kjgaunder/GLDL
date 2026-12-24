@@ -62,7 +62,8 @@ export default function ScoreCorrections() {
   const sd = seasons.find((s) => s.season === season) ?? (cur?.season === season ? cur : undefined);
   const isCur = !!cur && season === cur.season;
   const doneWeeks = useMemo(() => (all.data ? [...new Set(all.data.games.filter((g) => g.season === season && g.final).flatMap((g) => g.weeks))].sort((a, b) => a - b) : []), [all.data, season]);
-  const week = Number(sp.get('week') ?? doneWeeks[doneWeeks.length - 1] ?? 0);
+  const whole = sp.get('week') === 'all'; // 4.3: every week of the season in one list
+  const week = whole ? 0 : Number(sp.get('week') ?? doneWeeks[doneWeeks.length - 1] ?? 0);
   const ms = all.data?.raw[season]?.raw[week];
   const snaps = useAsync(async () => {
     if (!isCur || !cur || !week || tab !== 'log') return null;
@@ -78,15 +79,28 @@ export default function ScoreCorrections() {
       {bar}
       {tab !== 'how' && <div className="pp-sel">
         <select aria-label="Season" value={season} onChange={(e) => reset({ season: e.target.value, tab, week: null, team: null, pos: null, under: null })}>{seasons.map((s) => <option key={s.season} value={s.season}>Season {s.season}</option>)}</select>
-        {tab === 'log' && <select aria-label="Week" value={week} onChange={(e) => set('week', e.target.value)}>{[...doneWeeks].reverse().map((w) => <option key={w} value={w}>Week {w}</option>)}</select>}
+        {tab === 'log' && <select aria-label="Week" value={whole ? 'all' : week} onChange={(e) => set('week', e.target.value)}><option value="all">Whole season</option>{[...doneWeeks].reverse().map((w) => <option key={w} value={w}>Week {w}</option>)}</select>}
         <select aria-label="Team" value={sp.get('team') ?? ''} onChange={(e) => set('team', e.target.value || null)}><option value="">Everyone</option>{sd.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>
         {tab === 'log' && <select aria-label="Position" value={sp.get('pos') ?? ''} onChange={(e) => set('pos', e.target.value || null)}><option value="">All positions</option>{['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map((p) => <option key={p}>{p}</option>)}</select>}
       </div>}
-      {tab === 'log' && <Log sd={sd} isCur={isCur} week={week} nowWeek={nowWeek} C={C} stats={stats.data ?? null} loading={snaps.loading} error={snaps.error} players={players.data} team={sp.get('team')} pos={sp.get('pos')} />}
+      {tab === 'log' && whole && (!isCur || !cur ? <Log sd={sd} isCur={isCur} week={doneWeeks[0] ?? 0} nowWeek={nowWeek} C={null} stats={null} loading={false} error={null} players={players.data} team={sp.get('team')} pos={sp.get('pos')} /> : <>
+        {[...doneWeeks].reverse().map((w) => <WeekLog key={w} sd={sd} leagueId={cur.leagueId} week={w} nowWeek={nowWeek} ms={all.data!.raw[season]?.raw[w]} players={players.data} team={sp.get('team')} pos={sp.get('pos')} />)}
+        <p className="muted small">Only weeks with saved scores are listed. The site began saving scores during games on Dec 21, 2026, so earlier weeks have nothing to compare against.</p>
+      </>)}
+      {tab === 'log' && !whole && <Log sd={sd} isCur={isCur} week={week} nowWeek={nowWeek} C={C} stats={stats.data ?? null} loading={snaps.loading} error={snaps.error} players={players.data} team={sp.get('team')} pos={sp.get('pos')} />}
       {tab === 'close' && <Close sd={sd} games={all.data.games.filter((g) => g.season === season && g.final)} team={sp.get('team')} th={Number(sp.get('under') ?? 2)} setTh={(v) => set('under', String(v))} />}
       {tab === 'how' && <How />}
     </>
   );
+}
+
+/** One week inside the whole-season list: loads its own saved scores, and stays out of the way when there are none. */
+function WeekLog({ sd, leagueId, week, nowWeek, ms, players, team, pos }: { sd: SeasonData; leagueId: string; week: number; nowWeek: number; ms: Parameters<typeof finalsOf>[0]; players: Pl; team: string | null; pos: string | null }) {
+  const snaps = useAsync(() => loadWeek(leagueId, week), [leagueId, week]);
+  const stats = useAsync(() => sleeper.weekStats(sd.season, week, 30 * 60_000).then((r) => new Map((r.data ?? []).map((x) => [x.player_id, x.stats]))), [sd.season, week]);
+  const C = useMemo<Corrections | null>(() => (snaps.data ? corrections(snaps.data, finalsOf(ms), Date.now()) : null), [snaps.data, ms]);
+  if (snaps.loading || snaps.error || !C || !C.ready) return null;
+  return <section className="cor-week"><h3 className="ta-h">Week {week}</h3><Log sd={sd} isCur week={week} nowWeek={nowWeek} C={C} stats={stats.data ?? null} loading={false} error={null} players={players} team={team} pos={pos} /></section>;
 }
 
 function Head() { return <div className="pagehead"><div><div className="eyebrow"><Link to="/scores">League scoring</Link></div><h1>Score corrections</h1></div></div>; }

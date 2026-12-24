@@ -1,3 +1,7 @@
+import { fallers, monthlyMoves, risers, type Move } from '../lib/valueMoves';
+import { useValueHistory } from '../lib/gmData';
+import { usePref } from '../lib/hooks';
+import { posMatch } from '../lib/posFilter';
 import { PlayerCell, usePageTab } from '../components/nav';
 import { MineTag, useMarks } from '../components/PlayersForYou';
 import { liveParams } from '../lib/query';
@@ -35,7 +39,7 @@ export default function ValuesPage() {
   const amin = Number(sp.get('amin') ?? 0), amax = Number(sp.get('amax') ?? 99);
   const page = Math.max(1, Number(sp.get('page') ?? 1));
   const [q, setQ] = useState('');
-  const [cmp, setCmp] = useState<string[]>([]), [part, bar] = usePageTab([{ key: 'list', label: 'Every player' }, { key: 'teams', label: 'By team' }, { key: 'top', label: 'Top 25' }, { key: 'moves', label: 'Who to watch' }]);
+  const [cmp, setCmp] = useState<string[]>([]), [part, bar] = usePageTab([{ key: 'list', label: 'Every player' }, { key: 'teams', label: 'By team' }, { key: 'top', label: 'Top 25' }, { key: 'moves', label: 'Risers & fallers' }]);
   const set = (k: string, v: string, def: string) => setSp((prev) => { const n = liveParams(prev); if (v === def) n.delete(k); else n.set(k, v); if (k !== 'page') n.delete('page'); return n; }, { replace: true });
   const ownerOf = useMemo(() => { const m = new Map<string, number>(); for (const r of cur?.rosters ?? []) for (const id of new Set([...(r.players ?? []), ...(r.reserve ?? []), ...(r.taxi ?? [])])) m.set(id, r.roster_id); return m; }, [cur]);
   const rostered = useMemo(() => new Set(ownerOf.keys()), [ownerOf]);
@@ -46,7 +50,7 @@ export default function ValuesPage() {
   const rows = useMemo(() => {
     if (!vals || !players.data) return [] as PVal[];
     const ql = q.trim().toLowerCase();
-    return [...vals.values()].filter((v) => (v.trade > 0 || ownerOf.has(v.pid)) && (pos === 'ALL' ? v.pos !== 'K' && v.pos !== 'DEF' : v.pos === pos) && (!rookies || v.rookie) && (!hurt || !!v.diag.status)
+    return [...vals.values()].filter((v) => (v.trade > 0 || ownerOf.has(v.pid)) && (pos === 'ALL' ? v.pos !== 'K' && v.pos !== 'DEF' : posMatch(pos, v.pos)) && (!rookies || v.rookie) && (!hurt || !!v.diag.status)
       && (who === 'all' || (who === 'rostered' ? ownerOf.has(v.pid) : !ownerOf.has(v.pid))) && (owner === 'all' || ownerOf.get(v.pid) === Number(owner))
       && (tier === 'all' || v.tier === tier) && ((v.age ?? 0) >= amin && (v.age ?? 0) <= amax || v.age == null)
       && (!ql || playerName(players.data, v.pid).toLowerCase().includes(ql)))
@@ -67,7 +71,7 @@ export default function ValuesPage() {
         <span className="seg" role="tablist" aria-label="Rating">{(['trade', 'win', 'dyn'] as Rating[]).map((r) => <button key={r} type="button" role="tab" aria-selected={rating === r} className={rating === r ? 'on' : ''} onClick={() => set('r', r, 'trade')}>{RLABEL[r]}</button>)}</span>
       </div>
       <details className="emb-how vf-more" open={filters > 0 || undefined}><summary>Filters{filters ? `, ${filters} on` : ''}</summary><div className="chips">
-        <select aria-label="Position" value={pos} onChange={(e) => set('pos', e.target.value, 'ALL')}>{['ALL', ...VPOS].map((p) => <option key={p} value={p}>{p === 'ALL' ? 'QB, RB, WR, TE' : p === 'K' ? 'K (own scale)' : p === 'DEF' ? 'DEF (own scale)' : p}</option>)}</select>
+        <select aria-label="Position" value={pos} onChange={(e) => set('pos', e.target.value, 'ALL')}>{['ALL', 'FLEX', ...VPOS].map((p) => <option key={p} value={p}>{p === 'ALL' ? 'QB, RB, WR, TE' : p === 'FLEX' ? 'FLEX (RB, WR, TE)' : p === 'K' ? 'K (own scale)' : p === 'DEF' ? 'DEF (own scale)' : p}</option>)}</select>
         <select aria-label="Whose players" value={who} onChange={(e) => set('who', e.target.value, 'all')}><option value="all">Everyone</option><option value="rostered">On GLDL rosters</option><option value="fa">Free agents</option></select>
         <select aria-label="GLDL team" value={owner} onChange={(e) => set('owner', e.target.value, 'all')}><option value="all">Any GLDL team</option>{cur?.teams.map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select>
         <select aria-label="Tier" value={tier} onChange={(e) => set('tier', e.target.value, 'all')}><option value="all">Any tier</option>{TIER_LABELS.map((t) => <option key={t}>{t}</option>)}</select>
@@ -101,7 +105,7 @@ export default function ValuesPage() {
           </div></>}
           {part === 'teams' && <TeamValues />}
           {part === 'top' && <TopRatings nm={nm} team={(pid) => team(ownerOf.get(pid))} />}
-          {part === 'moves' && rankAll.size > 0 && <Movers vals={vals} delta={delta} nm={nm} ownerOf={ownerOf} />}
+          {part === 'moves' && rankAll.size > 0 && <Movers vals={vals} nm={nm} ownerOf={ownerOf} />}
           {part === 'list' && official && <Diagnostics vals={vals} nm={nm} players={players.data!} />}
         </>
       )}
@@ -149,25 +153,37 @@ function ComparePlayers({ pids, vals, nm, onRemove }: { pids: string[]; vals: Ma
   );
 }
 
-function Movers({ vals, delta, nm, ownerOf }: { vals: Map<string, PVal>; delta: Map<string, number>; nm: (p: string) => string; ownerOf: Map<string, number> }) {
+const monthLabel = (m: string) => { const [y, mo] = m.split('-'); return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(mo) - 1]} ${y}`; };
+function Movers({ vals, nm, ownerOf }: { vals: Map<string, PVal>; nm: (p: string) => string; ownerOf: Map<string, number> }) {
   const all = [...vals.values()];
+  // 4.3 risers and fallers: 2 weeks from the daily saved values; a month, a year and three years from the monthly history
+  const [win, setWin] = usePref<'2w' | '1m' | '1y' | '3y'>('values.moveWin', '1m');
+  const H = useValueHistory(), two = useValueChanges(14), { member } = useAuth();
+  const span = win === '2w' ? null : H.data ? monthlyMoves(H.data, win === '1m' ? 1 : win === '1y' ? 12 : 36) : null;
+  const moves: Move[] = win === '2w' ? (two.data ?? []).map((c) => ({ pid: c.pid, then: c.trade_then, now: c.trade_now, d: c.trade_now - c.trade_then })).filter((m) => m.then > 0) : span?.moves ?? [];
+  const WIN = { '2w': '2 weeks', '1m': '1 month', '1y': '1 year', '3y': '3 years' } as const;
   const youngRise = all.filter((v) => (v.age ?? 99) <= 24 && v.dyn - v.win > 1200).sort((a, b) => b.dyn - b.win - (a.dyn - a.win)).slice(0, 5);
   const vetFade = all.filter((v) => (v.age ?? 0) >= 29 && v.win - v.dyn > 800).sort((a, b) => b.win - b.dyn - (a.win - a.dyn)).slice(0, 5);
   const fa = all.filter((v) => !ownerOf.has(v.pid) && v.trade > 0).sort((a, b) => b.trade - a.trade).slice(0, 5);
-  const ups = [...delta.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5), downs = [...delta.entries()].sort((a, b) => a[1] - b[1]).slice(0, 5);
   // a player who's out for the season has no value left this season; say that instead of a zero
   const now = (v: PVal) => (v.win > 0 ? `now ${fmt(v.win)}` : v.diag.status ? 'out now' : 'no value yet this season');
   const l = (t: string, items: { pid: string; v: ReactNode }[], more?: ReactNode) => items.length > 0 && <section key={t}><h3 className="gm-h">{t}</h3><ul className="vml">{items.map((x) => <li key={x.pid}><Link to={`/explore/player/${x.pid}`}>{nm(x.pid)}</Link><span>{x.v}</span></li>)}</ul>{more}</section>;
   return (
     <>
+      <section className="card pad" style={{ marginBottom: 12 }}>
+        <div className="sob-h"><h3 className="gm-h" style={{ margin: 0 }}>Risers and fallers</h3><span className="chips" role="radiogroup" aria-label="Window">{(Object.keys(WIN) as (keyof typeof WIN)[]).map((k) => <button key={k} role="radio" aria-checked={win === k} className={`chip ${win === k ? 'on' : ''}`} onClick={() => setWin(k)}>{WIN[k]}</button>)}</span></div>
+        {moves.length > 0 ? <div className="vmv">
+          {l(`Biggest risers, ${WIN[win]}`, risers(moves).map((m) => ({ pid: m.pid, v: <><b className="up">+{fmt(m.d)}</b> <span className="muted small">{fmt(m.then)} → {fmt(m.now)}</span></> })))}
+          {l(`Biggest fallers, ${WIN[win]}`, fallers(moves).map((m) => ({ pid: m.pid, v: <><b className="down">−{fmt(Math.abs(m.d))}</b> <span className="muted small">{fmt(m.then)} → {fmt(m.now)}</span></> })))}
+        </div> : <div className="empty">{win === '2w' ? (!member ? 'The 2-week view uses values the site saves each day, which managers see after signing in.' : two.loading ? 'Loading…' : 'The site has no saved values from two weeks ago yet. It saves them once a day, so this fills in on its own.') : H.loading ? 'Loading…' : 'The value history doesn’t reach back that far.'}</div>}
+        <p className="muted small" style={{ marginBottom: 0 }}>Trade value, 0 to 10,000. {win === '2w' ? 'From the values saved each day.' : span ? `From the monthly history: ${monthLabel(span.from)} to ${monthLabel(span.to)}.` : ''} A player with no value at the start of the window is left out.</p>
+      </section>
       <div className="vmv">
-        {l('Biggest risers in 30 days', ups.filter(([, d]) => d > 0).map(([pid, d]) => ({ pid, v: `+${fmt(d)}` })))}
-        {l('Biggest fallers in 30 days', downs.filter(([, d]) => d < 0).map(([pid, d]) => ({ pid, v: fmt(d) })))}
         {l('Productive veterans, shorter window', vetFade.map((v) => ({ pid: v.pid, v: `now ${fmt(v.win)}, long term ${fmt(v.dyn)}` })), <Link className="small" to="/players/values?tab=bombs">How long their fuses are ›</Link>)}
         {l('Young, value still rising', youngRise.map((v) => ({ pid: v.pid, v: `${now(v)}, long term ${fmt(v.dyn)}` })))}
         {l('Most valuable free agents', fa.map((v) => ({ pid: v.pid, v: fmt(v.trade) })), <Link className="small" to="/free-agents">The waiver wire ›</Link>)}
       </div>
-      <p className="muted small">{!ups.length ? 'Risers and fallers show up once the site has saved a month of daily values. ' : 'Risers and fallers compare the site’s saved daily values. '}The rest comes straight from today’s ratings.</p>
+      <p className="muted small">The lists above come straight from today’s ratings.</p>
     </>
   );
 }

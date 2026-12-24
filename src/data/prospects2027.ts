@@ -77,7 +77,7 @@ export const PROSPECTS_2027: Prospect[] = [
   { rank: 61, name: "CJ Baxter", pos: 'RB', school: "Kentucky", lists: 1 },
   { rank: 62, name: "Kamari Moulton", pos: 'RB', school: "Iowa", lists: 1 },
   { rank: 63, name: "Sam Leavitt", pos: 'QB', school: "LSU", lists: 1 },
-  { rank: 64, name: "Easton Messer", pos: 'WR', school: "FIU", lists: 1 },
+  { rank: 64, name: "Easton Messer", pos: 'WR', school: "Florida Atlantic", lists: 1 },
   { rank: 65, name: "Giovanni Lopez", pos: 'QB', school: "Wake Forest", lists: 1 },
   { rank: 66, name: "Micahi Danzy", pos: 'WR', school: "Florida State", lists: 1 },
   { rank: 67, name: "Jahiem White", pos: 'RB', school: "North Texas", lists: 1 },

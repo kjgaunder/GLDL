@@ -1,3 +1,4 @@
+import { useShowFormer } from '../lib/former';
 import { liveParams } from '../lib/query';
 import { plural, num, scorePair, scoreLine } from '../lib/format';
 // Head-to-head for everyone at once: the record grid between every pair of managers, plus each head-to-head
@@ -16,7 +17,8 @@ const STATS: [string, string][] = [['record', 'Records'], ['avg', 'Average score
 export default function H2HLeague() {
   const [sp, setSp] = useSearchParams();
   const stat = sp.get('stat') ?? 'record';
-  const showFormer = sp.get('former') === '1';
+  const [siteFormer] = useShowFormer();
+  const showFormer = sp.get('former') === '1' || (siteFormer && sp.get('former') !== '0');
   const all = useAll();
   const games = (all.data?.games ?? []).filter((g) => g.final);
   const people = PEOPLE.filter((p) => (showFormer || !p.former) && games.some((g) => g.a.people.includes(p.id as never) || g.b.people.includes(p.id as never))).map((p) => p.id as PersonId);
@@ -44,7 +46,7 @@ export default function H2HLeague() {
     <>
       <div className="pagehead"><div><div className="eyebrow">Head-to-head</div><h1>Every matchup</h1></div><Link className="btn ghost" to="/explore/h2h">One pair ›</Link></div>
       <div className="sortbar" role="tablist">{STATS.map(([k, l]) => <button key={k} role="tab" aria-selected={stat === k} className={`chip ${stat === k ? 'on' : ''}`} onClick={() => set('stat', k === 'record' ? null : k)}>{l}</button>)}
-        <label className="small" style={{ whiteSpace: 'nowrap', marginLeft: 6 }}><input type="checkbox" checked={showFormer} onChange={(e) => set('former', e.target.checked ? '1' : null)} /> Former managers</label></div>
+        <label className="small" style={{ whiteSpace: 'nowrap', marginLeft: 6 }}><input type="checkbox" checked={showFormer} onChange={(e) => set('former', e.target.checked ? '1' : siteFormer ? '0' : null)} /> Former managers</label></div>
       {!all.data ? <Skeleton rows={8} /> : stat === 'record' ? (
         <>
           <div className="tbl-wrap card"><table className="tbl h2h-matrix" data-nosort>

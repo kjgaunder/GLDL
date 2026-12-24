@@ -9,6 +9,7 @@ import { seasonAwards, type Ranked } from '../lib/awards';
 import { isRookie } from '../lib/rookie';
 import { regularWeeks, teamPeopleLabel, type SeasonData } from '../lib/model';
 import { useLeague } from '../lib/context';
+import { useAwardExtras } from './awardExtras';
 import { useAll, useMoves, usePlayers } from './exploreData';
 import { whole, num } from '../lib/format';
 import { personName } from '../lib/model';
@@ -24,6 +25,7 @@ interface Choice { key: string; rank: number; label: string; value: string; winn
 
 function useChoices(season: string | undefined) {
   const all = useAll(); const moves = useMoves(all.data); const players = usePlayers(); const { nfl } = useLeague();
+  const X = useAwardExtras(season ?? '');
   return useMemo(() => {
     const out: Record<string, Choice[] | string> = {};
     const sd = all.data?.seasons.find((s) => s.season === season);
@@ -31,7 +33,7 @@ function useChoices(season: string | undefined) {
     const nflSeason = nfl.data?.league_season ?? nfl.data?.season;
     const wr = moves.data?.wr.filter((w) => w.season === season) ?? [];
     const prev = all.data.seasons.find((s) => s.season === String(Number(season) - 1));
-    const aw = seasonAwards({ season: sd.season, sd, prev, games: all.data.games, regW: regularWeeks(sd.league), wr: moves.data?.wr ?? [], events: moves.data?.events ?? [], hasPP: wr.some((w) => Object.keys(w.pp).length), isRookie: (pid) => isRookie(players.data?.[pid], sd.season, nflSeason) });
+    const aw = seasonAwards({ season: sd.season, sd, prev, games: all.data.games, regW: regularWeeks(sd.league), wr: moves.data?.wr ?? [], events: moves.data?.events ?? [], hasPP: wr.some((w) => Object.keys(w.pp).length), isRookie: (pid) => isRookie(players.data?.[pid], sd.season, nflSeason), posOf: X.posOf, tradeValue: X.tradeValue });
     const team = (rid: number) => sd.teams.find((t) => t.rosterId === rid);
     const pname = (pid: string) => playerName(players.data, pid);
     const player = (r: Ranked<{ pid: string; team: number; pts: number }>[]) => r.map((e): Choice => {
@@ -47,12 +49,12 @@ function useChoices(season: string | undefined) {
     out['Manager of the Year'] = teamC(aw.moty, (x) => x.t.rosterId, (x) => `${whole(x.pf)} PF`);
     out['Most Improved Team'] = need(aw.improved, 'No earlier season to compare') ?? teamC(aw.improved, (x) => x.t.rosterId, (x) => `${x.dw >= 0 ? '+' : ''}${x.dw} wins, ${x.dpf >= 0 ? '+' : ''}${whole(x.dpf)} PF`);
     out['Unluckiest Team'] = teamC(aw.unlucky, (x) => x.t.rosterId, (x) => `${whole(x.pa)} PA`);
-    out['Trade Maker'] = !moves.data ? 'Loading transactions…' : need(aw.tradeMaker, 'No trades recorded') ?? teamC(aw.tradeMaker, (x) => x.rosterId, (x) => `${x.trades} trade${x.trades === 1 ? '' : 's'}`);
+    out['Trade Maker'] = !moves.data ? 'Loading transactions…' : need(aw.tradeMaker, 'No trades recorded') ?? teamC(aw.tradeMaker, (x) => x.rosterId, (x) => `${x.trades} trade${x.trades === 1 ? '' : 's'}${x.value != null ? `, ${whole(x.value)} in value` : ''}`);
     out['Free Agent Acquisition'] = need(aw.freeAgent, 'Needs transactions and player points') ?? player(aw.freeAgent);
     out['Rookie of the Year'] = need(aw.rookie, 'No drafted rookies with points yet') ?? player(aw.rookie);
     out['Playoff MVP'] = need(aw.playoffMvp, 'Needs playoff player points') ?? player(aw.playoffMvp);
     return { out, sd };
-  }, [all.data, moves.data, players.data, nfl.data, season]);
+  }, [all.data, moves.data, players.data, nfl.data, season, X]);
 }
 
 const who = (w: AwardWinner) => `${w.player ? `${w.player} · ` : ''}${w.people.map((p) => personName(p as never)).join(' & ') || w.team || '—'}`;

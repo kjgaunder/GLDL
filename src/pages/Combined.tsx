@@ -35,6 +35,7 @@ const ByeEffect = lazy(() => import('./ByeEffect'));
 const LeagueRegrets = named(() => import('../components/Regrets'), 'LeagueRegrets');
 const WhatIfRosters = lazy(() => import('./WhatIfRosters'));
 const OnePlayerAway = lazy(() => import('./OnePlayerAway'));
+const CouldIHaveWon = lazy(() => import('./CouldIHaveWon'));
 const WhatIfPage = lazy(() => import('./WhatIfPage'));
 // third round (Dec 22, 2026)
 const DynastyPower = named(() => import('../components/teamRanks'), 'DynastyPower');
@@ -217,6 +218,7 @@ export function TitlesParts() {
 /** History · What if: rosters that could have been, one player away, and schedule and lineup what-ifs. */
 export function WhatIfAllPage() {
   return <CombinedPage eyebrow="History" title="Alternate history" intro="The seasons that could have been." parts={[
+    { id: 'title', title: 'Could I have won?', sub: 'What would have had to go differently', page: CouldIHaveWon, embed: 'ciw' },
     { id: 'alt', title: 'Alternate seasons', sub: 'Every schedule a season could have had', page: AlternateSeasons, embed: 'alt', oldTabs: ['schedules'] },
     { id: 'could', title: 'What could have been', sub: 'Best lineups, other picks, other moves', page: WhatIfRosters, embed: 'wir' },
     { id: 'one', title: 'One player away', sub: 'The player who would have changed a season', page: OnePlayerAway, embed: 'opa' },
@@ -242,8 +244,8 @@ export function TeamsPage() {
 export function ScoresPage() {
   return <CombinedPage eyebrow="Every week since 2022" title="Games" intro="Every matchup, any week." parts={[
     { id: 'scores', title: 'Every week', sub: 'Every matchup since 2022', page: Scores, embed: 'sc' },
-    { id: 'corrections', title: 'Score corrections', sub: 'Stat changes after the games', page: ScoreCorrections, embed: 'cor' },
     { id: 'next', title: 'Next season', sub: 'The schedule as it’s revealed', page: NextSeason, embed: 'next' },
+    { id: 'corrections', title: 'Score corrections', sub: 'Stat changes after the games', page: ScoreCorrections, embed: 'cor' },
   ]} />;
 }
 
@@ -312,7 +314,8 @@ export function TradeCenterPage() {
 export function MeetingPage() {
   const [sp] = useSearchParams();
   // the shared display (the TV at the meeting) shows meeting mode alone
-  if (sp.get('display') === '1') return <Suspense fallback={<Skeleton rows={6} />}><Meeting /></Suspense>;
+  // a practice run also shows meeting mode alone, so the rehearsal isn't mixed in with the real proposals and votes
+  if (sp.get('display') === '1' || sp.get('practice') === '1') return <Suspense fallback={<Skeleton rows={6} />}><Meeting /></Suspense>;
   return <CombinedPage eyebrow="Commissioner’s Office" title="Annual meeting" intro="Propose, meet, vote, and see the results." parts={[
     { id: 'proposals', title: 'Proposals', sub: 'Suggest a rule change or punishment idea', page: Proposals, embed: 'prop' },
     { id: 'meeting', title: 'Meeting mode', sub: 'Agenda, awards, punishment, proposals, draft', page: Meeting, embed: 'mtg' },

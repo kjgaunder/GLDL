@@ -14,7 +14,7 @@ export interface TA extends FAsset { age?: number; dyn?: number; /** change in m
 export interface Tend { trades: number; seasons: number; firstsOut: number; firstsIn: number; with: Map<number, number> }
 export interface Ranks { win: number; long: number; picks: number; young: number; depth: number }
 export interface TeamInfo { rid: number; list: TA[]; best: BestLineup; /** best lineup's points when the top man at one position is out, averaged over the four */ short: number; rk: Ranks; dir: Direction; core: number | null; needs: string[]; strong: string[]; posRank: Record<string, number>; qbs: number; players: number; value: number; pickValue: number }
-export interface Lg { season: number; n: number; slots: string[]; /** active roster spots */ size: number; teams: Map<number, TeamInfo>; aging: AgingFile | null; tend: Map<number, Tend>; /** trades open right now? */ open: boolean; combine: (vals: number[], top?: number) => number }
+export interface Lg { /** assets an owner has marked not for trade: never offered, never asked for */ locked?: Set<string>; season: number; n: number; slots: string[]; /** active roster spots */ size: number; teams: Map<number, TeamInfo>; aging: AgingFile | null; tend: Map<number, Tend>; /** trades open right now? */ open: boolean; combine: (vals: number[], top?: number) => number }
 export interface Deal { me: number; them: number; give: TA[]; get: TA[] }
 
 const POS = ['QB', 'RB', 'WR', 'TE'], sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0), topSum = (xs: number[], k: number) => sum([...xs].sort((a, b) => b - a).slice(0, k)), isP = (a: TA) => a.kind === 'player';
@@ -33,7 +33,7 @@ export function shorthanded(list: TA[], slots: string[], best?: BestLineup): num
 }
 
 /** Everything about every team, ranked against each other. Runs again after each make-believe trade. */
-export function readLeague(teams: Map<number, TA[]>, o: Pick<Lg, 'season' | 'slots' | 'size' | 'aging' | 'tend' | 'open' | 'combine'>): Lg {
+export function readLeague(teams: Map<number, TA[]>, o: Pick<Lg, 'season' | 'slots' | 'size' | 'aging' | 'tend' | 'open' | 'combine' | 'locked'>): Lg {
   const n = teams.size, raw = [...teams].map(([rid, list]) => {
     const pl = list.filter(isP), best = bestLineup(pl.map((a) => a.id), infoOf(list), o.slots), field = pl.filter((a) => a.pos !== 'K' && a.pos !== 'DEF'), ages = [...field].sort((a, b) => (b.win ?? 0) - (a.win ?? 0)).slice(0, 9).map((a) => a.age).filter((x): x is number => x != null);
     return { rid, list, best, short: shorthanded(list, o.slots, best), core: ages.length >= 6 ? sum(ages) / ages.length : null, pos: Object.fromEntries(POS.map((p) => [p, topSum(pl.filter((a) => a.pos === p).map((a) => a.win ?? 0), NEED_SLOTS[p])])) as Record<string, number>,
@@ -118,7 +118,7 @@ export function compareCosts(list: Eval[], names: (rid: number) => string): void
 }
 
 // ---------- finding deals ----------
-const packs = (L: Lg, target: number, pool: TA[], max: number, most = 3): TA[][] => {
+export const packs = (L: Lg, target: number, pool: TA[], max: number, most = 3): TA[][] => {
   const P = pool.filter((a) => a.value > target * 0.07 && a.value < target * 1.15).sort((a, b) => b.value - a.value).slice(0, 26), out: { l: TA[]; s: number }[] = [];
   const see = (l: TA[]) => { const v = L.combine(l.map((a) => a.value), target); if (v >= target * 0.93 && v <= target * 1.1) out.push({ l, s: Math.abs(v / target - 1.0) + (l.length - 1) * 0.05 }); };
   for (let i = 0; i < P.length; i++) { see([P[i]]); if (most > 1) for (let j = i + 1; j < P.length; j++) { see([P[i], P[j]]); if (most > 2) for (let k = j + 1; k < P.length; k++) see([P[i], P[j], P[k]]); } }
@@ -131,15 +131,17 @@ function holdText(deals: Eval[]): string {
   const r = deals.filter((e) => e.feas.level > 1).sort((a, b) => b.myPpg - a.myPpg)[0]; if (!r || r.myPpg < 0.1) return 'Nothing realistic would make your lineup better. Standing pat is the move.';
   return r.myPpg < 1 ? `The best realistic deal adds only ${r.myPpg.toFixed(1)} points a game. Standing pat is better than paying for that.` : `The best realistic deal adds ${r.myPpg.toFixed(1)} points a game but costs about ${n0(-r.nextYear)} of next year’s value. That’s a steep price for it.`;
 }
+/** The league with every not-for-trade asset taken out of what can move (rosters and lineups stay whole). */
+export const free = (L: Lg, list: TA[]) => (L.locked?.size ? list.filter((a) => !L.locked!.has(a.id)) : list);
 /** The best deals for one team, each judged six ways, with one partner shown once per player. */
 export function findDeals(L: Lg, me: number, ask: Ask, names: (rid: number) => string, limit = 90): Found {
-  const M = L.teams.get(me)!, keep = ask.keep ?? new Set<string>(), raw: Deal[] = [];
+  const M = L.teams.get(me)!, keep = new Set<string>([...(ask.keep ?? []), ...(L.locked ?? [])]), raw: Deal[] = [];
   const mineOk = M.list.filter((a) => a.value > 0 && !keep.has(a.id) && a.pos !== 'K' && a.pos !== 'DEF' && (ask.starters || !M.best.ids.has(a.id)));
   if (ask.sell?.length) {
     const S = M.list.filter((a) => ask.sell!.includes(a.id)), target = L.combine(S.map((a) => a.value));
     for (const [rid, T] of L.teams) {
       if (rid === me || !S.length) continue; const ok = (a: TA) => a.value > 0 && a.pos !== 'K' && a.pos !== 'DEF' && (a.kind === 'pick' ? ask.back !== 'youth' : ask.back === 'picks' ? false : ask.back === 'youth' || ask.back === 'both' ? (a.age ?? 99) <= 24 : true);
-      const pool = T.list.filter((a) => ok(a) && !(T.dir.side === 'win' && T.best.ids.has(a.id) && ask.aim === 'build' && (a.ppg ?? 0) > 0 && a.value > target * 0.9));
+      const pool = free(L, T.list).filter((a) => ok(a) && !(T.dir.side === 'win' && T.best.ids.has(a.id) && ask.aim === 'build' && (a.ppg ?? 0) > 0 && a.value > target * 0.9));
       for (const get of packs(L, target, pool, 6)) raw.push({ me, them: rid, give: S, get });
       // a better asset for this one and a little more
       const sweet = mineOk.filter((a) => !S.includes(a) && a.value <= target * 0.45).slice(0, 10), ups = pool.filter((a) => a.value > target * 1.12 && a.value < target * 1.5).sort((a, b) => a.value - b.value).slice(0, 3);
@@ -148,7 +150,7 @@ export function findDeals(L: Lg, me: number, ask: Ask, names: (rid: number) => s
   } else {
     const pos = ask.pos?.length ? ask.pos : M.needs.length ? M.needs.slice(0, 2) : POS, info = infoOf(M.list), bar = (p: string) => { const s = M.best.spots.filter((x) => { const q = info(x.id)?.pos; return q === p || (['RB', 'WR', 'TE'].includes(p) && ['RB', 'WR', 'TE'].includes(q ?? '')); }).sort((a, b) => a.ppg - b.ppg)[0]; return s?.ppg ?? 0; };
     for (const [rid, T] of L.teams) {
-      if (rid === me) continue; const targets = ask.want ? T.list.filter((a) => a.id === ask.want) : T.list.filter((a) => isP(a) && pos.includes(a.pos ?? '') && a.value > 0 && (ask.aim === 'build' ? (a.age ?? 99) <= 25 && a.value >= 600 : (a.ppg ?? 0) > bar(a.pos!) + 0.4)).sort((a, b) => (ask.aim === 'build' ? b.value - a.value : (b.ppg ?? 0) - (a.ppg ?? 0))).slice(0, 5);
+      if (rid === me) continue; const targets = ask.want ? free(L, T.list).filter((a) => a.id === ask.want) : free(L, T.list).filter((a) => isP(a) && pos.includes(a.pos ?? '') && a.value > 0 && (ask.aim === 'build' ? (a.age ?? 99) <= 25 && a.value >= 600 : (a.ppg ?? 0) > bar(a.pos!) + 0.4)).sort((a, b) => (ask.aim === 'build' ? b.value - a.value : (b.ppg ?? 0) - (a.ppg ?? 0))).slice(0, 5);
       for (const t of targets) for (const give of packs(L, t.value, mineOk, ask.want ? 14 : 4)) raw.push({ me, them: rid, give, get: [t] });
     }
   }
@@ -165,13 +167,14 @@ export function findDeals(L: Lg, me: number, ask: Ask, names: (rid: number) => s
 export const PRICE = 900;
 /** Is this deal actually an improvement, for this aim, that the other side might take? */
 export const worth = (e: Eval, aim: Aim) => e.feas.level >= 2 && helps(e, aim);
-const helps = (e: Eval, aim: Aim) => e.edge > -0.12 && !(e.qbsLeft < 2 && e.deal.give.some((a) => a.pos === 'QB')) && (aim === 'build' ? e.nextYear >= 150 || e.long >= 250 : aim === 'win' ? e.myPpg >= 1 && e.nextYear >= -PRICE * e.myPpg : (e.myPpg >= 0.8 && e.nextYear >= -1200) || (e.nextYear >= 400 && e.myPpg >= -2.5));
+export const helps = (e: Eval, aim: Aim) => e.edge > -0.12 && !(e.qbsLeft < 2 && e.deal.give.some((a) => a.pos === 'QB')) && (aim === 'build' ? e.nextYear >= 150 || e.long >= 250 : aim === 'win' ? e.myPpg >= 1 && e.nextYear >= -PRICE * e.myPpg : (e.myPpg >= 0.8 && e.nextYear >= -1200) || (e.nextYear >= 400 && e.myPpg >= -2.5));
 
 // ---------- three teams ----------
-/** A trade through a third team: I send x to b, b sends y to a, and a sends t to me. */
-export interface Trio { a: number; b: number; t: TA; x: TA[]; y: TA[]; mine: Eval; aSide: Eval; bSide: Eval; score: number }
+/** A trade through a third team: I send x to b, b sends y to a, and a sends t to me. It doesn't have to be a circle
+ *  (4.3): when what b sends isn't quite enough for a, I can add z straight to a as well. */
+export interface Trio { a: number; b: number; t: TA; x: TA[]; y: TA[]; /** what I also send straight to a; empty in a plain loop */ z: TA[]; mine: Eval; aSide: Eval; bSide: Eval; score: number }
 /** What a team would want back: picks and youth when it's building, otherwise someone who'd start or fills a thin spot. */
-function wants(T: TeamInfo): (a: TA) => boolean {
+export function wants(T: TeamInfo): (a: TA) => boolean {
   if (T.dir.side === 'build') return (a) => (a.kind === 'pick' ? pickOf(a).round <= 2 : (a.age ?? 99) <= 24 && a.value >= 400);
   const info = infoOf(T.list), low = (p: string) => Math.min(...T.best.spots.filter((x) => { const q = info(x.id)?.pos; return q === p || (p !== 'QB' && q !== 'QB' && POS.includes(q ?? '')); }).map((x) => x.ppg), 99);
   return (a) => isP(a) && POS.includes(a.pos ?? '') && (a.ppg ?? 0) > low(a.pos!) + 0.3;
@@ -179,19 +182,24 @@ function wants(T: TeamInfo): (a: TA) => boolean {
 /** Three-team trades, and only where they earn it: the owner of the player I want has no realistic deal with me directly,
  *  a third team has what he'd take, and that team wants something I can spare. Both have to come out at "worth asking". */
 export function findTrios(L: Lg, me: number, ask: Ask, names: (rid: number) => string, limit = 3): { trios: Trio[]; looked: number } {
-  const M = L.teams.get(me)!, keep = ask.keep ?? new Set<string>(), out: Trio[] = []; let looked = 0; if (ask.sell?.length) return { trios: [], looked };
+  const M = L.teams.get(me)!, keep = new Set<string>([...(ask.keep ?? []), ...(L.locked ?? [])]), out: Trio[] = []; let looked = 0; if (ask.sell?.length) return { trios: [], looked };
   const mineOk = M.list.filter((a) => a.value > 0 && !keep.has(a.id) && a.pos !== 'K' && a.pos !== 'DEF' && (ask.starters || !M.best.ids.has(a.id))), pos = ask.pos?.length ? ask.pos : M.needs.length ? M.needs.slice(0, 2) : POS, good = wants(M), build = ask.aim === 'build';
-  const targets = [...L.teams.values()].filter((T) => T.rid !== me).flatMap((T) => T.list.filter((a) => (ask.want ? a.id === ask.want : isP(a) && pos.includes(a.pos ?? '') && a.value >= 800 && (build ? (a.age ?? 99) <= 25 : good(a) || (M.dir.side === 'build' && (a.ppg ?? 0) > 8)))).map((t) => ({ t, T }))).sort((x, y) => (build ? y.t.value - x.t.value : (y.t.ppg ?? 0) - (x.t.ppg ?? 0))).slice(0, 9);
+  const targets = [...L.teams.values()].filter((T) => T.rid !== me).flatMap((T) => free(L, T.list).filter((a) => (ask.want ? a.id === ask.want : isP(a) && pos.includes(a.pos ?? '') && a.value >= 800 && (build ? (a.age ?? 99) <= 25 : good(a) || (M.dir.side === 'build' && (a.ppg ?? 0) > 8)))).map((t) => ({ t, T }))).sort((x, y) => (build ? y.t.value - x.t.value : (y.t.ppg ?? 0) - (x.t.ppg ?? 0))).slice(0, 9);
   for (const { t, T: A } of targets) {
     if (packs(L, t.value, mineOk, 4).some((give) => worth(judgeDeal(L, { me, them: A.rid, give, get: [t] }, ask.aim, names), ask.aim))) continue; // two teams are enough
     for (const B of L.teams.values()) {
-      if (B.rid === me || B.rid === A.rid) continue; const toA = wants(A), toB = wants(B), poolY = B.list.filter((a) => a.value > 0 && a.pos !== 'K' && a.pos !== 'DEF' && toA(a)), poolX = mineOk.filter(toB); if (!poolY.length || !poolX.length) continue;
+      if (B.rid === me || B.rid === A.rid) continue; const toA = wants(A), toB = wants(B), poolY = free(L, B.list).filter((a) => a.value > 0 && a.pos !== 'K' && a.pos !== 'DEF' && toA(a)), poolX = mineOk.filter(toB); if (!poolY.length || !poolX.length) continue;
       for (const y of packs(L, t.value, poolY, 2, 2)) {
-        looked++; const aSide = judgeDeal(L, { me: B.rid, them: A.rid, give: y, get: [t] }, 'between', names); if (aSide.feas.level < 2) continue;
-        for (const x of packs(L, L.combine(y.map((q) => q.value)), poolX, 2)) {
+        looked++; let aSide = judgeDeal(L, { me: B.rid, them: A.rid, give: y, get: [t] }, 'between', names), z: TA[] = [];
+        if (aSide.feas.level < 2) {
+          // not a circle: b's pieces alone don't get a yes from a, so I add the smallest piece of my own that a would want
+          const add = mineOk.filter((q) => toA(q)).sort((p, q) => p.value - q.value).find((q) => judgeDeal(L, { me: B.rid, them: A.rid, give: [...y, q], get: [t] }, 'between', names).feas.level >= 2);
+          if (!add) continue; z = [add]; aSide = judgeDeal(L, { me: B.rid, them: A.rid, give: [...y, add], get: [t] }, 'between', names);
+        }
+        for (const x of packs(L, L.combine(y.map((q) => q.value)), poolX.filter((q) => !z.includes(q)), 2)) {
           const bSide = judgeDeal(L, { me, them: B.rid, give: x, get: y }, 'between', names); if (bSide.feas.level < 2) continue;
-          const mine = judgeDeal(L, { me, them: A.rid, give: x, get: [t] }, ask.aim, names); if (!helps(mine, ask.aim)) continue;
-          out.push({ a: A.rid, b: B.rid, t, x, y, mine, aSide, bSide, score: (build ? mine.nextYear / 450 + mine.long / 500 : mine.myPpg + mine.myShort * 0.45 + mine.nextYear / 2200 + mine.long / 1400) + (aSide.feas.level + bSide.feas.level) * 0.4 - (x.length + y.length - 2) * 0.3 });
+          const mine = judgeDeal(L, { me, them: A.rid, give: [...x, ...z], get: [t] }, ask.aim, names); if (!helps(mine, ask.aim)) continue;
+          out.push({ a: A.rid, b: B.rid, t, x, y, z, mine, aSide, bSide, score: (build ? mine.nextYear / 450 + mine.long / 500 : mine.myPpg + mine.myShort * 0.45 + mine.nextYear / 2200 + mine.long / 1400) + (aSide.feas.level + bSide.feas.level) * 0.4 - (x.length + y.length - 2) * 0.3 - z.length * 0.5 }); // a plain loop is simpler, so it is preferred when both work
         }
       }
     }
@@ -199,7 +207,7 @@ export function findTrios(L: Lg, me: number, ask: Ask, names: (rid: number) => s
   const seen = new Set<string>(), trios = out.sort((p, q) => q.score - p.score).filter((r) => !seen.has(r.t.id) && !!seen.add(r.t.id)).slice(0, limit); return { trios, looked };
 }
 /** The league after a three-team trade. */
-export const playTrio = (L: Lg, r: Trio, me: number): Lg => play(play(L, { me, them: r.b, give: r.x, get: r.y }), { me, them: r.a, give: r.y, get: [r.t] });
+export const playTrio = (L: Lg, r: Trio, me: number): Lg => play(play(L, { me, them: r.b, give: r.x, get: r.y }), { me, them: r.a, give: [...r.y, ...(r.z ?? [])], get: [r.t] });
 
 // ---------- what each asset is, and what to do with it ----------
 export type Kind = 'cornerstone' | 'key' | 'block' | 'future' | 'premium' | 'high' | 'fading' | 'recover' | 'prospect' | 'sweet' | 'depth' | 'cut' | 'starter' | 'pick1' | 'pick2' | 'pick3';

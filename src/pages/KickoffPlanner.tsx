@@ -1,3 +1,4 @@
+import { recentForm, reviewLineup, type Review } from '../lib/lineupReview';
 import { liveParams } from '../lib/query';
 // Kickoff planner: late-swap tips for the flex spots, an auto-sub helper for questionable starters, and
 // every starter and backup by kickoff. Suggestions only; lineups are set in Sleeper.
@@ -18,7 +19,7 @@ import { usePageTab } from '../components/nav';
 import { AutoSubHistory } from './AutoSubReview';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
-import { whole } from '../lib/format';
+import { num, whole } from '../lib/format';
 import { issueSentence, kickOf, lineupIssues } from '../lib/lineupCheck';
 
 const ZONES: [string, string][] = [['America/Detroit', 'Eastern time'], ['America/Chicago', 'Central time'], ['America/Denver', 'Mountain time'], ['America/Los_Angeles', 'Pacific time']];
@@ -31,7 +32,7 @@ export default function KickoffPlanner() {
   const players = usePlayers();
   const [sp, setSp] = useSearchParams();
   const [me] = useMyPerson();
-  const [tab, bar] = usePageTab([{ key: 'flex', label: 'Flex spots' }, { key: 'subs', label: 'Auto-subs' }, { key: 'late', label: 'Late games' }, { key: 'saves', label: 'Past saves' }, { key: 'totals', label: 'League totals' }]);
+  const [tab, bar] = usePageTab([{ key: 'review', label: 'Review my lineup' }, { key: 'flex', label: 'Flex spots' }, { key: 'subs', label: 'Auto-subs' }, { key: 'late', label: 'Late games' }, { key: 'saves', label: 'Past saves' }, { key: 'totals', label: 'League totals' }]);
   const set = (k: string, v: string | null) => setSp((p) => { const n = liveParams(p); if (v == null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   const cur = current.data;
   const season = cur?.season ?? '';
@@ -75,10 +76,12 @@ export default function KickoffPlanner() {
       })()}
       {!exact && kicks.data && <p className="notice small">ESPN’s kickoff times didn’t load; Sleeper only gives dates, so only the day is shown and the order within a day may be off.</p>}
       {tab === 'saves' || tab === 'totals' ? <AutoSubHistory mode={tab} /> : !spots.length ? <div className="card empty">Sleeper doesn’t have a Week {wk} lineup for {teamPeopleLabel(team.people)} yet. Set one in Sleeper, then come back.</div>
+        : tab === 'review' ? <ReviewTab R={reviewLineup({ spots, bench, posOf, projOf, statusOf: (pid) => players.data![pid]?.injury_status ?? null, kick, formOf: recentForm(games.data?.raw, wk), now: Date.now() })} nm={nm} posOf={posOf} when={when} opp={(pid) => { const t = teamOf(pid), k = kickBy.get(t); return k ? (k.home === t ? `vs ${k.away}` : `at ${k.home}`) : ''; }} hasProj={!!P} week={wk} sleeper={`https://sleeper.com/leagues/${cur.leagueId}`} />
         : tab === 'flex' ? <Flex spots={spots} bench={bench} posOf={posOf} kick={kick} when={when} nm={nm} />
         : tab === 'subs' ? <Subs spots={spots} bench={bench} posOf={posOf} kick={kick} when={when} nm={nm} players={players.data} projOf={projOf} allowed={autoSubsFor(book)} rule={book === '2026' ? 'F3' : 'D4'} book={book} />
         : <Late spots={spots} bench={bench} kick={kick} when={when} nm={nm} posOf={posOf} />}
-      <a className="ww-sleeper blue" href={`https://sleeper.com/leagues/${cur.leagueId}`} target="_blank" rel="noreferrer">Review lineup in Sleeper ↗</a>
+      {/* the review comes first now (4.3); Sleeper is where the lineup is changed, so its link closes the review itself */}
+      {tab !== 'review' && <Link className="ww-sleeper blue" to="/kickoff">Review my lineup ›</Link>}
       <p className="muted small center">Suggestions only. Each player locks when his game kicks off. Kickoffs: {exact ? 'ESPN (unofficial)' : 'Sleeper dates'}.</p>
     </>
   );
@@ -156,6 +159,50 @@ function Late({ spots, bench, kick, when, nm, posOf }: F) {
       {lastStart && <div className="ww-need ok"><b>Your last starter: {nm(lastStart.pid)}</b><span>{when(kick(lastStart.pid))}. Until then, his spot can still change.</span></div>}
       {[...groups.entries()].map(([k, xs]) => <section key={k} className="card ko-late"><div className="ko-sub-h"><b>{k}</b><span className="muted small">{xs.filter((x) => x.start).length} starting · {xs.filter((x) => !x.start).length} bench</span></div>
         {xs.map((x) => <div key={x.pid} className={`ko-lrow ${x.start ? '' : 'bn'}`}><span>{x.start ? SLOT[x.slot] ?? x.slot : 'Bench'}</span><b>{nm(x.pid)}</b><em>{posOf(x.pid)[0]}</em></div>)}</section>)}
+    </>
+  );
+}
+
+
+const SLOT_NAME: Record<string, string> = { SUPER_FLEX: 'SFLX', FLEX: 'FLEX', REC_FLEX: 'W/T', WRRB_FLEX: 'W/R' };
+const FLAG_TEXT: Record<string, string> = { out: 'Out', bye: 'No game', doubt: 'Questionable', swap: 'Bench option', locked: 'Locked' };
+/** Review my lineup: every starter, then the bench, then the way to Sleeper. */
+function ReviewTab({ R, nm, posOf, when, opp, hasProj, week, sleeper: url }: { R: Review; nm: (p: string) => string; posOf: (p: string) => string[]; when: (ms: number | null) => string; opp: (p: string) => string; hasProj: boolean; week: number; sleeper: string }) {
+  const line = (x: { pid: string; proj: number | null; form: number | null; games: number; kick: number | null; status: string | null }) => [x.proj != null ? `Projected ${num(x.proj)}` : hasProj ? 'No projection' : null, x.form != null ? `last ${x.games === 1 ? 'game' : `${x.games} games`} ${num(x.form)} a game` : 'no games yet', `${when(x.kick)}${x.kick != null && opp(x.pid) ? ` ${opp(x.pid)}` : ''}`].filter(Boolean).join(' · ');
+  const trouble = R.rows.filter((r) => r.flag === 'out' || r.flag === 'bye');
+  const over = R.rows.length > 0 && R.rows.every((r) => r.locked);
+  return (
+    <>
+      <section className={`card pad lr-top ${R.changes || trouble.length ? 'warn' : 'ok'}`}>
+        <h2 className="sent" style={{ margin: 0 }}>{over ? `Week ${week} is locked: every game has kicked off.` : trouble.length ? `${trouble.length} starter${trouble.length === 1 ? '' : 's'} can’t score this week.` : R.changes ? `${R.changes} change${R.changes === 1 ? '' : 's'} worth a look.` : 'This lineup looks set.'}</h2>
+        {hasProj && <p style={{ margin: '6px 0 0' }}>Projected for <b>{num(R.projected)}</b>{R.after - R.projected >= 0.05 ? <>, or <b>{num(R.after)}</b> with the bench options below</> : null}.</p>}
+        {!hasProj && <p className="small muted" style={{ margin: '6px 0 0' }}>Week {week} projections haven’t loaded, so bench options can’t be compared.</p>}
+      </section>
+      <div className="sechead"><h2>Starters</h2></div>
+      <div className="card lr-list">
+        {R.rows.map((r) => (
+          <div key={r.slot + r.pid} className={`lr-row ${r.flag ?? ''}`}>
+            <span className={`pos ${posOf(r.pid)[0] ?? ''}`}>{SLOT_NAME[r.slot] ?? r.slot}</span>
+            <div><b><Link to={`/explore/player/${r.pid}`}>{nm(r.pid)}</Link></b>{r.flag && <span className={`tag lr-${r.flag}`}> {r.flag === 'doubt' || r.flag === 'out' ? r.status ?? FLAG_TEXT[r.flag] : FLAG_TEXT[r.flag]}</span>}
+              <small>{line(r)}</small>
+              {r.swap && <p className="lr-swap">{r.flag === 'out' || r.flag === 'bye' ? 'He scores nothing this week. ' : ''}<Link to={`/explore/player/${r.swap.pid}`}>{nm(r.swap.pid)}</Link> is on your bench and projected {num(r.swap.gain)} higher for this spot.</p>}
+              {!r.swap && (r.flag === 'out' || r.flag === 'bye') && <p className="lr-swap">He scores nothing this week, and nobody on your bench fits this spot. Check the waiver wire.</p>}
+              {r.locked && !over && <p className="small muted" style={{ margin: '2px 0 0' }}>His game has kicked off, so this spot can’t change.</p>}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="sechead"><h2>Bench</h2></div>
+      <div className="card lr-list">
+        {R.bench.length ? R.bench.map((b) => (
+          <div key={b.pid} className={`lr-row ${b.for ? 'swap' : ''}`}>
+            <span className={`pos ${posOf(b.pid)[0] ?? ''}`}>{posOf(b.pid)[0] ?? ''}</span>
+            <div><b><Link to={`/explore/player/${b.pid}`}>{nm(b.pid)}</Link></b>{b.status && <span className="tag"> {b.status}</span>}<small>{line(b)}</small>{b.for && <p className="lr-swap">Projected higher than {nm(b.for)}.</p>}</div>
+          </div>
+        )) : <div className="empty">Nobody on the bench.</div>}
+      </div>
+      <a className="ww-sleeper blue" href={url} target="_blank" rel="noreferrer">{R.changes || trouble.length ? 'Make the changes in Sleeper ↗' : 'Open the lineup in Sleeper ↗'}</a>
+      <p className="muted small center">Bench options are suggested only when a player fits the spot, can still play, and is projected at least a point higher. Recent form is his last three games played.</p>
     </>
   );
 }

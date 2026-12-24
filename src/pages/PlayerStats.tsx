@@ -1,3 +1,5 @@
+import { useValues } from './valueData';
+import { isGroup, posMatch } from '../lib/posFilter';
 import { PlayerCell } from '../components/nav';
 // Stats only, no values: every player's GLDL points over his last N games, with the key box-score numbers.
 import { MineTag, useMarks } from '../components/PlayersForYou';
@@ -16,7 +18,7 @@ import { useUsage } from './usageData';
 import { pctTxt, shareOf } from '../lib/share';
 import { colsFor, liveCols, showStat, sumLines, type St } from '../lib/posStats';
 
-const POS = ['All', 'QB', 'RB', 'WR', 'TE', 'K', 'DEF'];
+const POS = ['All', 'QB', 'RB', 'WR', 'TE', 'FLEX', 'SUPERFLEX', 'K', 'DEF'];
 const WINDOWS = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 0]; // 0 = whole season
 
 interface Row { pid: string; pos: string; team: string; games: { w: number; pts: number; st: Record<string, number> }[] }
@@ -33,6 +35,9 @@ export default function PlayerStats() {
   const [who, setWho] = usePref<'all' | 'rostered' | 'free'>('stats.who', 'all');
   const [q, setQ] = useState('');
   const [perG, setPerG] = usePref('stats.perG', false);
+  // one player table (4.3): the same players, filters and search, seen as production or as values
+  const [view, setView] = usePref<'stats' | 'values'>('stats.view', 'stats'), V = useValues();
+  const val = (pid: string) => V.vals?.get(pid);
   const weeks = useAfter(current, season, async () => {
     return Promise.all(Array.from({ length: lastWeek }, (_, i) => sleeper.weekStats(season, i + 1).then((r) => r.data).catch(() => [] as SStatLine[])));
   }, [season, lastWeek]);
@@ -59,11 +64,11 @@ export default function PlayerStats() {
   const U = useUsage(season, lastWeek, !!season);
   const sh = (r: Row) => { const ls = U.data?.players.get(r.pid); return ls ? shareOf(n ? ls.slice(-n) : ls, U.data!.teams) : null; };
   const t = q.trim().toLowerCase();
-  const list = rows.filter((r) => (pos === 'All' || r.pos === pos) && (who === 'all' || (who === 'rostered') === owner.has(r.pid)) && (!t || playerName(players.data, r.pid).toLowerCase().includes(t)));
+  const list = rows.filter((r) => posMatch(pos, r.pos) && (who === 'all' || (who === 'rostered') === owner.has(r.pid)) && (!t || playerName(players.data, r.pid).toLowerCase().includes(t)));
   const label = n ? `Last ${n}` : 'Season';
   const totals = new Map<string, St>();
   const tot = (r: Row) => { const key = `${r.pid}:${n}`; let t = totals.get(key); if (!t) { t = sumLines(win(r).map((g) => g.st)); totals.set(key, t); } return t; };
-  const statCols = liveCols(colsFor(pos === 'All' ? '' : pos), list.map(tot));
+  const statCols = liveCols(colsFor(pos === 'All' || isGroup(pos) ? '' : pos), list.map(tot));
   // on a phone, keep the few columns that matter most for the position
   const mobileKeys = pos === 'QB' ? ['pass_yd', 'pass_td'] : pos === 'RB' ? ['rush_yd', 'rec_yd', 'tot_td'] : pos === 'WR' || pos === 'TE' ? ['rec', 'rec_yd', 'rec_td'] : pos === 'K' ? ['fg'] : pos === 'DEF' ? ['sack', 'takeaways'] : ['tot_yd', 'tot_td'];
   return (
@@ -75,20 +80,32 @@ export default function PlayerStats() {
           <label className="small muted" htmlFor="ps-n">Window</label>
           <select id="ps-n" value={n} onChange={(e) => setN(Number(e.target.value))}>{WINDOWS.map((w) => <option key={w} value={w}>{w ? `Last ${w} game${w > 1 ? 's' : ''}` : 'Whole season'}</option>)}</select>
           <select aria-label="Who" data-no-viewbar value={who} onChange={(e) => setWho(e.target.value as typeof who)}><option value="all">Everyone</option><option value="rostered">On GLDL rosters</option><option value="free">Free agents</option></select>
-          <button className={`chip ${perG ? 'on' : ''}`} onClick={() => setPerG(!perG)} aria-pressed={perG}>Per game</button>
+          {/* a two-way switch, so it is plain what it does; it changes the points column too, which is the one a phone shows */}
+          <span className="chips seg2" role="radiogroup" aria-label="Totals or per game"><button role="radio" aria-checked={!perG} className={`chip ${!perG ? 'on' : ''}`} onClick={() => setPerG(false)}>Totals</button><button role="radio" aria-checked={perG} className={`chip ${perG ? 'on' : ''}`} onClick={() => setPerG(true)}>Per game</button></span>
           {(pos !== 'All' || n !== 3 || who !== 'all' || perG || q) && <button className="chip" onClick={() => { setPos('All'); setN(3); setWho('all'); setPerG(false); setQ(''); }}>Reset filters</button>}
           <input type="search" placeholder="Find a player" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1, minWidth: 140 }} />
         </div>
       </div>
       {weeks.loading && !weeks.data ? <Skeleton rows={8} /> : (
-        <DataTable rows={list} rowKey={(r) => r.pid} initial={{ key: 'win', dir: 'desc' }} limit={25} cols={[
+        <>
+        <div className="chips seg2" role="radiogroup" aria-label="View" style={{ margin: '0 0 8px' }}><button role="radio" aria-checked={view === 'stats'} className={`chip ${view === 'stats' ? 'on' : ''}`} onClick={() => setView('stats')}>Production</button><button role="radio" aria-checked={view === 'values'} className={`chip ${view === 'values' ? 'on' : ''}`} onClick={() => setView('values')}>Trade value</button></div>
+        <DataTable key={view} rows={view === 'values' ? list.filter((r) => (val(r.pid)?.trade ?? 0) > 0) : list} rowKey={(r) => r.pid} initial={{ key: view === 'values' ? 'value' : 'win', dir: 'desc' }} limit={25} cols={[
           { key: 'name', label: 'Player', className: 'namecol', value: (r) => playerName(players.data, r.pid), render: (r) => <PlayerCell pid={r.pid} name={playerName(players.data, r.pid)} pos={r.pos} line={r.team} tag={<MineTag m={mark(r.pid)} />} /> },
           { key: 'gldl', label: 'GLDL', value: (r) => (owner.has(r.pid) ? 1 : 0), render: (r) => { const o = owner.get(r.pid); return o ? <Link to={`/team/${season}/${o.rid}`}><TeamBadge people={o.people} size="sm" /></Link> : <span className="muted small">FA</span>; }, hideMobile: true },
-          { key: 'win', label: `${label} pts`, num: true, value: (r) => win(r).reduce((s, g) => s + g.pts, 0), render: (r) => <b>{num(win(r).reduce((s, g) => s + g.pts, 0))}</b>, info: 'GLDL points over the chosen window of games he actually played.' },
-          { key: 'avg', label: 'Avg', num: true, value: (r) => win(r).length ? win(r).reduce((s, g) => s + g.pts, 0) / win(r).length : null, render: (r) => win(r).length ? num((win(r).reduce((s, g) => s + g.pts, 0) / win(r).length)) : '—' },
-          { key: 'last', label: 'Last game', num: true, value: (r) => r.games[r.games.length - 1]?.pts ?? null, render: (r) => { const g = r.games[r.games.length - 1]; return g ? <span>{num(g.pts)} <span className="muted small">wk {g.w}</span></span> : '—'; } },
-          { key: 'season', label: 'Season', num: true, value: (r) => r.games.reduce((s, g) => s + g.pts, 0), render: (r) => num(r.games.reduce((s, g) => s + g.pts, 0)), hideMobile: true },
-          { key: 'gp', label: 'GP', num: true, value: (r) => r.games.length, hideMobile: true },
+          ...(view === 'values' ? [
+            { key: 'value', label: 'Value', stat: 'value', num: true, value: (r: Row) => val(r.pid)?.trade ?? null, render: (r: Row) => <b>{Math.round(val(r.pid)?.trade ?? 0).toLocaleString()}</b>, info: 'Trade value on the 0 to 10,000 scale: this season and the long term together.' },
+            { key: 'vwin', label: 'This season', num: true, value: (r: Row) => val(r.pid)?.win ?? null, render: (r: Row) => Math.round(val(r.pid)?.win ?? 0).toLocaleString(), info: 'What he is worth for the rest of this season only.' },
+            { key: 'vdyn', label: 'Long term', num: true, value: (r: Row) => val(r.pid)?.dyn ?? null, render: (r: Row) => Math.round(val(r.pid)?.dyn ?? 0).toLocaleString(), info: 'What he is worth over the coming seasons.' },
+            { key: 'age', label: 'Age', num: true, value: (r: Row) => val(r.pid)?.age ?? null, render: (r: Row) => val(r.pid)?.age ?? '—', hideMobile: true },
+            { key: 'vppg', label: 'Pts/G', num: true, value: (r: Row) => (r.games.length ? r.games.reduce((s2, g) => s2 + g.pts, 0) / r.games.length : null), render: (r: Row) => (r.games.length ? num(r.games.reduce((s2, g) => s2 + g.pts, 0) / r.games.length) : '—'), hideMobile: true, info: 'GLDL points per game played this season.' },
+          ] : [
+          ...(perG
+            ? [{ key: 'win', label: `${label} avg`, num: true, value: (r: Row) => (win(r).length ? win(r).reduce((s, g) => s + g.pts, 0) / win(r).length : null), render: (r: Row) => (win(r).length ? <b>{num(win(r).reduce((s, g) => s + g.pts, 0) / win(r).length)}</b> : '—'), info: 'GLDL points per game over the chosen window of games he actually played.' }]
+            : [{ key: 'win', label: `${label} pts`, num: true, value: (r: Row) => win(r).reduce((s, g) => s + g.pts, 0), render: (r: Row) => <b>{num(win(r).reduce((s, g) => s + g.pts, 0))}</b>, info: 'GLDL points over the chosen window of games he actually played.' },
+              { key: 'avg', label: 'Avg', num: true, value: (r: Row) => (win(r).length ? win(r).reduce((s, g) => s + g.pts, 0) / win(r).length : null), render: (r: Row) => (win(r).length ? num(win(r).reduce((s, g) => s + g.pts, 0) / win(r).length) : '—') }]),
+          { key: 'last', label: 'Last game', num: true, value: (r: Row) => r.games[r.games.length - 1]?.pts ?? null, render: (r: Row) => { const g = r.games[r.games.length - 1]; return g ? <span>{num(g.pts)} <span className="muted small">wk {g.w}</span></span> : '—'; } },
+          { key: 'season', label: 'Season', num: true, value: (r: Row) => r.games.reduce((s: number, g: { pts: number }) => s + g.pts, 0), render: (r: Row) => num(r.games.reduce((s: number, g: { pts: number }) => s + g.pts, 0)), hideMobile: true },
+          { key: 'gp', label: 'GP', num: true, value: (r: Row) => r.games.length, hideMobile: true },
           ...statCols.map((col) => ({ key: `st:${col.key}`, label: col.label, num: true, info: `${col.info}${perG && col.fmt === 'int' ? ', per game' : ''} (${col.group}).`, hideMobile: !mobileKeys.includes(col.key),
             value: (r: Row) => { const v = col.get(tot(r)); return v == null ? null : perG && col.fmt === 'int' ? v / Math.max(1, win(r).length) : v; },
             render: (r: Row) => showStat(col, tot(r), perG && col.fmt === 'int' ? win(r).length : undefined) })),
@@ -97,9 +114,11 @@ export default function PlayerStats() {
             { key: 'attsh', label: 'Carry %', num: true, value: (r: Row) => sh(r)?.attShare ?? -1, render: (r: Row) => pctTxt(sh(r)?.attShare), hideMobile: true, info: 'Share of his NFL team’s carries in the same games.' },
             { key: 'ptssh', label: 'Pts %', num: true, value: (r: Row) => sh(r)?.ptsShare ?? -1, render: (r: Row) => pctTxt(sh(r)?.ptsShare), hideMobile: true, info: 'Share of the GLDL points scored by his NFL team’s QBs, RBs, WRs and TEs in the same games.' },
           ]),
+          ]),
         ]} />
+        </>
       )}
-      <p className="muted small">From Sleeper’s weekly stat lines, scored with GLDL settings. “Last N” counts the games he played, skipping byes and missed games. Shares: <Link to="/players/stats?tab=share">Target & touch share</Link>. No values here: just production.</p>
+      <p className="muted small">From Sleeper’s weekly stat lines, scored with GLDL settings. “Last N” counts the games he played, skipping byes and missed games. Shares: <Link to="/players/stats?tab=share">Target & touch share</Link>. The Values view shows the same players by trade value; tiers, team totals and risers are on <Link to="/players/values">Values</Link>.</p>
     </>
   );
 }

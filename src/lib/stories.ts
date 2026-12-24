@@ -329,7 +329,9 @@ export function previewStories(C: Ctx, season: string, week: number, ridA: numbe
     if (po >= 2) out.push({ id: 'pv-playoffs', cat: 'playoffs', basis: 'result', weight: 52, text: `They’ve met ${po} times in the playoffs.`, to: h2h, toLabel: 'Head-to-head' });
   }
   // form: last three results each
-  const form = (rid: number) => finalReg(all.games, season).filter((g) => g.weeks[0] < week && (g.a.rosterId === rid || g.b.rosterId === rid)).sort((a, b) => b.weeks[0] - a.weeks[0]).slice(0, 3).map((g) => { const [me, op] = sideOf(g, rid); return me.points > op.points ? 'W' : me.points < op.points ? 'L' : 'T'; });
+  // every finished game counts, playoff and placement games too: a team that just won its playoff game is not on a
+  // losing streak, and the W/L strip above the story already counts them this way
+  const form = (rid: number) => all.games.filter((g) => g.season === season && g.final && g.weeks[g.weeks.length - 1] < week && (g.a.rosterId === rid || g.b.rosterId === rid)).sort((a, b) => b.weeks[0] - a.weeks[0]).slice(0, 3).map((g) => { const [me, op] = sideOf(g, rid); return me.points > op.points ? 'W' : me.points < op.points ? 'L' : 'T'; });
   const fa = form(ridA), fb = form(ridB);
   if (fa.length === 3 && fa.every((x) => x === fa[0])) out.push({ id: 'pv-form-a', cat: 'history', basis: 'result', weight: 42, text: `${nA} has ${fa[0] === 'W' ? 'won' : 'lost'} 3 straight.`, to: teamLink(season, ridA), toLabel: 'Team' });
   if (fb.length === 3 && fb.every((x) => x === fb[0])) out.push({ id: 'pv-form-b', cat: 'history', basis: 'result', weight: 42, text: `${nB} has ${fb[0] === 'W' ? 'won' : 'lost'} 3 straight.`, to: teamLink(season, ridB), toLabel: 'Team' });
@@ -615,7 +617,7 @@ export function awardStories(C: Ctx, season: string, nflSeason?: string): { play
     const i = all.seasons.findIndex((s) => s.season === season); const prev = all.seasons[i + 1];
     const regW = sd.league.settings.playoff_week_start ? sd.league.settings.playoff_week_start - 1 : 14;
     const hasPP = moves.wr.some((w) => w.season === season && Object.keys(w.pp).length);
-    const aw = seasonAwards({ season, sd, prev, games: all.games, regW, wr: moves.wr, events: moves.events, hasPP, isRookie: (pid) => isRookie(C.players?.[pid], season, nflSeason ?? season), n: 3 });
+    const aw = seasonAwards({ season, sd, prev, games: all.games, regW, wr: moves.wr, events: moves.events, hasPP, isRookie: (pid) => isRookie(C.players?.[pid], season, nflSeason ?? season), posOf: (pid) => C.players?.[pid]?.position ?? undefined, n: 3 });
     const done = finalReg(all.games, season).length && Math.max(...finalReg(all.games, season).map((g) => g.weeks[0])) >= regW;
     // the playoff race isn't finished until the championship is
     const over = all.games.some((g) => g.season === season && g.type === 'playoff' && /^championship/i.test(g.label ?? '') && g.final);

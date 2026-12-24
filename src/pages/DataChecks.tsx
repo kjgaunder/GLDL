@@ -52,6 +52,9 @@ function SetupChecks() {
       const sb = await db().catch(() => null);
       if (sb) for (const t of SAVED) { const got = await sb.from(t[0]).select(t[1]).order(t[1], { ascending: false }).limit(1), at = (got.data as unknown as Record<string, string>[] | null)?.[0]?.[t[1]]; out.push(savedCheck(t, got, at && new Date(at.length > 10 ? at : `${at}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Detroit' }))); }
       const locks = await api.pickLocks(season).catch(() => null);
+      // update 9 adds one column; asking for it is the check (the trade block itself came with update 8)
+      const k9 = sb && locks ? await sb.from('trade_block').select('keeping').limit(1) : null;
+      if (k9) out.push(k9.error ? { k: 'u9', ok: 'fail', title: 'Database update 9', text: 'Not run yet. The “won’t trade” list on the trade block needs it: paste supabase/UPDATE-9-UNTRADEABLES.sql into Supabase → SQL Editor and run it. Until then the block itself still saves.' } : { k: 'u9', ok: 'ok', title: 'Database update 9', text: 'Installed: each team’s “won’t trade” list saves with its trade block.' });
       if (!locks) out.push({ k: 'u8', ok: 'fail', title: 'Database update 8', text: 'Not run yet. Weekly picks, award winners, trivia scores and phone alerts need it: paste supabase/UPDATE-8-AWARDS-PICKS-ALERTS.sql into Supabase → SQL Editor and run it.' });
       else {
         out.push({ k: 'u8', ok: 'ok', title: 'Database update 8', text: 'Installed: weekly picks, award winners, trivia scores and phone alerts are ready.' });

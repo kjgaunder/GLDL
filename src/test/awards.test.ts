@@ -31,6 +31,25 @@ describe('season awards', () => {
   it('Playoff MVP counts bracket games only, not consolation', () => {
     expect(aw.playoffMvp.map((x) => [x.x.pid, x.v])).toEqual([['c', 25], ['a', 10]]);
   });
+  it('Free Agent Acquisition leaves out kickers and defenses', () => {
+    const k: MoveEvent = { id: 'k', kind: 'waiver', season: '2026', leg: 1, ts: 0, legs: [{ asset: 'player:kick', from: null, to: 1 }] } as never;
+    const d: MoveEvent = { id: 'd', kind: 'waiver', season: '2026', leg: 1, ts: 0, legs: [{ asset: 'player:KC', from: null, to: 1 }] } as never;
+    const wr2 = [...wr, WR(2, 4, { kick: 99, KC: 88 })].map((w) => (w.roster === 1 && w.week <= 2 ? { ...w, players: [...w.players, 'kick', 'KC'], starters: [...w.starters, 'kick', 'KC'], pp: { ...w.pp, kick: 50, KC: 40 } } : w));
+    const open = seasonAwards({ season: '2026', sd, games, regW: 2, wr: wr2, events: [fa, k, d], hasPP: true, isRookie: () => false });
+    expect(open.freeAgent.map((x) => x.x.pid)).toEqual(['kick', 'b']); // a defense is caught by its id even with no position
+    const ruled = seasonAwards({ season: '2026', sd, games, regW: 2, wr: wr2, events: [fa, k, d], hasPP: true, isRookie: () => false, posOf: (pid) => (pid === 'kick' ? 'K' : pid === 'KC' ? 'DEF' : 'WR') });
+    expect(ruled.freeAgent.map((x) => x.x.pid)).toEqual(['b']);
+  });
+  it('Trade Maker: trades first, value moved only splits a tie', () => {
+    const T = (id: string, a: number, b: number, asset: string): MoveEvent => ({ id, kind: 'trade', season: '2026', leg: 1, ts: 0, legs: [{ asset, from: a, to: b }] }) as never;
+    const ev = [T('t1', 1, 2, 'player:big'), T('t2', 3, 4, 'player:small'), T('t3', 3, 4, 'player:small2')];
+    const val = (a: string) => (a === 'player:big' ? 9000 : 100);
+    const plain = seasonAwards({ season: '2026', sd, games, regW: 2, wr, events: ev, hasPP: true, isRookie: () => false });
+    expect(plain.tradeMaker.map((x) => [x.x.rosterId, x.x.trades, x.rank])).toEqual([[3, 2, 1], [4, 2, 1], [1, 1, 3], [2, 1, 3]]);
+    const more = seasonAwards({ season: '2026', sd, games, regW: 2, wr, events: [...ev, T('t4', 1, 4, 'player:big')], hasPP: true, isRookie: () => false, tradeValue: val });
+    // 4 has three trades; 1 and 3 have two each, and 1 moved far more value; 9,000 of value never beats a whole trade
+    expect(more.tradeMaker.map((x) => [x.x.rosterId, x.x.trades, x.x.value, x.rank])).toEqual([[4, 3, 9200, 1], [1, 2, 18000, 2], [3, 2, 200, 3], [2, 1, 9000, 4]]);
+  });
   it('Free agent points stop at the regular season and late pickups are left out', () => {
     expect(aw.freeAgent.map((x) => [x.x.pid, x.v])).toEqual([['b', 15]]);
   });

@@ -24,5 +24,7 @@ export const blockHref = (hash?: string) => part('block', 'tb', {}, hash);
 export const calcLink = (me: number, them: number, get: string[], give: string[]) =>
   calcHref({ teams: `${me},${them}`, m: [...get.map((id) => `${id}~${me}`), ...give.map((id) => `${id}~${them}`)].join(',') });
 /** A three-team deal in the calculator: x goes from me to b, y from b to a, and t from a to me. */
-export const trioLink = (me: number, a: number, b: number, t: string, y: string[], x: string[]) =>
-  calcHref({ teams: `${me},${a},${b}`, m: [`${t}~${me}`, ...y.map((id) => `${id}~${a}`), ...x.map((id) => `${id}~${b}`)].join(',') });
+export const trioLink = (me: number, a: number, b: number, t: string, y: string[], x: string[], z: string[] = []) =>
+  calcHref({ teams: `${me},${a},${b}`, m: [`${t}~${me}`, ...y.map((id) => `${id}~${a}`), ...x.map((id) => `${id}~${b}`), ...z.map((id) => `${id}~${a}`)].join(',') }); // z: what I also send straight to a (not a circle)
+/** Any deal in the calculator: every piece with the team it goes to. The first team is me. */
+export const ringLink = (teams: number[], moves: { a: { id: string }; to: number }[]) => calcHref({ teams: teams.join(','), m: moves.map((m) => `${m.a.id}~${m.to}`).join(',') });

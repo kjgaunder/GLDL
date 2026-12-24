@@ -1,14 +1,14 @@
 // Matchup page sections: scoring by position, scoring depth, performance, lineup calls, momentum by day, history and
 // what if. Everything is worked out from the two lineups Sleeper sends; nothing is filled in when data is missing.
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { optimalLineup, SLOT_ELIGIBLE } from '../lib/analytics';
 import { playerName, playerPositions } from '../lib/allData';
 import { ProjToggle, h2hLink } from '../components/ui';
-import { TeamBadge } from '../components/kit';
+import { TeamBadge, teamColor } from '../components/kit';
 import type { SGame, SMatchup, SPlayer } from '../lib/sleeper';
 import type { LineIndex } from '../lib/weekdata';
-import { shortPeople, teamPeopleLabel, type Game, type Team } from '../lib/model';
+import { shortLabel, shortPeople, teamPeopleLabel, type Game, type Team } from '../lib/model';
 import { margin, ordinal, plural, runLine, vsScore as vs2, whole, scorePair, scoreLine, projGap } from '../lib/format';
 import { showProj } from '../components/prefs';
 import { Bars } from '../components/Bars';
@@ -389,7 +389,7 @@ export function SeriesHistory({ A, B, games, season, week, loading }: { A: MSide
   const title = lastPost ? 'A playoff history' : streak >= 2 ? 'On a run' : 'Last time';
   const wk = (g: Game) => (g.type !== 'regular' ? roundLabel(g) : `Week ${g.weeks.join('–')}`);
   return (
-    <>
+    <div className="hh-colors" style={{ '--ha': teamColor(A.t.people), '--hb': teamColor(B.t.people) } as CSSProperties}>
       <section className="card pad h2h-top">
         <div className="h2h-score">
           <span className="who"><TeamBadge people={A.t.people} size="sm" />{N(A)}</span>
@@ -407,13 +407,13 @@ export function SeriesHistory({ A, B, games, season, week, loading }: { A: MSide
       <section>
         <div className="sechead"><h2>Last {Math.min(5, rows.length) === 1 ? 'meeting' : `${Math.min(5, rows.length)} meetings`}</h2><Link to={h2hLink(A.t.people, B.t.people)} className="eyebrow">View all ›</Link></div>
         <div className="card" style={{ overflowX: 'auto' }}>
-          <table className="tbl missed"><thead><tr><th>Season</th><th>Week</th><th className="num">{N(A)}</th><th className="num">{N(B)}</th><th className="num">Margin</th></tr></thead>
-            <tbody>{rows.slice(-5).reverse().map((r) => <tr key={r.g.id}><td>{r.g.season}</td><td><Link to={gameHref(r.g)}>{wk(r.g)}</Link></td><td className={`num ${r.w === 'a' ? 'win' : ''}`}>{vs2(r.a, r.b)}</td><td className={`num ${r.w === 'b' ? 'win' : ''}`}>{vs2(r.b, r.a)}</td><td className="num"><b>{r.w === 't' ? 'Tie' : <Edge s={r.w === 'a' ? A : B} A={A} by={Math.abs(r.a - r.b)} />}</b></td></tr>)}</tbody>
+          <table className="tbl missed h2h-last"><thead><tr><th>When</th><th className="num">{shortLabel(N(A))}</th><th className="num">{shortLabel(N(B))}</th><th className="num">Margin</th></tr></thead>
+            <tbody>{rows.slice(-5).reverse().map((r) => <tr key={r.g.id}><td><Link to={gameHref(r.g)}>{r.g.season} · {wk(r.g)}</Link></td><td className={`num ${r.w === 'a' ? 'win' : ''}`}>{vs2(r.a, r.b)}</td><td className={`num ${r.w === 'b' ? 'win' : ''}`}>{vs2(r.b, r.a)}</td><td className="num"><b>{r.w === 't' ? 'Tie' : <Edge s={r.w === 'a' ? A : B} A={A} by={Math.abs(r.a - r.b)} />}</b></td></tr>)}</tbody>
           </table>
         </div>
       </section>
       {story.length > 0 && <section className="card pad call"><h3>{title}</h3>{story.map((t) => <p key={t}>{t}</p>)}</section>}
-    </>
+    </div>
   );
 }
 

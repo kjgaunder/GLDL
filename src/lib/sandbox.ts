@@ -14,15 +14,32 @@ const LABELS: Record<string, string> = {
   pts_allow_0: 'Points allowed 0', pts_allow_1_6: 'Points allowed 1–6', pts_allow_7_13: 'Points allowed 7–13', pts_allow_14_20: 'Points allowed 14–20', pts_allow_21_27: 'Points allowed 21–27', pts_allow_28_34: 'Points allowed 28–34', pts_allow_35p: 'Points allowed 35+',
   yds_allow_0_100: 'Yards allowed 0–99', yds_allow_100_199: 'Yards allowed 100–199', yds_allow_200_299: 'Yards allowed 200–299', yds_allow_300_349: 'Yards allowed 300–349', yds_allow_350_399: 'Yards allowed 350–399', yds_allow_400_449: 'Yards allowed 400–449', yds_allow_450_499: 'Yards allowed 450–499', yds_allow_500_549: 'Yards allowed 500–549', yds_allow_550p: 'Yards allowed 550+',
   st_td: 'Special teams TD', st_fum_rec: 'Special teams fumble recovery', st_ff: 'Special teams forced fumble', kr_yd: 'Kick return yards', pr_yd: 'Punt return yards',
+  // 4.3 double check: the rest of what Sleeper lets a league score, including the three the league itself uses (the 50+ yard touchdown bonuses)
+  pass_td_40p: '40+ yard passing TD bonus', pass_td_50p: '50+ yard passing TD bonus', pass_cmp_40p: '40+ yard completion bonus', pass_fd: 'Passing first down', pass_int_td: 'Interception thrown and returned for a TD', bonus_pass_cmp_25: '25+ completions bonus',
+  rush_td_40p: '40+ yard rushing TD bonus', rush_td_50p: '50+ yard rushing TD bonus', rush_40p: '40+ yard rush bonus', bonus_rush_att_20: '20+ carries bonus', bonus_rush_rec_yd_100: '100+ rushing and receiving yards bonus', bonus_rush_rec_yd_200: '200+ rushing and receiving yards bonus',
+  rec_td_40p: '40+ yard receiving TD bonus', rec_td_50p: '50+ yard receiving TD bonus', rec_40p: '40+ yard catch bonus', rec_0_4: 'Catch of 0–4 yards', rec_5_9: 'Catch of 5–9 yards', rec_10_19: 'Catch of 10–19 yards', rec_20_29: 'Catch of 20–29 yards', rec_30_39: 'Catch of 30–39 yards',
+  bonus_fd_qb: 'First down bonus, QB', bonus_fd_rb: 'First down bonus, RB', bonus_fd_wr: 'First down bonus, WR', bonus_fd_te: 'First down bonus, TE',
+  fgm_yds: 'Field goal yards (per yard)', fgm_yds_over_30: 'Field goal yards past 30 (per yard)', fgmiss_0_19: 'Missed FG 0–19', fgmiss_20_29: 'Missed FG 20–29', fgmiss_30_39: 'Missed FG 30–39', fgmiss_40_49: 'Missed FG 40–49', fgmiss_50p: 'Missed FG 50+',
+  def_st_ff: 'Special teams forced fumble (defense)', def_st_fum_rec: 'Special teams fumble recovery (defense)', def_pass_def: 'Pass defended', def_kr_yd: 'Kick return yards (defense)', def_pr_yd: 'Punt return yards (defense)', int_ret_yd: 'Interception return yards', fum_ret_yd: 'Fumble return yards', sack_yd: 'Sack yards',
   bonus_pass_yd_300: '300+ passing yards bonus', bonus_pass_yd_400: '400+ passing yards bonus', bonus_rush_yd_100: '100+ rushing yards bonus', bonus_rush_yd_200: '200+ rushing yards bonus', bonus_rec_yd_100: '100+ receiving yards bonus', bonus_rec_yd_200: '200+ receiving yards bonus',
 };
+/** Every scoring setting Sleeper offers that the site can name, whether or not the league uses it today. */
+export const ALL_RULES = () => Object.keys(LABELS);
+/** Settings for individual defensive players: the league has none, and the site doesn't load their stats, so changing one could never move a score. */
+export const usable = (k: string) => !k.startsWith('idp_');
+/** The most changes one test can stack: scoring rules and league rules together. */
+export const MAX_CHANGES = 5;
+/** "rec:1,pass_td:6" in an address, and back. Bad pieces are dropped. */
+export const parseMore = (s: string | null): [string, number][] => (s ?? '').split(',').map((x) => x.split(':')).filter((x) => x.length === 2 && x[0] && Number.isFinite(Number(x[1]))).map(([k, v]) => [k, Number(v)] as [string, number]).slice(0, MAX_CHANGES - 1);
+export const moreText = (m: [string, number][]) => m.map(([k, v]) => `${k}:${v}`).join(',');
 export function ruleGroup(k: string): string {
+  if (k.startsWith('bonus_fd_')) return 'First downs';
   if (k.startsWith('pass_') || k.startsWith('bonus_pass')) return 'Passing';
   if (k.startsWith('rush_') || k.startsWith('bonus_rush')) return 'Rushing';
   if (k === 'rec' || k.startsWith('rec_') || k.startsWith('bonus_rec')) return 'Receiving';
   if (k.startsWith('fg') || k.startsWith('xp')) return 'Kicking';
   if (k.startsWith('st_') || k.startsWith('kr_') || k.startsWith('pr_')) return 'Special teams';
-  if (k.startsWith('def_') || k.startsWith('pts_allow') || k.startsWith('yds_allow') || ['sack', 'int', 'fum_rec', 'ff', 'safe', 'blk_kick', 'tkl_loss', 'qb_hit'].includes(k)) return 'Defense';
+  if (k.startsWith('def_') || k.startsWith('pts_allow') || k.startsWith('yds_allow') || ['sack', 'int', 'fum_rec', 'ff', 'safe', 'blk_kick', 'tkl_loss', 'qb_hit', 'sack_yd', 'int_ret_yd', 'fum_ret_yd'].includes(k)) return 'Defense';
   return 'Other';
 }
 export const ruleLabel = (k: string) => LABELS[k] ?? k.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
@@ -30,8 +47,9 @@ export const ruleLabel = (k: string) => LABELS[k] ?? k.replace(/_/g, ' ').replac
 export interface SGame { week: number; mid: number; a: number; b: number; cur: [number, number]; test: [number, number]; stat: [number, number] }
 
 /** Every finished two-team game in `weeks`, scored with the current rules and with `key` set to `value`. */
-export function sandbox(raw: Record<number, SMatchup[]>, statsByWeek: Map<number, SStatLine[]>, scoring: Record<string, number>, key: string, value: number, weeks: number[]): SGame[] {
-  const test = { ...scoring, [key]: value };
+export function sandbox(raw: Record<number, SMatchup[]>, statsByWeek: Map<number, SStatLine[]>, scoring: Record<string, number>, key: string, value: number, weeks: number[], more: Record<string, number> = {}): SGame[] {
+  // the rule sandbox (4.3) stacks up to five scoring changes: `more` holds the ones after the first
+  const test = { ...scoring, ...more, [key]: value };
   const out: SGame[] = [];
   for (const w of weeks) {
     const lines = new Map((statsByWeek.get(w) ?? []).map((l) => [l.player_id, l.stats]));

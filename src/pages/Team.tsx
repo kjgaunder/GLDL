@@ -67,7 +67,7 @@ function TeamExplore({ season, t }: { season: string; t: Team }) {
   const groups: [string, [string, string, string][]][] = [
     ['Close games and what ifs', [[`/explore/heartbreak?${q}&who=${who}&tab=hb-events`, 'Heartbreak Index', 'The most painful losses'], [`/explore/shuffle?${q}`, 'Division shuffle', 'Other divisions, other outcomes'], [`/explore/whatif-rosters?tab=sched&${q}`, 'What if', 'Schedules, medians, best lineups']]],
     ['Roster moves', [[`/explore/churn?${q}&who=${who}`, 'Roster churn', 'Moves, tenure, style'], [`/explore/stash?${q}&who=${who}`, 'Stash tracker', 'Bench stashes and breakouts'], [`/explore/trades?owner=${who}`, 'Trades', 'Every trade, read six ways'], [`/explore/trades?tab=partners&who=${who}`, 'Trade partners', 'Who makes deals with this team']]],
-    ['History', [[`/explore/manager/${who}`, 'Manager page', 'Every season, titles and records'], [`/explore/season/${season}`, `${season} season`, 'Standings, playoffs and awards'], [`/explore/heartbreak?${q}&who=${who}&tab=nem-against`, 'Fantasy nemeses', 'Players who always beat this team'], [`/explore/h2h?a=${who}`, 'Rivalry center', 'Every head-to-head'], [`/hall?tab=titles&part=graveyard&who=${who}`, 'Championship Graveyard', 'Best teams that fell short'], [`/time-machine?${q}&team=${r}`, 'Time Machine', 'This roster on any date'], [`/wrapped/${season}/${r}`, `${season} Wrapped`, 'The season in cards']]],
+    ['History', [...(t.people.length > 1 ? [[`/explore/manager/${who}`, 'Manager page', 'Every season, titles and records'] as [string, string, string]] : []), [`/explore/whatif-rosters?tab=title&season=${season}&team=${t.rosterId}`, 'Could he have won it all?', 'What would have had to go differently'], [`/explore/season/${season}`, `${season} season`, 'Standings, playoffs and awards'], [`/explore/heartbreak?${q}&who=${who}&tab=nem-against`, 'Fantasy nemeses', 'Players who always beat this team'], [`/explore/h2h?a=${who}`, 'Rivalry center', 'Every head-to-head'], [`/hall?tab=titles&part=graveyard&who=${who}`, 'Championship Graveyard', 'Best teams that fell short'], [`/time-machine?${q}&team=${r}`, 'Time Machine', 'This roster on any date'], [`/wrapped/${season}/${r}`, `${season} Wrapped`, 'The season in cards']]],
   ];
   return (
     <section className="tx">
@@ -91,6 +91,9 @@ function TeamStories({ season, t }: { season: string; t: Team }) {
 }
 
 const Career = lazy(() => import('./Explore').then((m) => ({ default: m.ManagerDepth })));
+const CareerTop = lazy(() => import('./Explore').then((m) => ({ default: m.ManagerCareerTop })));
+const Versus = lazy(() => import('./Explore').then((m) => ({ default: m.ManagerVersus })));
+const Franchise = lazy(() => import('./Explore').then((m) => ({ default: m.FranchiseReport })));
 const TeamSeasonReport = lazy(() => import('./AroundLeague').then((m) => ({ default: m.TeamSeasonReport })));
 // the nine team analytics, each its own section (they load when you get near them)
 const TA = (k: 'TeamLuck' | 'TeamLineups' | 'TeamCarry' | 'TeamTd' | 'TeamContinuity' | 'TeamExposure' | 'TeamOnePlayer' | 'TeamOrigins' | 'TeamWaivers') => lazy(() => import('./TeamAnalytics').then((m) => ({ default: m[k] })));
@@ -109,7 +112,7 @@ function teamTabs(cur: boolean, keepers: boolean): PTab[] {
     { id: 'roster', title: 'Roster', split: true, parts: [{ id: 'players', title: 'Players' }, ...(cur ? [{ id: 'strength', title: 'Strength & depth' }] : []), ...(keepers ? [{ id: 'keepers', title: 'Keepers' }] : []), { id: 'origins', title: 'How it was built', also: ['waivers'] }, { id: 'compare', title: 'Compare' }] },
     { id: 'performance', title: 'Performance', split: true, parts: [{ id: 'story', title: 'Storylines' }, ...(cur ? [{ id: 'ranks', title: 'League ranks' }] : []), { id: 'scoring', title: 'Scoring' }, { id: 'range', title: 'Schedule luck', also: ['luck'] }, { id: 'injuries', title: 'Injuries' }, { id: 'lineups', title: 'Lineups', also: ['continuity', 'exposure'] }, { id: 'carry', title: 'Who carried', also: ['td', 'oneplayer'] }, { id: 'report', title: 'Season report' }] },
     ...(cur ? [{ id: 'dynasty', title: 'Dynasty', parts: [{ id: 'outlook', title: 'Outlook' }, { id: 'future', title: 'The next few years' }, { id: 'picks', title: 'Draft picks' }] }] : []),
-    { id: 'history', title: 'History', parts: [{ id: 'gm', title: 'Every decision', also: ['regret'] }, { id: 'seasons', title: 'Season by season' }, { id: 'best', title: 'Trophy case' }, { id: 'rivals', title: 'Rivals' }, { id: 'explore', title: 'More' }] },
+    { id: 'history', title: 'History', split: true, parts: [{ id: 'career', title: 'Career' }, { id: 'gm', title: 'Every decision', also: ['regret'] }, { id: 'seasons', title: 'Season by season' }, { id: 'best', title: 'Trophy case' }, { id: 'rivals', title: 'Rivals' }, { id: 'franchise', title: 'Franchise report' }, { id: 'explore', title: 'More' }] },
   ];
 }
 /** Where this team's starters rank at each position: the big numbers on the Overview (4.1). The same ranks as
@@ -167,7 +170,7 @@ export default function TeamPage() {
         <div><b><Num value={t.pf} /></b><span>points, {ordinal(pfRank)}</span></div>
         <div><b><Num value={t.pa} /></b><span>against, {ordinal(paRank)}</span></div>
       </div>
-      <PageTabs tabs={teamTabs(isCur, isCur && kw.open)} alias={{ construction: 'origins', dynasty: 'outlook' }} label={`${teamPeopleLabel(t.people)}, ${season}`} extra={<>{isCur && team?.rosterId === t.rosterId && <Link to="/trade-center" className="ptab-link">Front Office</Link>}<Link to={`/wrapped/${season}/${t.rosterId}`} className="ptab-link">Wrapped</Link><Link to={`/explore/manager/${t.people[0]}`} className="ptab-link">Career</Link></>}>
+      <PageTabs tabs={teamTabs(isCur, isCur && kw.open)} alias={{ construction: 'origins', dynasty: 'outlook' }} label={`${teamPeopleLabel(t.people)}, ${season}`} extra={<>{isCur && team?.rosterId === t.rosterId && <Link to="/trade-center" className="ptab-link">Front Office</Link>}<Link to={`/wrapped/${season}/${t.rosterId}`} className="ptab-link">Wrapped</Link></>}>
         {/* ---- overview ---- */}
         {isCur && <JSection id="assess" title="The short version" eager><Assessment t={t} /><PosRanks t={t} /></JSection>}
         <JSection id="story" title={isCur && (!seasonGames || mine.some((g) => !g.final)) ? `${season} so far` : `${season} in short`} eager>
@@ -220,13 +223,15 @@ export default function TeamPage() {
         {isCur && <JSection id="future" title="The next few years"><div className="p-pane"><FutureOutlook t={t} /></div></JSection>}
         {isCur && <JSection id="picks" title="Draft picks"><div className="p-pane"><DraftCapital t={t} /></div></JSection>}
         {/* ---- history ---- */}
+        <JSection id="career" title={`${teamPeopleLabel(t.people)}: career`}><Suspense fallback={<Skeleton rows={3} />}><CareerTop id={t.people[0]} /></Suspense>{t.people.length === 1 && <p className="small" style={{ marginBottom: 0 }}><Link to={`/explore/manager/${t.people[0]}?view=full`}>The full career page, season by season ›</Link></p>}</JSection>
         <JSection id="gm" title="Every decision"><TeamGm people={t.people} /><TeamNemesis m={mKey(t.people)} /></JSection>
         <JSection id="seasons" title="Season by season">
           {lineage.length > 0 && <p>Franchise lineage: {lineage.map((x, i) => <span key={i}>{i ? '; before that it was ' : 'took over '}<Link to={`/explore/manager/${x.people[0]}`}>{teamPeopleLabel(x.people as never)}</Link>’s{i ? '' : ' roster'} ({x.from === x.to ? x.from : `${x.from}–${x.to}`})</span>)}. Records stay with the manager.</p>}
           <TeamSeasons t={t} season={season} all={all.data} />
         </JSection>
         <JSection id="best" title="Trophy case"><ManagerShelf person={t.people[0]} /><Suspense fallback={<Skeleton rows={3} />}><Career id={t.people[0]} season="all" all={all.data} /></Suspense><DidYouKnow who={t.people[0]} /></JSection>
-        <JSection id="rivals" title="Rivals"><TeamRivals t={t} games={all.data?.games} /></JSection>
+        <JSection id="rivals" title="Rivals"><TeamRivals t={t} games={all.data?.games} /><h3 style={{ marginTop: 16 }}>Versus everyone, all-time</h3><Suspense fallback={null}><Versus id={t.people[0]} /></Suspense></JSection>
+        <JSection id="franchise" title="Franchise report"><Suspense fallback={<Skeleton rows={4} />}><Franchise id={t.people[0]} /></Suspense></JSection>
         <JSection id="explore" title="More about this franchise"><TeamExplore season={season} t={t} /></JSection>
       </PageTabs>
       <TeamRelated t={t} season={season} />
@@ -238,7 +243,8 @@ export default function TeamPage() {
 function TeamRelated({ t, season }: { t: Team; season: string }) {
   const [sp] = useSearchParams(); if (tabFor(teamTabs(false, false), sp.get('tab')).id === 'history') return null;
   return <Related items={[
-    { to: `/explore/manager/${t.people[0]}`, title: 'Manager page', sub: 'Every season, titles and records' },
+    // a solo manager's career is this page's History tab now; co-managers still have pages of their own
+    ...(t.people.length > 1 ? [{ to: `/explore/manager/${t.people[0]}`, title: 'Manager page', sub: 'Every season, titles and records' }] : [{ to: `/team/${season}/${t.rosterId}?tab=history`, title: 'Career & history', sub: 'Every season, titles and records' }]),
     { to: `/explore/season/${season}`, title: `${season} season`, sub: 'Standings, playoffs and awards' },
     { to: `/explore/trades?owner=${t.people[0]}`, title: 'Trades', sub: 'Every trade and what each side got' },
     { to: `/wrapped/${season}/${t.rosterId}`, title: `${season} Wrapped`, sub: 'The season in cards' },

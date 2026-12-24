@@ -33,7 +33,7 @@ const after = (L: string, up: number, pay: Pay) => (!up ? '' : /^Championship/.t
 
 /** Facts about one team this season: its record, scoring, weekly highs, streak, and where the scoring ranks all time. */
 export function teamFacts(cur: SeasonData, games: Game[], every: Game[], rid: number) {
-  const t = cur.teams.find((x) => x.rosterId === rid)!, reg = games.filter((g) => g.type === 'regular' && g.final), mine = reg.filter((g) => g.a.rosterId === rid || g.b.rosterId === rid).sort((x, y) => x.weeks[0] - y.weeks[0]), won = (g: Game) => (g.winner === 'tie' || !g.winner ? null : (g.winner === 'a' ? g.a : g.b).rosterId === rid);
+  const t = cur.teams.find((x) => x.rosterId === rid)!, reg = games.filter((g) => g.type === 'regular' && g.final), mine = games.filter((g) => g.final && (g.a.rosterId === rid || g.b.rosterId === rid)).sort((x, y) => x.weeks[0] - y.weeks[0]) /* a streak counts playoff and placement games too */, won = (g: Game) => (g.winner === 'tie' || !g.winner ? null : (g.winner === 'a' ? g.a : g.b).rosterId === rid);
   let streak = 0; for (const g of [...mine].reverse()) { const w = won(g); if (w == null) break; if (!streak) streak = w ? 1 : -1; else if (streak > 0 === w) streak += w ? 1 : -1; else break; }
   const weeks = [...new Set(reg.map((g) => g.weeks[0]))], tops = weeks.filter((w) => { const s = reg.filter((g) => g.weeks[0] === w).flatMap((g) => [g.a, g.b]).sort((x, y) => y.points - x.points)[0]; return s?.rosterId === rid; }).length;
   // points a week in every regular season of at least ten weeks, best first

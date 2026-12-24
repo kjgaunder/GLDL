@@ -1,3 +1,4 @@
+import { kdefLast } from '../lib/kdef';
 import { pickLabel } from '../lib/moves';
 import { liveParams } from '../lib/query';
 // One Player Away: the single player who could have changed a matchup, a season or a title. Seven kinds of
@@ -123,7 +124,9 @@ function TeamTab({ c, sd, kinds, D, picks, players, allGames, mode }: { c: Ctx; 
   const [open, setOpen] = useState<number | null>(0);
   const [sort, setSort] = useState<'impact' | 'points'>('impact');
   const list = useMemo(() => candidates(c, sd, kinds, D, picks, allGames, mode), [c, kinds.join()]); // eslint-disable-line react-hooks/exhaustive-deps
-  const sorted = [...list].sort((a, b) => sort === 'points' ? b.r.gained - a.r.gained : byImpact(a, b));
+  // kickers and defenses always come after everyone else, whatever their number (4.3)
+  const kd = kdefLast<Cand>((x) => x.alt, (pid) => players?.[pid]?.position);
+  const sorted = [...list].sort((a, b) => kd(a, b) || (sort === 'points' ? b.r.gained - a.r.gained : byImpact(a, b)));
   const nm = (rid: number) => shortTeam(sd.teams.find((t) => t.rosterId === rid)?.people ?? []);
   return (
     <>
@@ -132,7 +135,7 @@ function TeamTab({ c, sd, kinds, D, picks, players, allGames, mode }: { c: Ctx; 
         const pos = c.posOf(x.alt)[0] ?? '';
         return (
           <div key={i} className={`card ${open === i ? 'open' : ''}`}>
-            <button className="sob-mh" onClick={() => setOpen(open === i ? null : i)} aria-expanded={open === i}><span><b>{playerName(players, x.alt)} · {pos}</b><small>{KIND[x.kind]} · {x.when}</small></span><span className="small">{x.title ?? x.playoff ?? (x.r.flips.length ? `${x.r.flips.length} game${x.r.flips.length === 1 ? '' : 's'} flip` : 'no result change')}</span><em className="up">+{margin(x.r.gained)}</em></button>
+            <button className="sob-mh" onClick={() => setOpen(open === i ? null : i)} aria-expanded={open === i}><span><b>{playerName(players, x.alt)} · {pos}</b><small>{KIND[x.kind]} · {x.when}</small></span><span className="small">{x.title ?? x.playoff ?? (x.r.flips.length ? `${x.r.flips.length} game${x.r.flips.length === 1 ? '' : 's'} flip` : 'no result change')}</span><em className={x.r.gained < 0 ? 'down' : 'up'}>{x.r.gained < 0 ? '−' : '+'}{margin(Math.abs(x.r.gained))}</em></button>
             {open === i && <div className="sob-mb"><div className="nm-kv">
               <span>Opportunity</span><b>{x.note}</b>
               <span>When</span><b>{x.when}</b>

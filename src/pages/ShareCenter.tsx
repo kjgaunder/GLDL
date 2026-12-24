@@ -1,3 +1,4 @@
+import { posMatch } from '../lib/posFilter';
 import { liveParams } from '../lib/query';
 import { plural } from '../lib/format';
 // Target & touch share: each player's slice of his NFL team's targets, carries, air yards and fantasy points.
@@ -14,7 +15,7 @@ import { DataTable, Skeleton, TeamBadge } from '../components/kit';
 import { DataStatus } from '../components/ui';
 
 type Tab = 'leaders' | 'teams' | 'trends';
-const POS = ['All', 'QB', 'RB', 'WR', 'TE'];
+const POS = ['All', 'QB', 'RB', 'WR', 'TE', 'FLEX'];
 const WINDOWS = [3, 5, 8, 0];
 
 export default function ShareCenter() {
@@ -46,7 +47,7 @@ export default function ShareCenter() {
   }, [U.data, n, players.data]);
   const teams = useMemo(() => [...new Set(rows.map((r) => r.s.team))].sort(), [rows]);
   const mineSet = (pid: string) => { const o = owner.get(pid); return !!o && !!me && o.people.includes(me); };
-  const keep = (r: { pid: string; pos: string }) => (pos === 'All' || r.pos === pos) && (who === 'all' || (who === 'rostered' ? owner.has(r.pid) : who === 'free' ? !owner.has(r.pid) : mineSet(r.pid)));
+  const keep = (r: { pid: string; pos: string }) => posMatch(pos, r.pos) && (who === 'all' || (who === 'rostered' ? owner.has(r.pid) : who === 'free' ? !owner.has(r.pid) : mineSet(r.pid)));
   const nm = (p: string) => playerName(players.data, p);
   const gldl = (pid: string) => { const o = owner.get(pid); return o ? <TeamBadge people={o.people} size="sm" /> : <span className="muted small">FA</span>; };
   const label = n ? `last ${plural(n, 'game')}` : 'season';
@@ -79,7 +80,7 @@ export default function ShareCenter() {
           ...(rows.some((r) => r.s.rzShare != null) ? [{ key: 'rz', label: 'Red zone %', num: true, hideMobile: true, value: (r: typeof rows[number]) => r.s.rzShare ?? -1, render: (r: typeof rows[number]) => pctTxt(r.s.rzShare), info: 'Share of his team’s targets and carries inside the opponent’s 20.' }] : []),
           { key: 'pts', label: 'Pts %', num: true, value: (r) => r.s.ptsShare ?? -1, render: (r) => pctTxt(r.s.ptsShare), info: 'Share of the GLDL points scored by his NFL team’s QBs, RBs, WRs and TEs.' },
         ]} />
-      ) : tab === 'teams' ? <TeamView team={sp.get('team') ?? teams[0] ?? ''} rows={rows.filter((r) => r.s.team === (sp.get('team') ?? teams[0]) && (pos === 'All' || r.pos === pos))} nm={nm} gldl={gldl} teamsByWeek={U.data.teams} /> : (
+      ) : tab === 'teams' ? <TeamView team={sp.get('team') ?? teams[0] ?? ''} rows={rows.filter((r) => r.s.team === (sp.get('team') ?? teams[0]) && posMatch(pos, r.pos))} nm={nm} gldl={gldl} teamsByWeek={U.data.teams} /> : (
         <Trends rows={rows.filter((r) => keep(r) && r.trend)} nm={nm} gldl={gldl} />
       )}
       <p className="muted small">Shares come from Sleeper’s weekly stat lines: his number over his team’s total in the same games. A player who changed teams counts against whichever team he played for each week. Week ranges use games he played, so byes and missed games don’t drag a share down. GLDL team scoring share is on the <Link to="/explore/analytics?tab=carry">Carry Index</Link>.</p>

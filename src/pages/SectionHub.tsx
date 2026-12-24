@@ -43,7 +43,7 @@ export const SECTIONS: Section[] = [
     { q: 'Drama and what-ifs', cards: [['/explore/heartbreak', 'Close games & nemeses', 'Heartbreaks, nemeses, spoilers'], ['/explore/whatif-rosters', 'Alternate history', 'Other schedules, moves undone'], ['/time-machine', 'Time Machine', 'The league on any date'], ['/players/values?tab=bombs&bomb-tab=off', 'Off a cliff', 'Aging stars who fell, and who was holding them']] },
   ] },
   { key: 'office', title: 'Commissioner’s Office', intro: 'Rules, dates, votes and your account.', groups: [
-    { q: 'Rules', cards: [['/rules', 'Rulebook', 'Every rule, searchable'], ['/rules?tab=sandbox', 'Scoring sandbox', 'Test a rule change on past games'], ['/explore/glossary', 'Stat glossary', 'What every number means']] },
+    { q: 'Rules', cards: [['/rules', 'Rulebook', 'Every rule, searchable'], ['/rules?tab=sandbox', 'Rule sandbox', 'Test up to five rule changes on past games'], ['/explore/glossary', 'Stat glossary', 'What every number means']] },
     { q: 'Dates and decisions', cards: [['/s/office#g-calendar', 'Calendar', 'Deadlines, draft, meeting'], ['/meeting', 'Annual meeting', 'Proposals, meeting mode, votes']] },
     { q: 'You and the site', cards: [['/account', 'Account', 'Your profile and password'], ['/app', 'Phone app and alerts', 'Install GLDL, choose your alerts'], ['/status', 'Connection check', 'Is Sleeper reachable?'], ['/s/office#g-every-page', 'Every page', 'The full list, searchable']] },
   ] },

@@ -1,3 +1,4 @@
+import { formerOk } from '../lib/former';
 import { PlayerCell } from '../components/nav';
 import { liveParams } from '../lib/query';
 import { int, num } from '../lib/format';
@@ -45,7 +46,7 @@ export default function UsagePage() {
       <div className="chips" style={{ alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <input type="search" placeholder="Search players" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search players" style={{ flex: '1 1 160px' }} />
         <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value)}><option value="all">All seasons (2022 on)</option>{seasons.map((s) => <option key={s} value={s}>{s}</option>)}</select>
-        <select aria-label="Manager" value={mgr} onChange={(e) => set('mgr', e.target.value)}><option value="all">Everyone</option>{peopleSorted().map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}</select>
+        <select aria-label="Manager" value={mgr} onChange={(e) => set('mgr', e.target.value)}><option value="all">Everyone</option>{peopleSorted().filter((p) => formerOk(p, mgr)).map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}</select>
         <select aria-label="Position" value={pos} onChange={(e) => set('pos', e.target.value)}>{['ALL', 'QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map((p) => <option key={p} value={p}>{p === 'ALL' ? 'All positions' : p}</option>)}</select>
       </div>
       {moves.data && <p className="muted" style={{ fontSize: 12.5, margin: '6px 0 10px' }}>{active.length ? <>Filters combine: showing rows that match all of {active.join(' + ')}. </> : 'No filters. '}{int(filtered.length)} matching rows.</p>}

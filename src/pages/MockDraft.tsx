@@ -2,6 +2,7 @@
 // Before the NFL draft the rookies are the 2027 prospect list (the site's blend of public rankings, source and date
 // shown); once Sleeper lists the class on NFL teams, Sleeper's rookies. The pool always holds what the real draft
 // offers besides (G3): every likely keeper cut (the Keeper tracker's) and the best free agents. Nothing is saved.
+import { prospectHref } from './Prospect';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { teamPeopleLabel, type SeasonData } from '../lib/model';
@@ -61,6 +62,8 @@ export default function MockDraft({ cur, order, draftSeason, myId, label, projec
     const old = vetsReady ? veteranPool(players!, V.vals!, plans, rostered, new Set(rookies.map((p) => p.id))) : [];
     return [...rookies, ...old];
   }, [source, players, V.vals, rostered, draftSeason, nflSeason, curve, plans, vetsReady]);
+  // the top incoming rookie: where "Rookie profiles" on the setup card starts (his page lists the rest of the class)
+  const topRookie = pool.filter((x) => x.rookie && x.id.startsWith('prospect:')).sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999))[0]?.name;
   const kinds = KINDS.filter(([k]) => k === 'all' || pool.some((p) => kindOf(p) === k));
   const counts = useMemo(() => ({ rookies: pool.filter((p) => p.rookie).length, cuts: pool.filter((p) => p.cut).length, free: pool.filter((p) => !p.rookie && !p.cut).length }), [pool]);
   const byId = useMemo(() => new Map(pool.map((p) => [p.id, p])), [pool]);
@@ -141,7 +144,7 @@ export default function MockDraft({ cur, order, draftSeason, myId, label, projec
           <select value={me} onChange={(e) => setMe(e.target.value)} aria-label="Draft as">{teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
         <div className="md-row"><span>Players</span><p className="small md-pool">{counts.rookies > 0 && <>{counts.rookies} {source === 'sleeper' ? 'rookies' : 'prospects'}{vetsReady ? ', ' : '. '}</>}{vetsReady
           ? <>{counts.cuts ? `${counts.cuts} likely ${counts.cuts === 1 ? 'cut' : 'cuts'}` : 'no likely cuts'} and {counts.free ? `${counts.free} free ${counts.free === 1 ? 'agent' : 'agents'}` : 'no free agents'}</>
-          : 'Likely cuts and free agents need player values, which didn’t load.'}</p></div>
+          : 'Likely cuts and free agents need player values, which didn’t load.'}{source === 'prospects' && topRookie && <> <Link to={prospectHref(topRookie)}>Rookie profiles ›</Link></>}</p></div>
         <div className="md-row"><span>Rounds</span><div className="chips" role="group" aria-label="Rounds">{ROUNDS.map((r) => <button key={r} aria-pressed={rounds === r} className={`chip ${rounds === r ? 'on' : ''}`} onClick={() => setRounds(r)}>{r}</button>)}</div></div>
         <div className="md-row"><span>Computer</span><div className="chips" role="group" aria-label="Computer picks">
           <button aria-pressed={!surprises} className={`chip ${!surprises ? 'on' : ''}`} onClick={() => setSurprises(false)}>Follows the board</button>
@@ -210,5 +213,6 @@ function Val({ p, est }: { p: PoolPlayer; est: boolean }) {
 }
 
 function PName({ p }: { p: PoolPlayer }) {
-  return p.pid ? <Link to={`/explore/player/${p.pid}`}><b>{p.name}</b></Link> : <b>{p.name}</b>;
+  // an incoming rookie has no Sleeper page yet: his name opens the site's own profile of him (4.3)
+  return p.pid ? <Link to={`/explore/player/${p.pid}`}><b>{p.name}</b></Link> : p.rookie && p.id.startsWith('prospect:') ? <Link to={prospectHref(p.name)}><b>{p.name}</b></Link> : <b>{p.name}</b>;
 }

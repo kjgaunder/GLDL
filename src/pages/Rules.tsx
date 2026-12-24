@@ -56,12 +56,12 @@ export default function Rules() {
     return new Set(rb.sections.flatMap((s) => s.rules).filter((r) => (ruleText(r) + ' ' + (ver === '2027' ? `${KEYWORDS[r.id] ?? ''} ${PLAIN[r.id] ?? ''}` : '')).toLowerCase().includes(ql)).map((r) => r.id));
   }, [q, rb, ver]);
   const qq = q.trim().length >= 2 ? q.trim() : '';
-  const [tab, tabBar] = usePageTab([{ key: 'book', label: 'Rulebook' }, { key: 'sandbox', label: 'Scoring sandbox' }]);
+  const [tab, tabBar] = usePageTab([{ key: 'book', label: 'Rulebook' }, { key: 'sandbox', label: 'Rule sandbox' }]);
   if (tab === 'sandbox' && !id) return (
     <>
       <div className="pagehead"><div><div className="eyebrow">League</div><h1>Rules</h1></div></div>
       {tabBar}
-      <p className="muted small" style={{ margin: '0 0 8px' }}>Change one scoring rule and see which past games and standings would change. A preview only: official scores never change.</p>
+      <p className="muted small" style={{ margin: '0 0 8px' }}>Stack up to five rule changes and see which past games, standings and playoff spots would change. A preview only: official scores never change.</p>
       <Embedded name="sbx" tabs><Suspense fallback={<Skeleton rows={6} />}><ScoringSandbox /></Suspense></Embedded>
     </>
   );

@@ -1,6 +1,7 @@
 // Trade finder: say what you want, and get deals judged six ways by the shared trade engine (lib/tradeBrain). It would
 // rather say "hold" than show a trade that doesn't help. Everything is an estimate; trades still happen in Sleeper.
-import { TrioIdeas } from '../components/TrioCard';
+import { ManyTeamIdeas } from '../components/TrioCard';
+import { usePref } from '../lib/hooks';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { liveParams } from '../lib/query';
@@ -15,7 +16,7 @@ import { DealCard, DealsHow } from '../components/DealCard';
 import { DataStatus } from '../components/ui';
 import { Skeleton } from '../components/kit';
 import { ordinal, rate } from '../lib/format';
-import { useOnBlock } from '../components/TradeBlockBits';
+import { useKept, useOnBlock } from '../components/TradeBlockBits';
 import { useLeague } from '../lib/context';
 import { Related, useParamKey } from '../components/nav';
 import { blockHref } from '../lib/tradeLinks';
@@ -68,16 +69,17 @@ function Head() { return <div className="pagehead"><div><div className="eyebrow"
 /** Runs the search a moment after the page draws, so changing a setting never freezes the screen. */
 function useDeals(L: Lg, rid: number, ask: Ask, name: (r: number) => string) { const key = JSON.stringify([rid, ask.aim, ask.pos, ask.want, ask.sell, ask.back, ask.starters, [...(ask.keep ?? [])]]), later = useDeferredValue(key), found = useMemo(() => findDeals(L, rid, ask, name), [L, later]); /* eslint-disable-line react-hooks/exhaustive-deps */ return { found, busy: later !== key }; }
 function Results({ L, rid, ask, name }: { L: Lg; rid: number; ask: Ask; name: (r: number) => string }) {
-  const { found, busy } = useDeals(L, rid, ask, name), [n, setN] = useState(3);
+  const { found, busy } = useDeals(L, rid, ask, name), [n, setN] = useState(3), [saved, setUpTo] = usePref('finder.upto', 3), upTo = Math.max(2, Math.min(L.n, Number(saved) || 3));
   return (
     <div className={busy ? 'busy' : ''} aria-busy={busy}>
+      <div className="tf-g tf-many"><label>Teams in a deal <select aria-label="Most teams in a deal" value={upTo} onChange={(e) => setUpTo(Number(e.target.value))}>{Array.from({ length: L.n - 1 }, (_, i) => i + 2).map((k) => <option key={k} value={k}>{k === 2 ? 'Two only' : `Up to ${k}`}</option>)}</select></label><span className="small muted">{upTo > 2 ? 'Each piece can go to any team in the deal. Nothing has to go in a circle.' : 'The same choice the calculator has: raise it to look for bigger deals.'}</span></div>
       {found.hold && <div className="hold"><b>{found.deals.length ? 'The advice: hold' : 'Nothing found'}</b><p>{found.hold}</p></div>}
-      {found.hold && <TrioIdeas L={L} rid={rid} ask={ask} name={name} auto />}
+      {found.hold && <ManyTeamIdeas L={L} rid={rid} ask={ask} name={name} auto upTo={upTo} />}
       {found.hold && found.deals.length > 0 && <h3 className="gm-h">The closest two-team deals</h3>}
       {found.deals.slice(0, n).map((e, i) => <DealCard key={e.deal.them + e.deal.get.map((a) => a.id).join() + e.deal.give.map((a) => a.id).join()} e={e} L={L} name={name} best={i === 0 && !found.hold} />)}
       {found.deals.length > n && <button type="button" className="capped-btn" onClick={() => setN(n + 3)}>Show more ideas</button>}
       {found.looked > 0 && <p className="small muted">{found.looked.toLocaleString('en-US')} packages looked at.</p>}
-      {!found.hold && <TrioIdeas L={L} rid={rid} ask={ask} name={name} auto={false} />}
+      {!found.hold && <ManyTeamIdeas L={L} rid={rid} ask={ask} name={name} auto={false} upTo={upTo} />}
     </div>
   );
 }
@@ -92,18 +94,19 @@ function Need({ L, rid, aim, name, pos, setPos }: P & { pos: string; setPos: (p:
     <Guards firsts={firsts} setFirsts={setFirsts} starters={starters} setStarters={setStarters} /><Results L={L} rid={rid} name={name} ask={{ aim, pos: [pos], starters, keep: new Set(firsts ? firstsOf(L, rid) : []) }} /></section>;
 }
 function GetPlayer({ L, rid, aim, name, want, setWant }: P & { want: string | null; setWant: (id: string | null) => void }) {
-  const [q, setQ] = useState(''), [firsts, setFirsts] = useState(false), [starters, setStarters] = useState(false), onBlock = useOnBlock(useLeague().current.data?.teams), all = [...L.teams.values()].filter((t) => t.rid !== rid).flatMap((t) => t.list.filter((a) => a.kind === 'player').map((a) => ({ a, r: t.rid }))), hits = q.trim().length >= 2 ? all.filter((x) => x.a.label.toLowerCase().includes(q.trim().toLowerCase())).sort((x, y) => y.a.value - x.a.value).slice(0, 8) : [], t = all.find((x) => x.a.id === want), O = t && L.teams.get(t.r);
+  const [q, setQ] = useState(''), [firsts, setFirsts] = useState(false), [starters, setStarters] = useState(false), onBlock = useOnBlock(useLeague().current.data?.teams), kept = useKept(useLeague().current.data?.teams), all = [...L.teams.values()].filter((t) => t.rid !== rid).flatMap((t) => t.list.filter((a) => a.kind === 'player').map((a) => ({ a, r: t.rid }))), hits = q.trim().length >= 2 ? all.filter((x) => x.a.label.toLowerCase().includes(q.trim().toLowerCase())).sort((x, y) => y.a.value - x.a.value).slice(0, 8) : [], t = all.find((x) => x.a.id === want), O = t && L.teams.get(t.r);
   return <section>
     <input type="search" className="rulesearch" placeholder="Search any player on another team" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search players" />
     {hits.length > 0 && <div className="card" style={{ marginTop: 4 }}>{hits.map((x) => <button key={x.a.id} type="button" className="qa-hit" onClick={() => { setWant(x.a.id); setQ(''); }}><span className={`pos ${x.a.pos}`}>{x.a.pos}</span> <b>{x.a.label}</b> <span className="muted small">{name(x.r)}</span> <span className="mono">{Math.round(x.a.value).toLocaleString('en-US')}</span></button>)}</div>}
     {!t || !O ? <div className="card empty" style={{ marginTop: 8 }}>Search for a player you want, and the finder builds offers from your roster and picks.</div> : <>
-      <div className="card pad tf-target"><span className={`pos ${t.a.pos}`}>{t.a.pos}</span><div><Link to={`/explore/player/${t.a.id.slice(7)}`}><b>{t.a.label}</b></Link>{onBlock(t.r, t.a.id.slice(7)) && <> <Link className="tag gold" to={blockHref()}>On the trade block</Link></>}<div className="small muted">{name(t.r)}, {O.dir.label.toLowerCase()} · value {Math.round(t.a.value).toLocaleString('en-US')}{O.needs.length ? ` · thin at ${O.needs.join(', ')}` : ''}</div></div><button type="button" className="chip" onClick={() => setWant(null)}>Change</button></div>
-      <Guards firsts={firsts} setFirsts={setFirsts} starters={starters} setStarters={setStarters} /><Results L={L} rid={rid} name={name} ask={{ aim, want: t.a.id, starters, keep: new Set(firsts ? firstsOf(L, rid) : []) }} /></>}
+      <div className="card pad tf-target"><span className={`pos ${t.a.pos}`}>{t.a.pos}</span><div><Link to={`/explore/player/${t.a.id.slice(7)}`}><b>{t.a.label}</b></Link>{onBlock(t.r, t.a.id.slice(7)) && <> <Link className="tag gold" to={blockHref()}>On the trade block</Link></>}{kept(t.r, t.a.id.slice(7)) && <> <Link className="tag" to={blockHref()}>Not for trade</Link></>}<div className="small muted">{name(t.r)}, {O.dir.label.toLowerCase()} · value {Math.round(t.a.value).toLocaleString('en-US')}{O.needs.length ? ` · thin at ${O.needs.join(', ')}` : ''}</div></div><button type="button" className="chip" onClick={() => setWant(null)}>Change</button></div>
+      {L.locked?.has(t.a.id) ? <div className="hold"><b>Not for trade</b><p>{name(t.r)} has marked {t.a.label} as a player they won’t trade, so the finder doesn’t build offers for him. You can still try one yourself in the calculator.</p></div>
+        : <><Guards firsts={firsts} setFirsts={setFirsts} starters={starters} setStarters={setStarters} /><Results L={L} rid={rid} name={name} ask={{ aim, want: t.a.id, starters, keep: new Set(firsts ? firstsOf(L, rid) : []) }} /></>}</>}
   </section>;
 }
 /** Everyone on the roster with what to do about him; tap one to see who'd want him and what he could bring. */
 function Sell({ L, rid, aim, name, sell, pos, setSell }: P & { sell: string | null; pos: string | null; setSell: (id: string | null) => void }) {
-  const T = L.teams.get(rid)!, a = T.list.find((x) => x.id === sell), [back, setBack] = useState<NonNullable<Ask['back']>>(aim === 'build' ? 'both' : 'any'), [all, setAll] = useState(false), years = STRATEGY[strategyFor(T.dir)].years, list = T.list.filter((x) => x.value >= 150 && x.pos !== 'K' && x.pos !== 'DEF').map((x) => advise(L, rid, x, aim, years)).sort((x, y) => Number(y.a.pos === pos) - Number(x.a.pos === pos) || Number(y.act === 'sell') - Number(x.act === 'sell') || Number(y.act === 'package' || y.act === 'use') - Number(x.act === 'package' || x.act === 'use') || y.a.value - x.a.value);
+  const T = L.teams.get(rid)!, a = T.list.find((x) => x.id === sell), [back, setBack] = useState<NonNullable<Ask['back']>>(aim === 'build' ? 'both' : 'any'), [all, setAll] = useState(false), years = STRATEGY[strategyFor(T.dir)].years, list = T.list.filter((x) => x.value >= 150 && x.pos !== 'K' && x.pos !== 'DEF' && !L.locked?.has(x.id)).map((x) => advise(L, rid, x, aim, years)).sort((x, y) => Number(y.a.pos === pos) - Number(x.a.pos === pos) || Number(y.act === 'sell') - Number(x.act === 'sell') || Number(y.act === 'package' || y.act === 'use') - Number(x.act === 'package' || x.act === 'use') || y.a.value - x.a.value);
   if (!a) return <section><p className="small">Tap anyone to see who would want him and what he could bring back. The ones worth moving are first.</p><div className="adv">{list.slice(0, all ? 99 : 12).map((x) => <button key={x.a.id} type="button" onClick={() => setSell(x.a.id)}><span className={`pos ${x.a.pos ?? 'pick'}`}>{x.a.pos ?? 'Pick'}</span><span><b>{x.a.label}</b><small>{KIND[x.kind].label}. {x.why}</small></span><em className={`do ${x.act}`}>{DO[x.act]}</em></button>)}</div>{list.length > 12 && !all && <button type="button" className="capped-btn" onClick={() => setAll(true)}>Show all {list.length}</button>}</section>;
   const v = advise(L, rid, a, aim, years), ps = partnersFor(L, rid, a).slice(0, 3);
   return <section>

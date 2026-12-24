@@ -1,3 +1,5 @@
+import { formerOk, useShowFormer } from '../lib/former';
+import { FormerSwitch } from '../components/FormerSwitch';
 import { SeasonAgain } from '../components/SeasonAgain';
 import { TeamGm } from '../components/TeamGm';
 import { TeamNemesis } from '../components/Nemesis';
@@ -10,7 +12,7 @@ import { Trophy as TrophyArt } from '../components/art';
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { Storylines, useStoryCtx } from '../components/Storylines';
 import { forSeason, forTeam, franchiseReport, personStories } from '../lib/stories';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { type AllData } from '../lib/allData';
 import { allTime, formatOf, headToHead, pct, recordBook, peopleSorted, noGameScores } from '../lib/history';
 import { useAll, useMoves, usePlayers, useRows } from './exploreData';
@@ -76,14 +78,19 @@ export function ExploreHub() {
   );
 }
 
-/** Everyone with a title, most first. Tied leaders all get the crown; former managers count too. */
+/** Everyone with a title, most first. Tied leaders all get the crown. Former managers are left off until the
+ *  site-wide switch is on, and the wording follows: with them hidden it names the leader among current managers. */
 export function MostTitles({ lines }: { lines: { person: PersonId; titles: string[] }[] }) {
-  const withTitles = lines.filter((l) => l.titles.length).sort((a, b) => b.titles.length - a.titles.length || personName(a.person).localeCompare(personName(b.person)));
+  const [showFormer] = useShowFormer();
+  const every = lines.filter((l) => l.titles.length), hidden = every.filter((l) => personById(l.person)?.former).length;
+  const withTitles = every.filter((l) => showFormer || !personById(l.person)?.former).sort((a, b) => b.titles.length - a.titles.length || personName(a.person).localeCompare(personName(b.person)));
   const top = withTitles[0]?.titles.length ?? 0;
   const leaders = withTitles.filter((l) => l.titles.length === top);
+  const among = !showFormer && hidden > 0 ? ' among current managers' : '';
   return (
     <div className="card pad">
-      {leaders.length > 1 && <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>{leaders.length}-way tie for the most titles ({top} each).</p>}
+      {leaders.length > 1 ? <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>{leaders.length}-way tie for the most titles{among} ({top} each).</p>
+        : leaders.length === 1 && among ? <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>{personName(leaders[0].person)} leads current managers with {top} title{top === 1 ? '' : 's'}.</p> : null}
       {withTitles.map((l) => (
         <div className="ev" key={l.person}>
           <div className="what"><Person id={l.person} />{l.titles.length === top && <span className="tag gold" style={{ marginLeft: 6 }}>{leaders.length > 1 ? 'Tied leader' : 'Leader'}</span>}</div>
@@ -91,6 +98,7 @@ export function MostTitles({ lines }: { lines: { person: PersonId; titles: strin
         </div>
       ))}
       <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>The 2022 co-championship counts as a title for both managers.</p>
+      {hidden > 0 && <div className="chips" style={{ marginTop: 10 }}><FormerSwitch /></div>}
     </div>
   );
 }
@@ -204,7 +212,8 @@ export function AllTime() {
   const all = useAll();
   const rows = useRows(all.data);
   const [sp, setSp] = useSearchParams();
-  const who = (sp.get('who') ?? 'current') as 'current' | 'former' | 'all';
+  const [showFormer] = useShowFormer();
+  const who = (sp.get('who') ?? (showFormer ? 'all' : 'current')) as 'current' | 'former' | 'all';
   const isFormer = (id: PersonId) => !!personById(id)?.former;
   const lines = allTime(rows, all.data?.games ?? []).sort((a, b) => pct(b) - pct(a))
     .filter((l) => who === 'all' || (who === 'former' ? isFormer(l.person) : !isFormer(l.person)));
@@ -248,7 +257,7 @@ export function Managers() {
 }
 
 /** The questions members ask about their own franchise, each answered from league data. */
-function FranchiseReport({ id }: { id: string }) {
+export function FranchiseReport({ id }: { id: string }) {
   const { C, loadingMore } = useStoryCtx();
   const rows = useMemo(() => (C ? franchiseReport(C, id) : null), [C, id]);
   if (!rows) return <Skeleton rows={6} />;
@@ -276,6 +285,36 @@ function ManagerStories({ id, season }: { id: string; season: string }) {
   return <Storylines items={items} max={3} title={season === 'all' ? 'Franchise storylines' : `${season} storylines`} loading={loadingMore} />;
 }
 
+/** The career numbers a team page's History tab opens with (4.2): the same six the manager page showed, his
+ *  franchise storylines and wins by season. One page per team: a manager's career now lives on his team page. */
+export function ManagerCareerTop({ id }: { id: string }) {
+  const all = useAll(), rows = useRows(all.data);
+  const line = allTime(rows, all.data?.games ?? []).find((l) => l.person === id);
+  if (!line) return null;
+  return (<>
+    <div className="stat">
+      <div><b>{line.seasons.length}</b><span>Seasons</span></div>
+      <div><b>{fmtRec(line.wins, line.losses)}</b><span>Regular season</span></div>
+      <div><b>{line.playoffW + line.playoffL ? fmtRec(line.playoffW, line.playoffL) : '—'}</b><span>Playoffs</span></div>
+      <div><b>{line.titles.length}</b><span>Titles {line.titles.join(', ')}</span></div>
+      <div><b>{line.runnerUps.length}</b><span>Runner-up</span></div>
+      <div><b>{line.bottoms.length}</b><span>Last / Toilet Bowl</span></div>
+    </div>
+    <ManagerStories id={id} season="all" />
+    <SeasonWinsChart id={id} rows={rows} titles={line.titles} />
+  </>);
+}
+/** His record against every other manager, all-time: the table from the manager page, shown under Rivals. */
+export function ManagerVersus({ id }: { id: string }) {
+  const all = useAll(), games = all.data?.games ?? [], others = peopleSorted().filter((o) => o.id !== id && formerOk(o));
+  if (!all.data) return null;
+  return (
+    <div className="tbl-wrap card" style={{ marginTop: 10 }}><table className="tbl">
+      <thead><tr><th>Opponent</th><th className="num">All</th><th className="num">Regular</th><th className="num">Playoffs</th></tr></thead>
+      <tbody>{others.map((o) => { const h = headToHead(id, o.id, games); if (!h.games.length) return null; return <tr key={o.id}><td className={`mgr ${o.former ? 'former' : ''}`}><Link to={`/explore/h2h?a=${id}&b=${o.id}`} style={{ color: 'inherit' }}>{o.name}</Link></td><td className="num"><b>{fmtRec(...h.all)}</b></td><td className="num">{fmtRec(...h.reg)}</td><td className="num">{h.playoff[0] + h.playoff[1] + h.playoff[2] ? fmtRec(...h.playoff) : '—'}</td></tr>; })}</tbody>
+    </table></div>
+  );
+}
 export function ManagerPage() {
   const { id = '' } = useParams();
   const all = useAll();
@@ -288,7 +327,11 @@ export function ManagerPage() {
   const [mtab, mtabBar] = usePageTab([{ key: 'overview', label: 'Overview' }, { key: 'report', label: 'Franchise report' }]);
   const setSeason = (x: string) => setMsp((prev) => { const n = liveParams(prev); if (x === 'all') n.delete('season'); else n.set('season', x); return n; }, { replace: true });
   if (!p) return <div className="empty">No manager by that name. <Link to="/history">Every manager is on the History page ›</Link></div>;
-  const others = peopleSorted().filter((o) => o.id !== id), career = all.data?.seasons.flatMap((s) => s.teams).find((t) => t.people.includes(id as PersonId)); // his latest team
+  // one page per team (4.2): a manager who runs a team on his own today has his career on that team's History tab.
+  // Former managers and co-managers keep this page; so does a link that asks for one season.
+  const now = all.data?.seasons[0], mine = now?.teams.find((t) => t.people.length === 1 && t.people[0] === id);
+  if (now && mine && !msp.get('season') && !msp.get('view')) return <Navigate to={`/team/${now.season}/${mine.rosterId}?tab=history`} replace />;
+  const others = peopleSorted().filter((o) => o.id !== id && formerOk(o)), career = all.data?.seasons.flatMap((s) => s.teams).find((t) => t.people.includes(id as PersonId)); // his latest team
   const games = (all.data?.games ?? []).filter((g) => season === 'all' || g.season === season);
   const mySeasons = rows.filter((h) => h.standings.some((r) => r.people.includes(id))).map((h) => h.season);
   const oneRow = season === 'all' ? null : rows.find((h) => h.season === season)?.standings.find((r) => r.people.includes(id));
@@ -486,7 +529,7 @@ export function H2HPage() {
   const pick = (k: 'a' | 'b', v: string) => setSp((prev) => { const n = liveParams(prev); n.set(k, v); return n; }, { replace: true });
   const sel = (k: 'a' | 'b', v: string) => (
     <select aria-label={k === 'a' ? 'First manager' : 'Second manager'} value={v} onChange={(e) => pick(k, e.target.value)}>
-      {peopleSorted().map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}
+      {peopleSorted().filter((p) => formerOk(p, v)).map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}
     </select>
   );
   const jointNote = [a, b].some((x) => x === 'curtis-elliot' || x === 'josiah-goff');

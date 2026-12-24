@@ -81,7 +81,8 @@ export function managerBadges(p: PersonId, rows: HistSeason[], games: Game[], ex
 
 /** Current regular-season winning streak in one season for the side that matches. */
 function winStreak(games: Game[], season: string, mine: (s: Game['a']) => boolean) {
-  const gs = games.filter((g) => g.season === season && g.type === 'regular' && g.final && (mine(g.a) || mine(g.b))).sort((a, b) => a.weeks[0] - b.weeks[0]);
+  // the current streak counts every finished game, playoff and placement games too
+  const gs = games.filter((g) => g.season === season && g.final && (mine(g.a) || mine(g.b))).sort((a, b) => a.weeks[0] - b.weeks[0]);
   let run = 0;
   for (const g of [...gs].reverse()) { const me = mine(g.a) ? g.a : g.b, op = me === g.a ? g.b : g.a; if (me.points > op.points) run++; else break; }
   return run;

@@ -58,7 +58,8 @@ export interface PickLock { season: string; week: number; lock_at: string; sourc
 export interface WeekPick { person_id: string; name: string; game: string; pick: number; mine: boolean }
 export interface WeekPicks { lock_at: string | null; locked: boolean; pickers: number; picks: WeekPick[] }
 export interface SeasonPick { person_id: string; name: string; week: number; game: string; pick: number }
-export interface TradeBlockRow { team_id: string; offering: string[]; wants: string[]; picks: boolean; note: string | null; updated_at: string }
+/** keeping: players the team will not trade (update 9; absent before it is run). */
+export interface TradeBlockRow { team_id: string; offering: string[]; wants: string[]; picks: boolean; note: string | null; updated_at: string; keeping?: string[] }
 export interface TriviaBoard { day: { person_id: string; name: string; score: number }[]; leaders: { person_id: string; name: string; days: number; total: number; perfect: number }[]; alltime?: { person_id: string; name: string; days: number; total: number; perfect: number }[] }
 export interface PushPrefs { announcements: boolean; matchup: boolean; picks: boolean }
 export interface PushStatus { prefs: PushPrefs; last_ok_at: string | null; fails: number; sender: boolean }
@@ -153,7 +154,7 @@ export const api = {
   triviaBoard: (day: string) => rpc<TriviaBoard>('trivia_board', { p_day: day }),
   // trade block: each team's players it would move and what it wants
   tradeBlocks: () => table<TradeBlockRow>('trade_block'),
-  setTradeBlock: (offering: string[], wants: string[], picks: boolean, note: string | null) => rpc<void>('set_trade_block', { p_offering: offering, p_wants: wants, p_picks: picks, p_note: note }),
+  setTradeBlock: (offering: string[], wants: string[], picks: boolean, note: string | null, keeping?: string[]) => rpc<void>('set_trade_block', { p_offering: offering, p_wants: wants, p_picks: picks, p_note: note, ...(keeping ? { p_keeping: keeping } : {}) }),
   // phone alerts
   savePush: (endpoint: string, p256dh: string, auth: string, prefs: PushPrefs, leagueId: string | null, rosterId: number | null) =>
     rpc<void>('save_push', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth, p_prefs: prefs, p_league_id: leagueId, p_roster_id: rosterId }),

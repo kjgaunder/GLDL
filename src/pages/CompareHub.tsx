@@ -1,6 +1,7 @@
 // Compare two teams or two managers (audit, Dec 2026): pick the two sides and land on the page that does that
 // comparison in full: teams within a season, managers across every season. Since the fourth round of combining it
 // sits on the Compare page under the player comparison, which took over its players option.
+import { formerOk } from '../lib/former';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAll } from './exploreData';
@@ -35,8 +36,8 @@ export default function CompareHub() {
           <label>Against <select data-no-viewbar value={b} onChange={(e) => setB(e.target.value)}><option value="">Pick a team…</option>{sd?.teams.filter((t) => String(t.rosterId) !== teamA).map((t) => <option key={t.rosterId} value={t.rosterId}>{teamPeopleLabel(t.people)}</option>)}</select></label>
         </>}
         {kind === 'managers' && <>
-          <label>Manager <select data-no-viewbar value={manA} onChange={(e) => setA(e.target.value)}>{PEOPLE.map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}</select></label>
-          <label>Against <select data-no-viewbar value={b} onChange={(e) => setB(e.target.value)}><option value="">Pick a manager…</option>{PEOPLE.filter((p) => p.id !== manA).map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}</select></label>
+          <label>Manager <select data-no-viewbar value={manA} onChange={(e) => setA(e.target.value)}>{PEOPLE.filter((p) => formerOk(p, manA)).map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}</select></label>
+          <label>Against <select data-no-viewbar value={b} onChange={(e) => setB(e.target.value)}><option value="">Pick a manager…</option>{PEOPLE.filter((p) => p.id !== manA && formerOk(p, b)).map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}</select></label>
         </>}
         {go ? <Link className="btn" to={go}>Compare ›</Link> : <span className="small muted">Pick the second side.</span>}
       </div>

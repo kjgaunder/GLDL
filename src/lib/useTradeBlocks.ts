@@ -11,14 +11,23 @@ const listeners = new Set<() => void>();
 export function refreshTradeBlocks() { cache = null; listeners.forEach((f) => f()); }
 
 const previewRows = (): TradeBlockRow[] => { try { return JSON.parse(localStorage.getItem(PREVIEW) ?? '[]') as TradeBlockRow[]; } catch { return []; } };
-/** Save this team's block (the database decides which team that is; the preview uses the team given). */
-export async function saveTradeBlock(teamId: string, offering: string[], wants: string[], picks: boolean, note: string | null) {
+export const MAX_KEEP = 10;
+/** True when the league database hasn't had update 9 yet: it has no not-for-trade list to save into. */
+export const needsUpdate9 = (message: string) => /could not find the function|schema cache|p_keeping/i.test(message);
+/** Save this team's block and its not-for-trade list (the database decides which team that is; the preview uses the
+ *  team given). Returns 'no-keep' when the block saved but the database is too old to hold the not-for-trade list. */
+export async function saveTradeBlock(teamId: string, offering: string[], wants: string[], picks: boolean, note: string | null, keeping: string[] = []): Promise<'ok' | 'no-keep'> {
+  let out: 'ok' | 'no-keep' = 'ok';
   if (isFixtureMode()) {
     const rows = previewRows().filter((r) => r.team_id !== teamId);
-    if (offering.length || wants.length || picks || note?.trim()) rows.push({ team_id: teamId, offering, wants, picks, note: note?.trim() || null, updated_at: new Date().toISOString() });
+    if (offering.length || wants.length || picks || note?.trim() || keeping.length) rows.push({ team_id: teamId, offering, wants, picks, note: note?.trim() || null, keeping, updated_at: new Date().toISOString() });
     try { localStorage.setItem(PREVIEW, JSON.stringify(rows)); } catch { /* storage blocked */ }
-  } else await api.setTradeBlock(offering, wants, picks, note?.trim() || null);
+  } else {
+    try { await api.setTradeBlock(offering, wants, picks, note?.trim() || null, keeping); }
+    catch (e) { if (!needsUpdate9((e as Error).message)) throw e; await api.setTradeBlock(offering, wants, picks, note?.trim() || null); if (keeping.length) out = 'no-keep'; }
+  }
   refreshTradeBlocks();
+  return out;
 }
 
 /** Every team's block ([] before they load, before update 8, or when nobody has one). error: the table isn't there. */

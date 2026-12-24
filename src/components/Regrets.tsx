@@ -1,4 +1,5 @@
 // The one that got away, wherever it shows up: a manager's own list, a player's page, a trade, the league's worst.
+import { kdefLast } from '../lib/kdef';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { usePlayers, useAll } from '../pages/exploreData';
@@ -44,7 +45,7 @@ export function RegretCard({ x, showWho, open: o0 }: { x: Regret; showWho?: bool
 
 const KINDS: [RegretType | 'all' | 'own', string][] = [['all', 'All'], ['own', 'Had him'], ['draft', 'Draft'], ['wire', 'Waivers']];
 export function RegretList({ m, max = 8 }: { m: string; max?: number }) {
-  const R = useRegrets(), [k, setK] = useState<(typeof KINDS)[number][0]>('all'), [n, setN] = useState(max), l = (R.data?.list ?? []).filter((x) => x.m === m), hit = (x: Regret, q: string) => q === 'all' || (q === 'own' ? x.type !== 'draft' && x.type !== 'wire' : x.type === q), shown = l.filter((x) => hit(x, k));
+  const R = useRegrets(), [k, setK] = useState<(typeof KINDS)[number][0]>('all'), [n, setN] = useState(max), l = (R.data?.list ?? []).filter((x) => x.m === m), hit = (x: Regret, q: string) => q === 'all' || (q === 'own' ? x.type !== 'draft' && x.type !== 'wire' : x.type === q), P = usePlayers(), kd = kdefLast<Regret>((x) => x.pid, (pid) => P.data?.[pid]?.position), shown = l.filter((x) => hit(x, k)).sort(kd); // kickers and defenses after everyone else, order otherwise unchanged
   if (R.loading) return <Skeleton rows={4} h={70} />; if (!l.length) return <div className="card empty">Nobody big has gotten away yet.</div>;
   const own = l.filter((x) => hit(x, 'own'))[0];
   return (

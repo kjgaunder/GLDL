@@ -1,3 +1,4 @@
+import { formerOk } from '../lib/former';
 import { liveParams } from '../lib/query';
 import { plural } from '../lib/format';
 // Trade partners: who each manager trades with, how often, what moves between them, players and picks that
@@ -52,7 +53,7 @@ export default function TradePartners() {
           <select aria-label="To season" value={to} onChange={(e) => set('to', e.target.value)}>{seasons.filter((s) => s >= from).map((s) => <option key={s} value={s}>Through {s}</option>)}</select>
         </div>
         <div className="pp-sel">
-          {tab !== 'repeat' && <select aria-label="Manager" value={who} onChange={(e) => set('who', e.target.value)}>{peopleSorted().map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}</select>}
+          {tab !== 'repeat' && <select aria-label="Manager" value={who} onChange={(e) => set('who', e.target.value)}>{peopleSorted().filter((p) => formerOk(p, who)).map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}</select>}
           <select aria-label="Trade type" value={kind} onChange={(e) => set('kind', e.target.value || null)}><option value="">All trades</option><option value="2">Two-team</option><option value="3">Three or more teams</option></select>
           <select aria-label="Positions" value={pos} onChange={(e) => set('pos', e.target.value || null)}><option value="">All positions</option>{['QB', 'RB', 'WR', 'TE', 'K', 'DEF', 'PICK'].map((p) => <option key={p} value={p}>{p === 'PICK' ? 'Draft picks' : p}</option>)}</select>
         </div>

@@ -17,6 +17,7 @@ import { DataStatus } from '../components/ui';
 import type { TradedPick } from '../lib/draftCenter';
 import { pickName } from '../lib/moves';
 import { useParamKey, useTabParam } from '../components/nav';
+import { useKept } from '../components/TradeBlockBits';
 
 const DealRead = lazy(() => import('../components/DealRead'));
 
@@ -103,6 +104,7 @@ function Builder({ A, sp, query, set, key0 }: { A: LabData; sp: { get: (k: strin
   rids = [...new Set(rids)];
   const lists = new Map(rids.map((r) => [r, A.assets.get(r) ?? []]));
   const ownerOf = (id: string) => rids.find((r) => lists.get(r)!.some((x) => x.id === id));
+  const kept = useKept(cur.teams);
   // Moves: ?m=asset~toRoster,…  (older give/get links convert)
   const raw = new Map<string, number>();
   for (const part of (sp.get('m') ?? '').split(',').filter(Boolean)) { const [id, to] = part.split('~'); raw.set(id, Number(to)); }
@@ -136,6 +138,7 @@ function Builder({ A, sp, query, set, key0 }: { A: LabData; sp: { get: (k: strin
   const [copied, setCopied] = useState(false);
   const copy = async () => { try { await navigator.clipboard.writeText(location.href); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { prompt('Copy this link', location.href); } };
   const name = (r: number) => teamPeopleLabel(cur.teams.find((t) => t.rosterId === r)!.people);
+  const nft = moved.filter((x) => x.kind === 'player' && kept(ownerOf(x.id)!, x.id.slice(7)));
   return (
     <>
       <div className="trade-meter card pad sticky-meter">
@@ -161,6 +164,8 @@ function Builder({ A, sp, query, set, key0 }: { A: LabData; sp: { get: (k: strin
         {moves.size > 0 && <SaveScenario title={sides.map((x) => `${shortLabel(name(x.r))} gets ${x.inn.map((a) => a.label).join(' + ') || 'nothing'}`).join(' · ')} />}
         {moves.size > 0 && <button className="chip" onClick={() => write(new Map())}>Start over</button>}
       </div>
+      <p className="muted small" style={{ margin: '0 0 8px' }}>{rids.length > 2 ? 'Each piece can go to any team in the deal: tap a piece, then pick who gets it. Nothing has to go in a circle.' : 'Add a team for a three-team trade or bigger. Then each piece can go to any team in the deal.'}</p>
+      {nft.length > 0 && <div className="notice" style={{ margin: '8px 0' }}>Marked not for trade by {nft.length > 1 ? 'their owners' : 'his owner'}: {nft.map((x) => `${x.label} (${shortLabel(name(ownerOf(x.id)!))})`).join(', ')}. You can still price the deal here.</div>}
       {lens === 'win' && <p className="muted small" style={{ margin: '0 0 8px' }}>This season only: picks count as zero.</p>}
       {dropped.length > 0 && <div className="notice" style={{ margin: '8px 0' }}>{dropped.length} asset{dropped.length > 1 ? 's' : ''} from the link {dropped.length > 1 ? 'aren’t' : 'isn’t'} on these rosters anymore and {dropped.length > 1 ? 'were' : 'was'} left out.</div>}
       <div className={rids.length > 2 ? 'g3e' : 'grid g2e'}>

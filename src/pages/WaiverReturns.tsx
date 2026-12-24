@@ -1,3 +1,4 @@
+import { isKDef, kdefLast } from '../lib/kdef';
 import { known, liveParams } from '../lib/query';
 // Waiver returns: what each waiver claim and free-agent add produced in the claiming team's lineup, split
 // into the first four weeks and the rest; lost claims; managers compared. GLDL waivers use rolling
@@ -94,7 +95,7 @@ function List({ list, free, nm, players, lost }: { list: Claim[]; free: boolean;
   const [open, setOpen] = useState<string | null>(null);
   const [n, setN] = useState(3);
   const tot = (c: Claim) => c.early.pts + c.rest.pts, starts = (c: Claim) => c.early.starts + c.rest.starts;
-  const sorted = [...list].sort((a, b) => (sort === 'pts' ? tot(b) - tot(a) : sort === 'starts' ? starts(b) - starts(a) : a.e.leg - b.e.leg));
+  const sorted = [...list].sort((a, b) => (sort === 'pts' ? Number(isKDef(a.pid)) - Number(isKDef(b.pid)) || tot(b) - tot(a) : sort === 'starts' ? starts(b) - starts(a) : a.e.leg - b.e.leg)); // by points: defenses after everyone else (4.3)
   const allPts = list.reduce((s, c) => s + tot(c), 0), allStarts = list.reduce((s, c) => s + starts(c), 0);
   const never = list.filter((c) => starts(c) === 0).length;
   return (
@@ -129,7 +130,8 @@ function ByManager({ claims, sd, nm, myRid, players }: { claims: { waiver: Claim
   const rows = sd.teams.map((t) => {
     const w = claims.waiver.filter((c) => c.rid === t.rosterId), f = claims.free.filter((c) => c.rid === t.rosterId);
     const pts = (xs: Claim[]) => xs.reduce((s, c) => s + c.early.pts + c.rest.pts, 0);
-    const best = [...w, ...f].sort((a, b) => b.early.pts + b.rest.pts - (a.early.pts + a.rest.pts))[0];
+    const kd = kdefLast<Claim>((c) => c.pid, (pid) => players?.[pid]?.position);
+    const best = [...w, ...f].sort((a, b) => kd(a, b) || b.early.pts + b.rest.pts - (a.early.pts + a.rest.pts))[0]; // a kicker or defense is only the best pickup when nothing else was picked up
     return { rid: t.rosterId, w: w.length, f: f.length, lost: claims.failed.get(t.rosterId) ?? 0, pts: pts(w) + pts(f), per: w.length + f.length ? (pts(w) + pts(f)) / (w.length + f.length) : 0, best };
   }).sort((a, b) => b.pts - a.pts);
   return (

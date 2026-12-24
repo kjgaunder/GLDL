@@ -27,9 +27,9 @@ export const HUBS: Hub[] = [
   { key: 'players', title: 'Players', tab: 'players', tabs: [
     { to: '/players', label: 'Search & news', match: (p) => p === '/players' || p === '/news' || p.startsWith('/explore/player/') },
     // 4.2: values, stats and compare are views of the player tables
-    { to: '/players/values', label: 'Player tables', sub: true, match: (p) => p === '/players/values' || p === '/explore/monopoly' || p === '/players/stats' || p === '/compare' || p === '/players/compare' || p === '/players/splits' || p === '/players/share',
-      views: [['/players/values', 'Values'], ['/players/stats', 'Stats, splits & share'], ['/compare', 'Compare']],
-      subOf: [(p) => p === '/players/values' || p === '/explore/monopoly', (p) => p === '/players/stats' || p === '/players/splits' || p === '/players/share', (p) => p === '/compare' || p === '/players/compare'] },
+    { to: '/players/stats', label: 'Player tables', sub: true, match: (p) => p === '/players/values' || p === '/explore/monopoly' || p === '/players/stats' || p === '/compare' || p === '/players/compare' || p === '/players/splits' || p === '/players/share',
+      views: [['/players/stats', 'Stats, splits & share'], ['/players/values', 'Values'], ['/compare', 'Compare']],
+      subOf: [(p) => p === '/players/stats' || p === '/players/splits' || p === '/players/share', (p) => p === '/players/values' || p === '/explore/monopoly', (p) => p === '/compare' || p === '/players/compare'] },
     { to: '/free-agents', label: 'Waiver wire', match: (p) => p === '/free-agents' || p === '/explore/waivers' },
   ] },
   { key: 'league', title: 'League', tab: 'league', tabs: [
@@ -50,6 +50,7 @@ export const HUBS: Hub[] = [
     { to: '/explore/h2h', label: 'Rivalry center', match: (p) => starts('/explore/h2h')(p) || p === '/rivals' || p === '/explore/heartbreak' || p === '/explore/villains' || p === '/explore/nemeses' || p === '/explore/spoilers', views: [['/explore/h2h', 'Any two managers'], ['/explore/heartbreak', 'Close games, villains & spoilers']] },
     { to: '/explore/whatif-rosters', label: 'What If', match: (p) => p === '/explore/whatif-rosters' || p === '/explore/whatif' || p === '/explore/one-player' || p === '/explore/shuffle', views: [['/explore/whatif-rosters', 'Alternate history'], ['/explore/shuffle', 'Division shuffle']] },
     { to: '/time-machine', label: 'Time Machine' },
+    { to: '/explore/season-2021', label: '2021' }, // the first season, partly reconstructed (4.3)
   ] },
   { key: 'office', title: 'Commissioner’s Office', tab: 'office', tabs: [
     { to: '/s/office', label: 'Office', match: (p) => p === '/s/office' || p === '/more' || p === '/pages' || p === '/calendar' },

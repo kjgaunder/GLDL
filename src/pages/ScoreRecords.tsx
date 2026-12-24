@@ -1,3 +1,4 @@
+import { formerOk } from '../lib/former';
 import { liveParams } from '../lib/query';
 import { plural, num, scoreLine } from '../lib/format';
 import { Fold } from '../components/kit';
@@ -61,7 +62,7 @@ export default function ScoreRecords() {
         {range !== 'all' && <select aria-label="Season" value={season} onChange={(e) => set('season', e.target.value)}>{seasons.map((s) => <option key={s}>{s}</option>)}</select>}
         {range === 'week' && <select aria-label="Week" value={week} onChange={(e) => set('week', e.target.value)}>{Array.from({ length: maxWeek }, (_, i) => i + 1).map((w) => <option key={w} value={w}>Week {w}</option>)}</select>}
         {range === 'custom' && <><label className="muted" style={{ fontSize: 13 }}>Weeks <input type="number" min={1} max={maxWeek} value={from} onChange={(e) => set('from', e.target.value)} style={{ width: 60 }} aria-label="From week" /></label><label className="muted" style={{ fontSize: 13 }}>to <input type="number" min={1} max={maxWeek} value={to} onChange={(e) => set('to', e.target.value)} style={{ width: 60 }} aria-label="To week" /></label></>}
-        <select aria-label="Owner" value={owner} onChange={(e) => set('owner', e.target.value)}><option value="all">Everyone</option>{peopleSorted().map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}</select>
+        <select aria-label="Owner" value={owner} onChange={(e) => set('owner', e.target.value)}><option value="all">Everyone</option>{peopleSorted().filter((p) => formerOk(p, owner)).map((p) => <option key={p.id} value={p.id}>{p.name}{p.former ? ' (former)' : ''}</option>)}</select>
       </div>
       {all.data && <div className="status" style={{ margin: '8px 0' }}>{plural(n, 'game')}{owner !== 'all' ? ` involving ${PEOPLE.find((p) => p.id === owner)?.name}` : ''}{range === 'last7' && season ? ` · the regular season was ${regOf(season)} weeks` : ''}</div>}
       {!all.data ? <Skeleton rows={8} /> : !n ? <div className="card empty">No finished games in that period.</div> : (

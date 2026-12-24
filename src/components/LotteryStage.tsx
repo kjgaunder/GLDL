@@ -52,8 +52,18 @@ const LINES = ['Somebody’s offseason is about to get better.', 'Ping-pong ball
 
 /**
  * Full-screen reveal. The results are fixed before it opens; this only presents them, 1.04 first.
- * Reduced motion: no countdown or flips, everything visible at once.
+ * Each pick is now a small show (4.3): a drum spins through ticket numbers and slows onto the ticket that was really
+ * drawn, a beat, then the names still in the drum roll past until the envelope opens. The spinning numbers and names
+ * are decoration; where they stop is the saved result. Nothing here draws, redraws or changes anything.
+ * Reduced motion: no countdown, drum or flips, everything visible at once.
  */
+export const PACE = { count: 1200, ticket: 4200, beat: 1400, names: 3600, lastNames: 6000, glow: 2600 };
+/** When the drum shows its next number: quick at first, then slower and slower until it stops at `total` ms. */
+export function spinTimes(total: number, first = 70, grow = 1.13): number[] {
+  const out: number[] = []; let t = 0, step = first;
+  while (t < total - 500) { out.push(Math.round(t)); t += step; step *= grow; }
+  return out;
+}
 export function LotteryStage({ results, label, title, onClose }: { results: DrawResult[]; label: (team: string) => string; title: string; onClose: () => void }) {
   const reduce = usePrefersReducedMotion();
   const order = [...results].reverse();
@@ -61,6 +71,7 @@ export function LotteryStage({ results, label, title, onClose }: { results: Draw
   const [count, setCount] = useState<number | null>(reduce ? null : 3);
   const [open, setOpen] = useState(reduce ? order.length : 0);
   const [rolling, setRolling] = useState(false);
+  const [phase, setPhase] = useState<'tickets' | 'beat' | 'names' | null>(null), [spin, setSpin] = useState(0), [who, setWho] = useState(''), [fresh, setFresh] = useState(-1);
   const [line] = useState(() => LINES[Math.floor(Math.random() * LINES.length)]);
   const snd = useSound(muted);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -68,9 +79,9 @@ export function LotteryStage({ results, label, title, onClose }: { results: Draw
 
   useEffect(() => {
     if (reduce) return;
-    later(() => { setCount(2); snd.tick(); }, 900); snd.tick();
-    later(() => { setCount(1); snd.tick(); }, 1800);
-    later(() => { setCount(null); }, 2700);
+    later(() => { setCount(2); snd.tick(); }, PACE.count); snd.tick();
+    later(() => { setCount(1); snd.tick(); }, PACE.count * 2);
+    later(() => { setCount(null); }, PACE.count * 3);
     return () => timers.current.forEach(clearTimeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -84,9 +95,20 @@ export function LotteryStage({ results, label, title, onClose }: { results: Draw
   const next = () => {
     if (count != null || rolling || open >= order.length) return;
     // the top two open together: 1.02 and 1.01 are revealed in the same moment
-    const last = open >= order.length - 2;
-    setRolling(true); snd.drumroll(last ? 3 : 1.4);
-    later(() => { setOpen(last ? order.length : open + 1); setRolling(false); snd.hit(last); }, last ? 3000 : 1400);
+    const last = open >= order.length - 2, r = order[open], left = order.slice(open).map((x) => label(x.current_team));
+    if (reduce) { setOpen(last ? order.length : open + 1); return; }
+    setRolling(true); setPhase('tickets'); setSpin(1 + Math.floor(Math.random() * r.pool_total)); snd.drumroll(PACE.ticket / 1000);
+    for (const t of spinTimes(PACE.ticket)) later(() => { setSpin(1 + Math.floor(Math.random() * r.pool_total)); if (t > PACE.ticket * 0.45) snd.tick(); }, t);
+    later(() => { setSpin(r.ticket); setPhase('beat'); snd.hit(false); }, PACE.ticket); // the drum stops on the ticket that was really drawn
+    const n0 = PACE.ticket + PACE.beat, nLen = last ? PACE.lastNames : PACE.names;
+    later(() => { setPhase('names'); setWho(left[0]); snd.drumroll(nLen / 1000); }, n0);
+    spinTimes(nLen, 110, 1.1).forEach((t, i) => later(() => { setWho(left[(i + 1) % left.length]); if (t > nLen * 0.5) snd.tick(); }, n0 + t));
+    later(() => {
+      const to = last ? order.length : open + 1;
+      setOpen(to); setRolling(false); setPhase(null); setFresh(open); snd.hit(last);
+      later(() => setFresh(-1), PACE.glow);
+      later(() => document.querySelector('.stage .env.fresh')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
+    }, n0 + nLen);
   };
   const done = open >= order.length;
 
@@ -103,7 +125,7 @@ export function LotteryStage({ results, label, title, onClose }: { results: Draw
           <div className="muted" style={{ color: '#c9d6e2', marginTop: -6, textAlign: 'center' }}>{done ? 'That’s the top four.' : line}</div>
           <div className="envs" aria-live="polite">
             {order.map((r, i) => (
-              <div key={r.slot} className={`env ${i < open ? 'open' : ''} ${rolling && (i === open || (open >= order.length - 2 && i >= order.length - 2)) ? 'shake' : ''} ${r.slot === '1.01' ? 'top' : ''}`}>
+              <div key={r.slot} className={`env ${i < open ? 'open' : ''} ${fresh >= 0 && i >= fresh && i < open ? 'fresh' : ''} ${rolling && (i === open || (open >= order.length - 2 && i >= order.length - 2)) ? 'shake' : ''} ${r.slot === '1.01' ? 'top' : ''}`}>
                 <div className="env-in">
                   <div className="env-f"><div className="seal">G</div><div className="mono" style={{ fontSize: 13 }}>Pick {r.slot}</div></div>
                   <div className="env-b">
@@ -116,8 +138,17 @@ export function LotteryStage({ results, label, title, onClose }: { results: Draw
               </div>
             ))}
           </div>
+          {phase && (
+            <div className="drum" aria-hidden>
+              <div className="drum-box">
+                <div className="drum-l">{phase === 'names' ? (open >= order.length - 2 ? 'Two envelopes, two teams' : 'That ticket belongs to…') : phase === 'beat' ? `Ticket drawn for pick ${order[open].slot}` : `Drawing for pick ${order[open].slot}`}</div>
+                {phase === 'names' ? <div key={who} className="drum-n nm">{who}</div> : <div className={`drum-n ${phase === 'beat' ? 'stop' : ''}`}>{spin}<small> of {order[open].pool_total}</small></div>}
+                <div className="drum-bar"><i style={{ animationDuration: `${phase === 'names' ? (open >= order.length - 2 ? PACE.lastNames : PACE.names) : phase === 'beat' ? PACE.beat : PACE.ticket}ms` }} key={phase} /></div>
+              </div>
+            </div>
+          )}
           {done && !reduce && <div className="confetti" aria-hidden>{Array.from({ length: 40 }, (_, i) => <i key={i} style={{ left: `${(i * 37) % 100}%`, animationDelay: `${(i % 10) * 0.12}s`, background: ['#ffbc43', '#f36032', '#8cc3cc', '#007eae', '#fffcf1'][i % 5] }} />)}</div>}
-          <div style={{ marginTop: 22, display: 'flex', gap: 10 }}>
+          <div className="stage-go" style={{ marginTop: 22, display: 'flex', gap: 10 }}>
             {!done ? <button className="chip on big" onClick={next} disabled={rolling}>{rolling ? 'Opening…' : (open >= order.length - 2 && order.length >= 2 ? `Open picks ${order[order.length - 2].slot} and ${order[order.length - 1].slot}` : `Open pick ${order[open].slot}`)}</button> : <button className="chip on big" onClick={onClose}>Done</button>}
           </div>
           <div className="mono" style={{ fontSize: 11, opacity: .55, marginTop: 10 }}>Space or Enter opens the next envelope · Esc closes</div>

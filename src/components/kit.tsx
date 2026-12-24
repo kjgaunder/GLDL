@@ -8,17 +8,22 @@ import { cellFacts } from '../lib/cellInfo';
 import { seenText } from '../lib/seen';
 
 // ---------- wall color (4.0): black walnut by default, lake green, graphite or light ----------
-export type Wall = 'walnut' | 'lake' | 'graphite' | 'light';
-export const WALLS: [Wall, string][] = [['walnut', 'Black walnut'], ['lake', 'Lake green'], ['graphite', 'Graphite'], ['light', 'Light']];
+export type Wall = 'walnut' | 'lake' | 'graphite' | 'navy' | 'plum' | 'brick' | 'forest' | 'black' | 'light' | 'mist';
+/** Ten walls (4.3). Black walnut is the default; Light and Mist are the two light ones. */
+export const WALLS: [Wall, string][] = [['walnut', 'Black walnut'], ['lake', 'Lake green'], ['graphite', 'Graphite'], ['navy', 'Deep navy'], ['plum', 'Plum'], ['brick', 'Brick'], ['forest', 'Forest'], ['black', 'True black'], ['light', 'Light'], ['mist', 'Mist']];
+const LIGHT_WALLS: Wall[] = ['light', 'mist'];
+/** The swatch shown on each wall's button: the wall's own background color. */
+export const WALL_SWATCH: Record<Wall, string> = { walnut: '#1c1814', lake: '#0a2623', graphite: '#15161a', navy: '#0d1524', plum: '#1c111f', brick: '#22110e', forest: '#102014', black: '#000000', light: '#efe7d8', mist: '#e6eaee' };
 export function currentWall(): Wall {
   if (typeof document === 'undefined') return 'walnut';
-  const d = document.documentElement.dataset;
-  return d.theme === 'light' ? 'light' : d.wall === 'lake' ? 'lake' : d.wall === 'graphite' ? 'graphite' : 'walnut';
+  const d = document.documentElement.dataset, w = d.wall as Wall | undefined, known = !!w && WALLS.some(([k]) => k === w);
+  if (d.theme === 'light') return known && LIGHT_WALLS.includes(w!) ? w! : 'light';
+  return known && !LIGHT_WALLS.includes(w!) ? w! : 'walnut';
 }
 export function setWall(w: Wall) {
   const d = document.documentElement.dataset;
-  d.theme = w === 'light' ? 'light' : 'dark';
-  if (w === 'lake' || w === 'graphite') d.wall = w; else delete d.wall;
+  d.theme = LIGHT_WALLS.includes(w) ? 'light' : 'dark';
+  if (w === 'walnut' || w === 'light') delete d.wall; else d.wall = w; // the two originals are the plain dark and light themes
   try { localStorage.setItem('gldl.theme', d.theme); if (d.wall) localStorage.setItem('gldl.wall', d.wall); else localStorage.removeItem('gldl.wall'); } catch { /* private mode: this visit only */ }
   window.dispatchEvent(new Event('gldl-wall'));
 }
