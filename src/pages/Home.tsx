@@ -17,6 +17,7 @@ import { useHomeWeek } from './homeWeek';
 import { titleChance } from '../lib/titleChance';
 import { DidYouKnow } from '../components/DidYouKnow';
 import { HomeBulletin, HomeTiles, RecentViewed } from './HomeTiles';
+import { HomeMoves } from './HomeMoves';
 import { ThisWeekHistory } from '../components/ThisWeekHistory';
 import { AwardSnapshot } from '../components/AwardRace';
 import { useAll, useMoves, usePlayers } from './exploreData';
@@ -60,6 +61,8 @@ export default function Home() {
     {cur && sg && phase === 'regular' && <At n={8}><section><div className="sechead"><h2>Division standings</h2><Link to="/league" className="eyebrow">Full standings</Link></div><ExpandableStandings cur={cur} sg={sg} /></section></At>}
     {cur && phase === 'offseason' && <At n={8}><OffseasonHome cur={cur} /></At>}
     {inSeason && <At n={11}><Suspense fallback={null}><HomeAround /></Suspense></At>}
+    {/* the league's latest trades, claims and cuts close the page (4.4.10) */}
+    {cur && <At n={13}><HomeMoves cur={cur} /></At>}
   </>;
   const side = <>
     <At n={6}><HomeBulletin inSeason={inSeason} week={week} /></At>

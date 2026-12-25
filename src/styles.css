@@ -3976,3 +3976,9 @@ h1 .kit-art, h3 .kit-art { margin-right: 6px; vertical-align: -0.2em; } .eyebrow
 /* Home, the games list (4.4.9): one-line games stacked beside an odd poster on wide screens; rows line up at the top */
 .hrs.side { margin-top: 0; }
 @media (min-width: 760px) { .hrs { align-items: start; } .hrs.side { display: block; align-self: center; } .hrs.side .hr:first-child { border-top: 0; padding-top: 0; } }
+
+/* ---------- 4.4.10 Home: recent moves ---------- */
+.hmv { list-style: none; margin: 0; padding: 0 12px; }
+.hmv-row { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 10px; padding: 10px 0; border-top: 1px solid var(--line-2); font-size: 15px; line-height: 1.35; } .hmv-row:first-child { border-top: 0; }
+.hmv-d { font: 700 13px/1.5 var(--body); color: var(--muted); } .hmv-row div > span { display: block; } .hmv-row a { color: var(--ink); }
+.hmv-who { display: flex !important; align-items: center; gap: 7px; margin-top: 2px; } .hmv-who em { font-style: normal; font-size: 12px; font-weight: 700; color: var(--muted); }
