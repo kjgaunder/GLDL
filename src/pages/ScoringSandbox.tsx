@@ -3,18 +3,19 @@ import { liveParams } from '../lib/query';
 // league rules that can be replayed exactly: playoff teams, divisions, the head-to-head tie-breaker) and see which past
 // games, standings and playoff spots would change.
 // Preview only: recalculated in this browser from Sleeper's stats; official scores never change.
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useAll } from './exploreData';
-import { sleeper, type SStatLine } from '../lib/sleeper';
+import { useAll, usePlayers } from './exploreData';
+import { playerName, playerPositions } from '../lib/allData';
+import { sleeper, type SMatchup, type SStatLine } from '../lib/sleeper';
 import { teamPeopleLabel, regularWeeks, DIVISIONAL_FROM, type SeasonData, shortLabel } from '../lib/model';
-import { ALL_RULES, noEffect, flips, MAX_CHANGES, moreText, parseMore, ruleGroup, ruleLabel, sandbox, savedTests, saveTests, winnerOf, type SavedTest, type SGame } from '../lib/sandbox';
+import { ALL_RULES, noEffect, flips, MAX_CHANGES, moreText, parseMore, playerMoves, ruleGroup, ruleLabel, sandbox, savedTests, saveTests, winnerOf, type SavedTest, type SGame } from '../lib/sandbox';
 import { scenario, type OTeam } from '../lib/odds';
 import { rulesForSeason } from '../data/seasonRules';
 import { usePageTab, useParamKey, useResetParams, useTabParam } from '../components/nav';
 import { DataStatus, matchupLink } from '../components/ui';
-import { Skeleton } from '../components/kit';
-import { margin, vsScore } from '../lib/format';
+import { Skeleton, TeamBadge } from '../components/kit';
+import { margin, num, projGap, vsScore } from '../lib/format';
 
 const sgn = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(2)}`;
 
@@ -29,7 +30,7 @@ export default function ScoringSandbox() {
   const seasons = (all.data?.seasons ?? []).filter((s) => Object.values(all.data!.raw[s.season]?.raw ?? {}).some((ms) => ms.some((m) => (m.starters ?? []).length)));
   const season = sp.get(K('season')) ?? seasons[0]?.season ?? '';
   const sd = seasons.find((s) => s.season === season);
-  const [result, setResult] = useState<{ key: string; from: number; to: number; more: string; upTo: number; games: SGame[]; season: string; missing: number[] } | null>(null);
+  const [result, setResult] = useState<{ key: string; from: number; to: number; more: string; upTo: number; games: SGame[]; season: string; missing: number[]; stats: Map<number, SStatLine[]>; test: Record<string, number> } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   if (!all.data || !sd) return <><Head /><Skeleton rows={4} h={60} /></>;
@@ -59,7 +60,7 @@ export default function ScoringSandbox() {
       const byW = new Map(weeks.map((w, i) => [w, lines[i]]));
       const have = weeks.filter((_, i) => lines[i].length);
       if (!have.length) throw new Error('Sleeper’s weekly stats didn’t load.');
-      setResult({ key: k, from: scoring[k] ?? 0, to: val, more: moreText(more), upTo: u, games: sandbox(raw, byW, scoring, k, val, have, Object.fromEntries(more)).filter((g) => g.cur[0] + g.cur[1] > 0), season, missing: weeks.filter((w) => !have.includes(w)) });
+      setResult({ key: k, from: scoring[k] ?? 0, to: val, more: moreText(more), upTo: u, games: sandbox(raw, byW, scoring, k, val, have, Object.fromEntries(more)).filter((g) => g.cur[0] + g.cur[1] > 0), season, missing: weeks.filter((w) => !have.includes(w)), stats: new Map(have.map((w) => [w, byW.get(w)!])), test: { ...scoring, ...Object.fromEntries(more), [k]: val } });
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
   const nm = (rid: number) => teamPeopleLabel(sd.teams.find((t) => t.rosterId === rid)?.people ?? []);
@@ -105,6 +106,7 @@ export default function ScoringSandbox() {
           {!result ? (tab === 'stand' ? <div className="card empty">Run a rule test first, then compare standings here.</div> : null)
             : <>{stale && <p className="notice small">The settings changed since this run. Tap Recalculate to update.</p>}
               {result.missing.length > 0 && <p className="notice small">Sleeper had no stats for week{result.missing.length > 1 ? 's' : ''} {result.missing.join(', ')}, so {result.missing.length > 1 ? 'they were' : 'it was'} left out.</p>}
+              {tab === 'test' && <Movers stats={result.stats} scoring={scoring} test={result.test} raw={raw} sd={sd} season={season} />}
               {tab === 'test' ? <Flips r={result} nm={nm} season={season} onSave={() => { const t: SavedTest = { id: String(Date.now()), season, key: result.key, from: result.from, to: result.to, weeks: result.upTo, flips: flips(result.games).length, at: new Date().toISOString().slice(0, 10) }; saveTests([t, ...savedTests()]); }} set={set} />
                 : <Standings r={result} sd={sd} nm={nm} LR={LR} />}</>}
           <p className="muted small center">Preview only · Official scores stay unchanged. Recalculated from Sleeper’s weekly stats with the {season} rules; a total can differ from the official score by a stat correction.</p>
@@ -114,6 +116,52 @@ export default function ScoringSandbox() {
 }
 
 function Head() { return <div className="pagehead"><div><div className="eyebrow"><Link to="/rules">League tools</Link></div><h1>Rule sandbox</h1></div></div>; }
+
+/** The change, always agreeing with the two totals shown; a change too small to show in them gets its decimals. */
+const gap = (a: number, b: number) => { const g = projGap(a, b); return Number.isFinite(Number(g)) ? g : margin(Math.abs(b - a)); };
+const POS = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'];
+/** The players a rule test moves most, up and down: everyone in the NFL, or only the points that counted in GLDL lineups. */
+function Movers({ stats, scoring, test, raw, sd, season }: { stats: Map<number, SStatLine[]>; scoring: Record<string, number>; test: Record<string, number>; raw: Record<number, SMatchup[]>; sd: SeasonData; season: string }) {
+  const players = usePlayers().data;
+  const [who, setWho] = useState<'all' | 'started'>('all');
+  const [pos, setPos] = useState('');
+  const [n, setN] = useState(5);
+  const { started, owner } = useMemo(() => {
+    const started = new Set<string>(), owner = new Map<string, number>(); // whose he was at the end of the weeks tested
+    const weeks = [...stats.keys()].sort((a, b) => a - b), last = weeks[weeks.length - 1];
+    for (const w of weeks) for (const m of raw[w] ?? []) { for (const p of m.starters ?? []) started.add(`${w}|${p}`); if (w === last) for (const p of m.players ?? []) owner.set(p, m.roster_id); }
+    return { started, owner };
+  }, [stats, raw]);
+  const moves = useMemo(() => playerMoves(stats, scoring, test, (pid) => playerPositions(players, pid)[0], who === 'started' ? started : undefined), [stats, scoring, test, players, who, started]);
+  const list = moves.filter((m) => !pos || m.pos === pos), up = list.filter((m) => m.diff > 0), down = list.filter((m) => m.diff < 0).reverse();
+  const side = (title: string, rows: typeof list, none: string) => (
+    <div>
+      <h3 className="ta-h">{title}{rows.length > 0 && <small className="muted"> {rows.length} player{rows.length === 1 ? '' : 's'}</small>}</h3>
+      {!rows.length ? <div className="card empty">{none}</div> : <ol className="card sb-pl">
+        {rows.slice(0, n).map((m, i) => { const t = sd.teams.find((x) => x.rosterId === owner.get(m.pid)); return (
+          <li key={m.pid}>
+            <i>{i + 1}</i>
+            <div><Link to={`/explore/player/${m.pid}?tab=stats&season=${season}`}><b>{playerName(players, m.pid)}</b></Link> <em>{m.pos}</em>
+              <small>{t ? <><TeamBadge people={t.people} size="sm" /> {shortLabel(teamPeopleLabel(t.people))}</> : 'Not on a team'}{who === 'all' && m.rank[0] !== m.rank[1] ? ` · ${m.pos}${m.rank[0]} → ${m.pos}${m.rank[1]}` : ''}</small></div>
+            <span className="sb-pl-t">{num(m.now)} → {num(m.test)}</span>
+            <strong className={m.diff > 0 ? 'up' : 'down'}>{m.diff > 0 ? '+' : '−'}{gap(m.now, m.test)}</strong>
+          </li>); })}
+      </ol>}
+    </div>
+  );
+  return (
+    <section>
+      <div className="sechead"><h2>Biggest movers</h2><select aria-label="Position" value={pos} onChange={(e) => setPos(e.target.value)}><option value="">All positions</option>{POS.map((p) => <option key={p} value={p}>{p}</option>)}</select></div>
+      <div className="chips" role="tablist" aria-label="Which points" style={{ marginBottom: 4 }}>
+        <button role="tab" aria-selected={who === 'all'} className={`chip ${who === 'all' ? 'on' : ''}`} onClick={() => setWho('all')}>Every player</button>
+        <button role="tab" aria-selected={who === 'started'} className={`chip ${who === 'started' ? 'on' : ''}`} onClick={() => setWho('started')}>Only when started</button>
+      </div>
+      <p className="muted small" style={{ margin: '0 0 6px' }}>{who === 'all' ? 'Every point he scored in these weeks.' : 'Only the weeks he was in a GLDL lineup.'} Total now → total with your changes. The team is who had him in the last week tested.</p>
+      <div className="sb-move">{side('Gain the most', up, 'Nobody gains points.')}{side('Lose the most', down, 'Nobody loses points.')}</div>
+      {(up.length > 5 || down.length > 5) && <button className="chip" onClick={() => setN(n === 5 ? 25 : 5)}>{n === 5 ? 'Show 25 each' : 'Show 5 each'}</button>}
+    </section>
+  );
+}
 
 function Flips({ r, nm, season, onSave, set }: { r: { key: string; from: number; to: number; more?: string; games: SGame[] }; nm: (rid: number) => string; season: string; onSave: () => void; set: (k: string, v: string | null) => void }) {
   const [team, setTeam] = useState('');

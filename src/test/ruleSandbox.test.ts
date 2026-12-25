@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_RULES, flips, MAX_CHANGES, moreText, parseMore, ruleGroup, ruleLabel, sandbox, usable, RULE_GROUPS, noEffect } from '../lib/sandbox';
+import { ALL_RULES, flips, MAX_CHANGES, moreText, parseMore, playerMoves, ruleGroup, ruleLabel, sandbox, usable, RULE_GROUPS, noEffect } from '../lib/sandbox';
 
 const raw = { 1: [{ roster_id: 1, matchup_id: 1, starters: ['a'], players: ['a'] }, { roster_id: 2, matchup_id: 1, starters: ['b'], players: ['b'] }] } as never;
 const stats = new Map([[1, [{ player_id: 'a', stats: { rec: 10, rec_yd: 50 } }, { player_id: 'b', stats: { rush_yd: 100, rush_td: 1, rec_fd: 2 } }]]]) as never;
@@ -35,4 +35,21 @@ describe('rule sandbox: stacked scoring changes', () => {
     expect(noEffect('idp_sack')).toBe(true); expect(noEffect('sack')).toBe(false); expect(usable('idp_sack')).toBe(true);
     expect(new Set(ALL_RULES()).size).toBe(ALL_RULES().length); expect(ALL_RULES().length).toBeGreaterThanOrEqual(145);
   });
+});
+
+describe('the players a test changes most', () => {
+  const wk = new Map([[1, [{ player_id: 'a', stats: { rec: 10, rec_yd: 50 } }, { player_id: 'b', stats: { rush_yd: 100, rush_td: 1 } }, { player_id: 'c', stats: { rec: 2, rush_td: 2 } }, { player_id: 'lb', stats: { rec: 9 } }, { player_id: 'z', stats: { rec_yd: 30 } }]], [2, [{ player_id: 'a', stats: { rec: 5 } }]]]) as never;
+  const pos: Record<string, string> = { a: 'WR', b: 'RB', c: 'RB', lb: 'LB', z: 'WR' }, now = { rec: 0, rec_yd: 0.1, rush_yd: 0.1, rush_td: 6 };
+  it('adds up every week, biggest gain first, and leaves out anyone it does not move', () => {
+    const m = playerMoves(wk, now, { ...now, rec: 1, rush_td: 4 }, (p) => pos[p]);
+    expect(m.map((x) => [x.pid, x.now, x.test, x.diff])).toEqual([['a', 5, 20, 15], ['b', 16, 14, -2], ['c', 12, 10, -2]]); // z never catches one here; the linebacker isn't a GLDL position
+    expect(m[0].games).toBe(2);
+  });
+  it('can count only the weeks a player was started', () => {
+    expect(playerMoves(wk, now, { ...now, rec: 1 }, (p) => pos[p], new Set(['2|a'])).map((x) => [x.pid, x.diff])).toEqual([['a', 5]]);
+  });
+  it('shows a change of place at his position', () => {
+    const m = playerMoves(wk, now, { ...now, rush_yd: 0 }, (p) => pos[p]); expect(m).toHaveLength(1); expect([m[0].pid, m[0].rank]).toEqual(['b', [1, 2]]);
+  });
+  it('no change moves nobody', () => { expect(playerMoves(wk, now, { ...now }, (p) => pos[p])).toEqual([]); });
 });
