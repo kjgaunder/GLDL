@@ -9,7 +9,7 @@ import { useAll, usePlayers } from './exploreData';
 import { playerName, playerPositions } from '../lib/allData';
 import { sleeper, type SMatchup, type SStatLine } from '../lib/sleeper';
 import { teamPeopleLabel, regularWeeks, DIVISIONAL_FROM, type SeasonData, shortLabel } from '../lib/model';
-import { ALL_RULES, noEffect, flips, MAX_CHANGES, moreText, parseMore, playerMoves, ruleGroup, ruleLabel, sandbox, savedTests, saveTests, winnerOf, type SavedTest, type SGame } from '../lib/sandbox';
+import { ALL_RULES, noEffect, flips, MAX_CHANGES, moreText, parseMore, neighbours, playerMoves, playerTable, ruleGroup, ruleLabel, sandbox, savedTests, saveTests, winnerOf, type PlayerMove, type SavedTest, type SGame } from '../lib/sandbox';
 import { scenario, type OTeam } from '../lib/odds';
 import { rulesForSeason } from '../data/seasonRules';
 import { usePageTab, useParamKey, useResetParams, useTabParam } from '../components/nav';
@@ -22,7 +22,7 @@ const sgn = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toF
 export default function ScoringSandbox() {
   const all = useAll();
   const [sp, setSp] = useSearchParams();
-  const [tab, bar] = usePageTab([{ key: 'test', label: 'Rule test' }, { key: 'stand', label: 'Standings' }, { key: 'saved', label: 'Saved tests' }]);
+  const [tab, bar] = usePageTab([{ key: 'test', label: 'Rule test' }, { key: 'ranks', label: 'Player ranks' }, { key: 'stand', label: 'Standings' }, { key: 'saved', label: 'Saved tests' }]);
   // on the Rules page its tab and filters get its prefix (sbx-tab, sbx-rule…); the season stays shared
   const K = useParamKey(); const tabKey = useTabParam(); const reset = useResetParams(K);
   const addr = (k: string) => (k === 'tab' ? tabKey : K(k));
@@ -31,6 +31,7 @@ export default function ScoringSandbox() {
   const season = sp.get(K('season')) ?? seasons[0]?.season ?? '';
   const sd = seasons.find((s) => s.season === season);
   const [result, setResult] = useState<{ key: string; from: number; to: number; more: string; upTo: number; games: SGame[]; season: string; missing: number[]; stats: Map<number, SStatLine[]>; test: Record<string, number> } | null>(null);
+  const [rankPos, setRankPos] = useState('QB');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   if (!all.data || !sd) return <><Head /><Skeleton rows={4} h={60} /></>;
@@ -103,11 +104,12 @@ export default function ScoringSandbox() {
             <button className="ww-sleeper sb-run" onClick={() => void run()} disabled={busy}>{busy ? 'Recalculating…' : 'Recalculate season'}</button>
             {err && <p className="notice small">{err}</p>}
           </>}
-          {!result ? (tab === 'stand' ? <div className="card empty">Run a rule test first, then compare standings here.</div> : null)
+          {!result ? (tab === 'stand' || tab === 'ranks' ? <div className="card empty">Run a rule test first, then {tab === 'ranks' ? 'see every player’s new rank' : 'compare standings'} here. <button className="linkbtn" onClick={() => set('tab', null)}>Go to the rule test ›</button></div> : null)
             : <>{stale && <p className="notice small">The settings changed since this run. Tap Recalculate to update.</p>}
               {result.missing.length > 0 && <p className="notice small">Sleeper had no stats for week{result.missing.length > 1 ? 's' : ''} {result.missing.join(', ')}, so {result.missing.length > 1 ? 'they were' : 'it was'} left out.</p>}
-              {tab === 'test' && <Movers stats={result.stats} scoring={scoring} test={result.test} raw={raw} sd={sd} season={season} />}
-              {tab === 'test' ? <Flips r={result} nm={nm} season={season} onSave={() => { const t: SavedTest = { id: String(Date.now()), season, key: result.key, from: result.from, to: result.to, weeks: result.upTo, flips: flips(result.games).length, at: new Date().toISOString().slice(0, 10) }; saveTests([t, ...savedTests()]); }} set={set} />
+              {tab === 'test' && <Movers stats={result.stats} scoring={scoring} test={result.test} raw={raw} sd={sd} season={season} onAll={(p) => { setRankPos(p); set('tab', 'ranks'); }} />}
+              {tab === 'ranks' && <Ranks stats={result.stats} scoring={scoring} test={result.test} raw={raw} sd={sd} season={season} pos={rankPos} setPos={setRankPos} />}
+              {tab === 'ranks' ? null : tab === 'test' ? <Flips r={result} nm={nm} season={season} onSave={() => { const t: SavedTest = { id: String(Date.now()), season, key: result.key, from: result.from, to: result.to, weeks: result.upTo, flips: flips(result.games).length, at: new Date().toISOString().slice(0, 10) }; saveTests([t, ...savedTests()]); }} set={set} />
                 : <Standings r={result} sd={sd} nm={nm} LR={LR} />}</>}
           <p className="muted small center">Preview only · Official scores stay unchanged. Recalculated from Sleeper’s weekly stats with the {season} rules; a total can differ from the official score by a stat correction.</p>
         </>}
@@ -120,31 +122,52 @@ function Head() { return <div className="pagehead"><div><div className="eyebrow"
 /** The change, always agreeing with the two totals shown; a change too small to show in them gets its decimals. */
 const gap = (a: number, b: number) => { const g = projGap(a, b); return Number.isFinite(Number(g)) ? g : margin(Math.abs(b - a)); };
 const POS = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'];
-/** The players a rule test moves most, up and down: everyone in the NFL, or only the points that counted in GLDL lineups. */
-function Movers({ stats, scoring, test, raw, sd, season }: { stats: Map<number, SStatLine[]>; scoring: Record<string, number>; test: Record<string, number>; raw: Record<number, SMatchup[]>; sd: SeasonData; season: string }) {
+interface TestData { stats: Map<number, SStatLine[]>; scoring: Record<string, number>; test: Record<string, number>; raw: Record<number, SMatchup[]>; sd: SeasonData; season: string }
+/** Everything the player lists share: who started when, whose he was in the last week tested, and every player's place. */
+function useTest({ stats, scoring, test, raw, sd }: TestData) {
   const players = usePlayers().data;
-  const [who, setWho] = useState<'all' | 'started'>('all');
-  const [pos, setPos] = useState('');
-  const [n, setN] = useState(5);
   const { started, owner } = useMemo(() => {
-    const started = new Set<string>(), owner = new Map<string, number>(); // whose he was at the end of the weeks tested
+    const started = new Set<string>(), owner = new Map<string, number>();
     const weeks = [...stats.keys()].sort((a, b) => a - b), last = weeks[weeks.length - 1];
     for (const w of weeks) for (const m of raw[w] ?? []) { for (const p of m.starters ?? []) started.add(`${w}|${p}`); if (w === last) for (const p of m.players ?? []) owner.set(p, m.roster_id); }
     return { started, owner };
   }, [stats, raw]);
+  const table = useMemo(() => playerTable(stats, scoring, test, (pid) => playerPositions(players, pid)[0]), [stats, scoring, test, players]);
+  const teamOf = (pid: string) => sd.teams.find((x) => x.rosterId === owner.get(pid));
+  return { players, started, table, teamOf };
+}
+const Who = ({ team }: { team: SeasonData['teams'][number] | undefined }) => (team ? <><TeamBadge people={team.people} size="sm" /> {shortLabel(teamPeopleLabel(team.people))}</> : <>Not on a team</>);
+/** Places gained or lost at his position. */
+const Moved = ({ m }: { m: PlayerMove }) => { const d = m.rank[0] - m.rank[1]; return <span className={`sb-mv ${d > 0 ? 'up' : d < 0 ? 'down' : ''}`}>{d > 0 ? `▲ ${d}` : d < 0 ? `▼ ${-d}` : '–'}<span className="sr-only">{d > 0 ? ' places up' : d < 0 ? ' places down' : ' same place'}</span></span>; };
+
+/** The players a rule test moves most, up and down: everyone in the NFL, or only the points that counted in GLDL lineups. */
+function Movers({ onAll, ...data }: TestData & { onAll: (pos: string) => void }) {
+  const { stats, scoring, test, season } = data;
+  const { players, started, table, teamOf } = useTest(data);
+  const [who, setWho] = useState<'all' | 'started'>('all');
+  const [pos, setPos] = useState('');
+  const [n, setN] = useState(5);
+  const [open, setOpen] = useState<string | null>(null); // whose new neighbours are showing
+  const place = useMemo(() => new Map(table.map((m) => [m.pid, m])), [table]);
   const moves = useMemo(() => playerMoves(stats, scoring, test, (pid) => playerPositions(players, pid)[0], who === 'started' ? started : undefined), [stats, scoring, test, players, who, started]);
   const list = moves.filter((m) => !pos || m.pos === pos), up = list.filter((m) => m.diff > 0), down = list.filter((m) => m.diff < 0).reverse();
   const side = (title: string, rows: typeof list, none: string) => (
     <div>
       <h3 className="ta-h">{title}{rows.length > 0 && <small className="muted"> {rows.length} player{rows.length === 1 ? '' : 's'}</small>}</h3>
       {!rows.length ? <div className="card empty">{none}</div> : <ol className="card sb-pl">
-        {rows.slice(0, n).map((m, i) => { const t = sd.teams.find((x) => x.rosterId === owner.get(m.pid)); return (
-          <li key={m.pid}>
+        {rows.slice(0, n).map((m, i) => { const at = place.get(m.pid) ?? m, on = open === m.pid; return (
+          <li key={m.pid} className={on ? 'open' : ''}>
             <i>{i + 1}</i>
             <div><Link to={`/explore/player/${m.pid}?tab=stats&season=${season}`}><b>{playerName(players, m.pid)}</b></Link> <em>{m.pos}</em>
-              <small>{t ? <><TeamBadge people={t.people} size="sm" /> {shortLabel(teamPeopleLabel(t.people))}</> : 'Not on a team'}{who === 'all' && m.rank[0] !== m.rank[1] ? ` · ${m.pos}${m.rank[0]} → ${m.pos}${m.rank[1]}` : ''}</small></div>
+              <small><Who team={teamOf(m.pid)} /></small></div>
             <span className="sb-pl-t">{num(m.now)} → {num(m.test)}</span>
             <strong className={m.diff > 0 ? 'up' : 'down'}>{m.diff > 0 ? '+' : '−'}{gap(m.now, m.test)}</strong>
+            <button className="sb-rk" onClick={() => setOpen(on ? null : m.pid)} aria-expanded={on}>{at.rank[0] === at.rank[1] ? `Stays ${m.pos}${at.rank[1]}` : `${m.pos}${at.rank[0]} → ${m.pos}${at.rank[1]}`} <span aria-hidden="true">{on ? '▲' : '▼'}</span></button>
+            {on && <div className="sb-near">
+              <p className="small muted">Around him under your rules, on season totals</p>
+              {neighbours(table, m.pid).map((x) => <div key={x.pid} className={x.pid === m.pid ? 'me' : ''}><b>{x.pos}{x.rank[1]}</b><span><Link to={`/explore/player/${x.pid}?tab=stats&season=${season}`}>{playerName(players, x.pid)}</Link><small>was {x.pos}{x.rank[0]}{table.some((y) => y !== x && y.pos === x.pos && y.test === x.test) ? ` · tied at ${x.pos}${x.rank[1]}` : ''}</small></span><span>{num(x.test)}</span></div>)}
+              <button className="linkbtn" onClick={() => onAll(m.pos)}>Every {m.pos} in the new order ›</button>
+            </div>}
           </li>); })}
       </ol>}
     </div>
@@ -156,9 +179,34 @@ function Movers({ stats, scoring, test, raw, sd, season }: { stats: Map<number, 
         <button role="tab" aria-selected={who === 'all'} className={`chip ${who === 'all' ? 'on' : ''}`} onClick={() => setWho('all')}>Every player</button>
         <button role="tab" aria-selected={who === 'started'} className={`chip ${who === 'started' ? 'on' : ''}`} onClick={() => setWho('started')}>Only when started</button>
       </div>
-      <p className="muted small" style={{ margin: '0 0 6px' }}>{who === 'all' ? 'Every point he scored in these weeks.' : 'Only the weeks he was in a GLDL lineup.'} Total now → total with your changes. The team is who had him in the last week tested.</p>
+      <p className="muted small" style={{ margin: '0 0 6px' }}>{who === 'all' ? 'Every point he scored in these weeks.' : 'Only the weeks he was in a GLDL lineup.'} Total now → total with your changes. Tap his rank to see who he’d be next to.</p>
       <div className="sb-move">{side('Gain the most', up, 'Nobody gains points.')}{side('Lose the most', down, 'Nobody loses points.')}</div>
-      {(up.length > 5 || down.length > 5) && <button className="chip" onClick={() => setN(n === 5 ? 25 : 5)}>{n === 5 ? 'Show 25 each' : 'Show 5 each'}</button>}
+      <div className="chips">{(up.length > 5 || down.length > 5) && <button className="chip" onClick={() => setN(n === 5 ? 25 : 5)}>{n === 5 ? 'Show 25 each' : 'Show 5 each'}</button>}<button className="chip" onClick={() => onAll(pos || 'QB')}>All player ranks ›</button></div>
+    </section>
+  );
+}
+
+/** The whole player list as it would have finished under the test, a position at a time or everyone together. */
+function Ranks({ pos, setPos, ...data }: TestData & { pos: string; setPos: (p: string) => void }) {
+  const { players, table, teamOf } = useTest(data);
+  const [n, setN] = useState(50);
+  const rows = pos ? table.filter((m) => m.pos === pos) : table;
+  const was = useMemo(() => new Map([...table].sort((a, b) => b.now - a.now || b.test - a.test).map((m, i) => [m.pid, i + 1])), [table]);
+  return (
+    <section>
+      <div className="sechead"><h2>Player ranks</h2><select aria-label="Position" value={pos} onChange={(e) => { setPos(e.target.value); setN(50); }}><option value="">All positions</option>{POS.map((p) => <option key={p} value={p}>{p}</option>)}</select></div>
+      <p className="muted small" style={{ margin: '0 0 6px' }}>Everyone’s place under your rules, on total points in the weeks tested. The arrow is how many places he moved.</p>
+      <ol className="card sb-pl sb-all">
+        {rows.slice(0, n).map((m, i) => { const rank: [number, number] = pos ? m.rank : [was.get(m.pid)!, i + 1]; return (
+          <li key={m.pid}>
+            <i>{rank[1]}</i>
+            <div><Link to={`/explore/player/${m.pid}?tab=stats&season=${data.season}`}><b>{playerName(players, m.pid)}</b></Link> {!pos && <em>{m.pos}</em>}
+              <small><Who team={teamOf(m.pid)} /> · was {pos}{rank[0]}</small></div>
+            <span className="sb-pl-t">{num(m.now)} → {num(m.test)}</span>
+            <Moved m={{ ...m, rank }} />
+          </li>); })}
+      </ol>
+      {rows.length > n && <button className="chip" style={{ marginTop: 8 }} onClick={() => setN(n + 50)}>Show 50 more</button>}
     </section>
   );
 }

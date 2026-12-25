@@ -4018,3 +4018,12 @@ h1 .kit-art, h3 .kit-art { margin-right: 6px; vertical-align: -0.2em; } .eyebrow
 /* on a phone the totals sit under the change, so two decimals fit */
 .sb-pl li { grid-template-columns: 22px minmax(0, 1fr) auto minmax(62px, max-content); }
 @media (max-width: 640px) { .sb-pl li { grid-template-columns: 22px minmax(0, 1fr) max-content; gap: 2px 8px; } .sb-pl i, .sb-pl li > div { grid-row: 1 / 3; } .sb-pl i { grid-column: 1; } .sb-pl li > div { grid-column: 2; } .sb-pl strong { grid-column: 3; grid-row: 1; justify-self: end; min-width: 62px; } .sb-pl-t { grid-column: 3; grid-row: 2; justify-self: end; } }
+/* a mover's new place, and who he'd be next to */
+.sb-pl .sb-rk { grid-column: 2 / -1; justify-self: start; min-height: 34px; padding: 5px 10px; font: 800 14px/1.2 var(--head); color: var(--ink); background: transparent; border: 1px solid var(--line); cursor: pointer; } .sb-pl .sb-rk span { font-size: 10px; margin-left: 4px; }
+.sb-pl li > div.sb-near { grid-column: 1 / -1; grid-row: auto; margin-top: 4px; } .sb-near p { margin: 0 0 4px; }
+.sb-near > div { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 7px 10px; border: 1px solid var(--line); border-bottom: 0; } .sb-near > div:last-of-type { border-bottom: 1px solid var(--line); }
+.sb-near > div.me { background: color-mix(in srgb, var(--ink) 14%, transparent); box-shadow: inset 4px 0 0 var(--gold); font-weight: 800; } .sb-near > div > b { font: 900 16px/1 var(--head); } .sb-near > div small { display: block; font-weight: 500; }
+.sb-near .linkbtn { margin-top: 8px; }
+.sb-mv { min-width: 46px; text-align: right; font: 800 15px/1 var(--head); color: var(--muted); } .sb-mv.up { color: var(--ink); } .sb-mv.down { color: var(--ink); } .sb-mv.up::first-letter { color: #1f9d4c; } .sb-mv.down::first-letter { color: #d9483a; }
+.sb-all li { grid-template-columns: 34px minmax(0, 1fr) auto minmax(46px, max-content); }
+@media (max-width: 640px) { .sb-pl .sb-rk { grid-column: 2 / -1; grid-row: 3; } .sb-all li { grid-template-columns: 34px minmax(0, 1fr) max-content; } .sb-all .sb-mv { grid-column: 3; grid-row: 1; } }

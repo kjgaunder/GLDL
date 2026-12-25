@@ -83,6 +83,16 @@ const FANTASY = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'];
 /** Every player whose points change, biggest gain first (4.5.2, Kyle: "the players that either gain the most points or
  *  lose the most points"). `only` limits it to the weeks a player counts (week|player id), such as the weeks he started. */
 export function playerMoves(statsByWeek: Map<number, SStatLine[]>, scoring: Record<string, number>, test: Record<string, number>, posOf: (pid: string) => string | undefined, only?: Set<string>): PlayerMove[] {
+  return playerTable(statsByWeek, scoring, test, posOf, only).filter((m) => m.diff !== 0).sort((x, y) => y.diff - x.diff || y.test - x.test);
+}
+/** The players around one player at his position under the test: the one above, him, the one below (the nearest three at either end). */
+export function neighbours(table: PlayerMove[], pid: string, each = 1): PlayerMove[] {
+  const me = table.find((m) => m.pid === pid); if (!me) return [];
+  const g = table.filter((m) => m.pos === me.pos).sort((x, y) => y.test - x.test || y.now - x.now), i = g.indexOf(me), size = 2 * each + 1;
+  const from = Math.max(0, Math.min(i - each, g.length - size)); return g.slice(from, from + size);
+}
+/** Every player with a stat line in those weeks, best first under the test, moved or not. */
+export function playerTable(statsByWeek: Map<number, SStatLine[]>, scoring: Record<string, number>, test: Record<string, number>, posOf: (pid: string) => string | undefined, only?: Set<string>): PlayerMove[] {
   const by = new Map<string, PlayerMove>();
   for (const [w, lines] of statsByWeek) for (const l of lines) {
     const pos = posOf(l.player_id) ?? l.player?.position ?? ''; if (!FANTASY.includes(pos) || (only && !only.has(`${w}|${l.player_id}`))) continue;
@@ -96,7 +106,7 @@ export function playerMoves(statsByWeek: Map<number, SStatLine[]>, scoring: Reco
     const group = all.filter((m) => m.pos === pos);
     (['now', 'test'] as const).forEach((k, i) => { const pts = group.map((m) => m[k]).sort((x, y) => y - x); for (const m of group) m.rank[i] = pts.indexOf(m[k]) + 1; });
   }
-  return all.filter((m) => m.diff !== 0).sort((x, y) => y.diff - x.diff || y.test - x.test);
+  return all.sort((x, y) => y.test - x.test || y.now - x.now);
 }
 
 export interface SavedTest { id: string; season: string; key: string; from: number; to: number; weeks: number; flips: number; at: string }

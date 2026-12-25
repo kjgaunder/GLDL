@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_RULES, flips, MAX_CHANGES, moreText, parseMore, playerMoves, ruleGroup, ruleLabel, sandbox, usable, RULE_GROUPS, noEffect } from '../lib/sandbox';
+import { ALL_RULES, flips, MAX_CHANGES, moreText, neighbours, parseMore, playerMoves, playerTable, ruleGroup, ruleLabel, sandbox, usable, RULE_GROUPS, noEffect } from '../lib/sandbox';
 
 const raw = { 1: [{ roster_id: 1, matchup_id: 1, starters: ['a'], players: ['a'] }, { roster_id: 2, matchup_id: 1, starters: ['b'], players: ['b'] }] } as never;
 const stats = new Map([[1, [{ player_id: 'a', stats: { rec: 10, rec_yd: 50 } }, { player_id: 'b', stats: { rush_yd: 100, rush_td: 1, rec_fd: 2 } }]]]) as never;
@@ -52,4 +52,18 @@ describe('the players a test changes most', () => {
     const m = playerMoves(wk, now, { ...now, rush_yd: 0 }, (p) => pos[p]); expect(m).toHaveLength(1); expect([m[0].pid, m[0].rank]).toEqual(['b', [1, 2]]);
   });
   it('no change moves nobody', () => { expect(playerMoves(wk, now, { ...now }, (p) => pos[p])).toEqual([]); });
+});
+
+describe('who a player lands next to', () => {
+  // six receivers, 60 down to 10 yards' worth; the last one has all the catches
+  const line = (id: string, rec_yd: number, rec = 0) => ({ player_id: id, stats: { rec_yd, rec } });
+  const wk = new Map([[1, [line('a', 600), line('b', 500), line('c', 400), line('d', 300), line('e', 200), line('f', 100, 35), { player_id: 'q', stats: { rec_yd: 450 } }]]]) as never;
+  const t = playerTable(wk, { rec_yd: 0.1, rec: 0 }, { rec_yd: 0.1, rec: 1 }, (p) => (p === 'q' ? 'TE' : 'WR'));
+  it('shows the one above and the one below at his new place, same position only', () => {
+    expect(neighbours(t, 'f').map((m) => [m.pid, m.rank])).toEqual([['b', [2, 2]], ['f', [6, 3]], ['c', [3, 4]]]);
+  });
+  it('still shows three at the top and the bottom of the list', () => {
+    expect(neighbours(t, 'a').map((m) => m.pid)).toEqual(['a', 'b', 'f']); expect(neighbours(t, 'e').map((m) => m.pid)).toEqual(['c', 'd', 'e']);
+    expect(neighbours(t, 'q').map((m) => m.pid)).toEqual(['q']); expect(neighbours(t, 'nobody')).toEqual([]);
+  });
 });
