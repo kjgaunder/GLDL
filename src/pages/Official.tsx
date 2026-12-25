@@ -20,6 +20,8 @@ import { punishmentWatch } from '../lib/punishment';
 import { refreshPunishment, usePunishmentStatuses } from '../lib/usePunishment';
 import { NotConnected, useUpcomingSeason } from './Owners';
 import { useDraftData } from './Draft';
+import { allEvents } from '../lib/calendar';
+import { useOfficialLottery } from '../lib/officialLottery';
 import { generateDivisional, mulberry32, teamBreakdown, validateDivisional, type Schedule } from '../lib/schedule';
 import { standings } from '../lib/model';
 import { teamLabelById } from '../lib/draftCenter';
@@ -311,9 +313,11 @@ function ScheduleTab() {
 
 // ---------- lottery ----------
 function LotteryTab() {
-  const { dc, cur } = useDraftData();
+  const { dc, cur, current } = useDraftData();
   const season = dc?.draftSeason ?? '';
-  const row = useAsync(() => (season ? api.lottery(season).then((r) => r[0] ?? null) : Promise.resolve(null)), [season]);
+  const row = useOfficialLottery(current, dc?.draftSeason);
+  // the calendar's lottery time (the Dates tab can move it); a lottery locked before it draws itself then
+  const calAt = allEvents().find((e) => e.focus === 'lottery' && e.exact && e.at && e.at > new Date())?.at ?? null;
   const { run, view } = useAct();
   const [note, setNote] = useState('');
   const label = (id: string) => (cur ? teamLabelById(cur.teams, id) : id);
@@ -333,12 +337,30 @@ function LotteryTab() {
         {d?.status === 'prepared' && d.flags.length > 0 && !d.flags_cleared_note && (
           <div style={{ marginTop: 8 }}><input type="text" aria-label="Ruling on flagged items" placeholder="Ruling on the flagged items (e.g. Toilet Bowl finished; bonuses confirmed)" value={note} onChange={(e) => setNote(e.target.value)} style={{ width: '100%' }} /><button className="chip" style={{ marginTop: 6 }} disabled={note.length < 5} onClick={() => run(() => api.lotteryClearFlags(season, note), 'Ruling recorded', () => row.refresh())}>Record ruling</button></div>
         )}
-        {d?.status === 'prepared' && (d.flags.length === 0 || d.flags_cleared_note) && <div style={{ marginTop: 8 }}><Confirm label="Lock inputs" warn="Lock these entries? They cannot be changed after locking." onYes={() => run(() => api.lotteryLock(season), 'Locked', () => row.refresh())} /></div>}
+        {d?.status === 'prepared' && (d.flags.length === 0 || d.flags_cleared_note) && <div style={{ marginTop: 8 }}><Confirm label="Lock inputs" warn={`Lock these entries? ${calAt ? `The lottery then draws by itself on ${when(calAt)}.` : 'No lottery time is set in Dates, so it will wait for the button.'} You can undo the lock any time before the draw.`} onYes={() => run(() => api.lotteryLock(season).then(() => (calAt ? api.lotterySetTime(season, calAt.toISOString()) : undefined)), calAt ? `Locked. It draws by itself on ${when(calAt)}.` : 'Locked', () => row.refresh()).then(() => row.refresh())} /></div>}
+        {d?.status === 'locked' && <AutoDraw season={season} at={d.draw_at ? new Date(d.draw_at) : null} calAt={calAt} run={run} onDone={() => row.refresh()} />}
         {d?.status === 'locked' && <UnlockLottery season={season} onDone={() => row.refresh()} run={run} />}
-        {d?.status === 'locked' && <div style={{ marginTop: 8 }}><Confirm label="Run the official draw" word="DRAW" warn={`This runs the ${season} lottery once, on the server, with secure random numbers. It can never be re-run. Do this at the announced time (Super Bowl Sunday, 5 PM ET).`} onYes={() => run(() => api.lotteryDraw(season), 'Drawn. The reveal on the Draft page replays the saved result.', () => row.refresh())} /></div>}
-        {d?.status === 'drawn' && d.results && <div className="notice info" style={{ marginTop: 8 }}>Drawn: {d.results.map((r) => `${r.slot} ${label(r.current_team)}`).join(' · ')}. <Link to="/draft">Show the reveal ›</Link></div>}
+        {d?.status === 'locked' && <div style={{ marginTop: 8 }}><Confirm label="Draw now instead" word="DRAW" warn={`This runs the ${season} lottery once, on the server, with secure random numbers. It can never be re-run.`} onYes={() => run(() => api.lotteryDraw(season), 'Drawn. The reveal on the Draft page replays the saved result.', () => row.refresh())} /></div>}
+        {d?.status === 'drawn' && d.results && <div className="notice info" style={{ marginTop: 8 }}>Drawn and saved. <Link to="/draft?tab=lottery">Watch the reveal ›</Link><details style={{ marginTop: 6 }}><summary>Show the result here</summary>{d.results.map((r) => `${r.slot} ${label(r.current_team)}`).join(' · ')}</details></div>}
       </Card>
     </>
+  );
+}
+
+const when = (d: Date) => `${fmtDate(d, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} at ${fmtTime(d)} ET`;
+/** A locked lottery's own draw time: on, off, or out of step with the calendar. */
+function AutoDraw({ season, at, calAt, run, onDone }: { season: string; at: Date | null; calAt: Date | null; run: ReturnType<typeof useAct>['run']; onDone: () => void }) {
+  const moved = !!at && !!calAt && at.getTime() !== calAt.getTime();
+  const set = (t: Date | null) => run(() => api.lotterySetTime(season, t ? t.toISOString() : null), t ? `It draws by itself on ${when(t)}.` : 'Automatic draw is off. Use the button to draw.', onDone);
+  return (
+    <div className="notice info" style={{ marginTop: 8 }}>
+      {at ? <><b>Draws by itself on {when(at)}.</b> Nobody has to press anything.</> : <><b>Automatic draw is off.</b> It waits for the button.</>}
+      {moved && <div>The calendar now says {when(calAt!)}.</div>}
+      <div className="chips" style={{ marginTop: 6 }}>
+        {calAt && (!at || moved) && <button className="chip on" onClick={() => set(calAt)}>Draw by itself on {when(calAt)}</button>}
+        {at && <button className="chip" onClick={() => set(null)}>Turn off, I’ll press the button</button>}
+      </div>
+    </div>
   );
 }
 

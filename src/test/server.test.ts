@@ -411,3 +411,39 @@ describe('update 10: an official removes a vote', () => {
     expect(await n(`select count(*)::int n from public.ballot_items where id = $1`, [it2])).toBe(1);
   });
 });
+
+describe('update 11: the lottery draws itself', () => {
+  const inputs = JSON.stringify({ picks: [[10, 14, 0], [9, 13, 0], [8, 12, 1], [7, 11, 2]].map(([rank, base, bonus]) => ({ pick_id: `2031-1-${rank}`, original_team: `t${rank}`, current_team: `t${rank}`, rank, base, bonus, entries: base + bonus, traded: false })) });
+  const due = async (p: string | null) => ((await as(p, `select public.lottery_draw_due('2031') r`)).rows[0] as { r: boolean }).r;
+  const row = async () => (await db.query<{ status: string; results: { pick_id: string }[] | null; drawn_by: string | null }>(`select status, results, drawn_by from public.lottery_draws where season = '2031'`)).rows[0];
+  it('draws once at the set time for whoever asks first, and never early, unlocked or twice', async () => {
+    await db.exec(read('UPDATE-11-AUTO-LOTTERY.sql')); await db.exec(read('UPDATE-11-AUTO-LOTTERY.sql')); // safe to run twice
+    expect(read('UPDATE-11-AUTO-LOTTERY.sql')).toBe(read('migrations/20261225000011_auto_lottery.sql'));
+    expect(await due(null)).toBe(false); // nothing prepared
+    await as('ryan-gaunder', `select public.lottery_prepare('2031', $1, '[]')`, [inputs]);
+    await fails(as('ryan-gaunder', `select public.lottery_set_time('2031', now() + interval '1 day')`), /Lock the inputs first/);
+    await as('ryan-gaunder', `select public.lottery_lock('2031')`);
+    expect(await due('jake-taylor')).toBe(false); // locked, no time set
+    await fails(as('jake-taylor', `select public.lottery_set_time('2031', now() + interval '1 day')`), /League Officials only/);
+    await fails(as(null, `select public.lottery_set_time('2031', now() + interval '1 day')`), /permission denied/);
+    await fails(as('ryan-gaunder', `select public.lottery_set_time('2031', now() - interval '1 minute')`), /already passed/);
+    await as('ryan-gaunder', `select public.lottery_set_time('2031', now() + interval '1 day')`);
+    expect(await due(null)).toBe(false); expect((await row()).status).toBe('locked'); // not early
+    await fails(as('ryan-gaunder', `select public.lottery_do_draw('2031', null)`), /permission denied/); // no way round the clock
+    // the time comes, but the entries were locked after it: it waits for the button
+    await db.exec(`update public.lottery_draws set draw_at = now() - interval '1 minute' where season = '2031'`);
+    expect(await due(null)).toBe(false);
+    // locked before it: the first page to ask draws, signed in or not
+    await db.exec(`update public.lottery_draws set locked_at = now() - interval '1 day' where season = '2031'`);
+    expect(await due(null)).toBe(true);
+    const a = await row(); expect(a.status).toBe('drawn'); expect(a.drawn_by).toBeNull(); expect(new Set(a.results!.map((r) => r.pick_id)).size).toBe(4);
+    expect(await due('jake-taylor')).toBe(false); expect(await row()).toEqual(a); // the saved result never changes
+    await fails(as('ryan-gaunder', `select public.lottery_draw('2031')`), /already been drawn/);
+    await fails(as('ryan-gaunder', `select public.lottery_set_time('2031', null)`), /already been drawn/);
+  });
+  it('the officials’ button still works, and is still officials only', async () => {
+    await db.exec(`insert into public.lottery_draws (season, status, inputs, locked_at) values ('2032', 'locked', '${inputs}', now())`);
+    await fails(as('jake-taylor', `select public.lottery_draw('2032')`), /League Officials only/);
+    expect(((await as('ryan-gaunder', `select public.lottery_draw('2032') r`)).rows[0] as { r: unknown[] }).r).toHaveLength(4);
+  });
+});

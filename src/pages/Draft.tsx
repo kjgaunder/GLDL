@@ -1,9 +1,10 @@
 import { Fold, Skeleton } from '../components/kit';
 import { DraftHistoryParts } from './Combined';
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLeague } from '../lib/context';
 import { arrived, useAfter } from '../lib/hooks';
+import { markShown, shouldShow, useOfficialLottery } from '../lib/officialLottery';
 import { sleeper } from '../lib/sleeper';
 import { teamPeopleLabel, type SeasonData } from '../lib/model';
 import { allEvents } from '../lib/calendar';
@@ -12,7 +13,7 @@ import { Reveal } from '../components/Reveal';
 import { LotteryStage } from '../components/LotteryStage';
 import { cryptoRng, exactOdds, simulateDraw, TRADED_LABEL, type DrawResult } from '../lib/lottery';
 import { draftCenter, teamLabelById, type TradedPick } from '../lib/draftCenter';
-import { api, backendReady, teamIdFor } from '../lib/backend';
+import { teamIdFor } from '../lib/backend';
 import { fmtDate, fmtTime } from '../lib/time';
 import { DraftCapital, LotteryChart, PickTradeActivity, PickValueCurve } from '../components/DraftInsights';
 import { useAll, useMoves } from './exploreData';
@@ -34,7 +35,7 @@ export function useDraftData() {
 
 export default function Draft() {
   const { cur, picks, dc, current } = useDraftData();
-  const official = useAfter(current, dc || !backendReady, () => (backendReady ? api.lottery(dc!.draftSeason).then((r) => r[0] ?? null) : Promise.resolve(null)), [dc?.draftSeason]);
+  const official = useOfficialLottery(current, dc?.draftSeason);
   const evs = allEvents().filter((e) => ['lottery', 'draft', 'deadline'].includes(e.focus ?? '') && e.id.match(/lottery|draft|keepers/));
   const lotteryEv = evs.find((e) => e.focus === 'lottery' && e.at && e.at > new Date());
   const draftEv = evs.find((e) => e.focus === 'draft' && e.at && e.at > new Date());
@@ -43,6 +44,10 @@ export default function Draft() {
   const [sim, setSim] = useState<DrawResult[] | null>(null);
   const [stage, setStage] = useState<{ results: DrawResult[]; title: string } | null>(null);
   const drawn = official.data?.status === 'drawn' ? official.data.results ?? null : null;
+  // the show opens by itself: at the draw for anyone with this page open, else on the first visit in the week after
+  const row = official.data;
+  useEffect(() => { if (!cur || !row?.results || !shouldShow(row, Date.now())) return; markShown(row.season); setStage({ results: row.results, title: `${row.season} lottery` }); }, [cur, row]);
+  const auto = row?.status === 'locked' && row.draw_at && Date.parse(row.draw_at) > Date.now() ? new Date(row.draw_at) : null;
   const finalOrder = drawn ? dc?.order(drawn.map((r) => r.original_team)) : null;
   const order = finalOrder ?? dc?.projected ?? null;
   const isProjected = !finalOrder && !!order;
@@ -65,7 +70,7 @@ export default function Draft() {
           {!dc && tab !== 'keepers' && tab !== 'history' && <Skeleton rows={4} h={90} />}
           {tab === 'hub' && cur && dc && <div className="p-pane"><DraftHub cur={cur} dc={dc} order={order} lotteryAt={lotteryEv?.at ?? undefined} lotteryLabel={lotteryEv?.whenLabel} draftLabel={draftEv?.whenLabel} label={label} onSim={simLottery} /></div>}
           {tab === 'lottery' && <>
-          {dc && !drawn && <div className="p-pane" style={{ marginBottom: 12 }}><section className="dc-hero"><div><div className="dc-kicker">Official draw</div><h2>Draft lottery</h2><div className="dc-when">{lotteryEv?.whenLabel ?? ''}</div>{lotteryEv?.at && <Countdown to={lotteryEv.at} />}</div><LotteryMachine picks={dc.picks} people={(id) => cur?.teams.find((t) => teamIdFor(t.people) === id)?.people ?? []} /></section><LotteryOdds picks={dc.picks} label={label} myId={myId} /></div>}
+          {dc && !drawn && <div className="p-pane" style={{ marginBottom: 12 }}><section className="dc-hero"><div><div className="dc-kicker">Official draw</div><h2>Draft lottery</h2><div className="dc-when">{auto ? `${fmtDate(auto, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} · ${fmtTime(auto)} ET` : lotteryEv?.whenLabel ?? ''}</div>{(auto ?? lotteryEv?.at) && <Countdown to={(auto ?? lotteryEv!.at)!} />}{auto && <p className="small" style={{ margin: '6px 0 0' }}>The entries are locked. It draws by itself at that time: keep this page open and the machine starts here.</p>}</div><LotteryMachine picks={dc.picks} people={(id) => cur?.teams.find((t) => teamIdFor(t.people) === id)?.people ?? []} /></section><LotteryOdds picks={dc.picks} label={label} myId={myId} /></div>}
           <section>
             <div className="sechead"><h2>Lottery odds</h2><span className="eyebrow">{dc ? `${dc.dr.lotteryRule} · ${dc.dr.label}` : 'exact'}</span></div>
             {dc && dc.picks.length === 4 && <LotteryChart picks={dc.picks} odds={odds} label={label} />}

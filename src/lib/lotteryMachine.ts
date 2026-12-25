@@ -1,5 +1,5 @@
 // The lottery machine (4.4.2, Kyle: "completely redesign it so it was more fun to watch"): a drum of balls, one ball
-// for every lottery entry, in the colour of the team that owns the pick. This file is only the balls' movement, kept
+// for every lottery entry, all alike since 4.5.1. This file is only the balls' movement, kept
 // apart from the screen so it can be tested: it draws nothing and decides nothing. Which pick comes out is the saved
 // result, handed to the screen; the machine only acts it out.
 //
@@ -89,7 +89,7 @@ export const countIn = (m: Machine, pick?: number) => m.balls.filter((b) => b.st
 /** 0 → 1, slow at both ends. */
 export const ease = (t: number) => { const x = Math.min(1, Math.max(0, t)); return x * x * (3 - 2 * x); };
 /** How long each part of one draw lasts, in ms. One pick is about nine seconds, the last about twelve. */
-export const PACE = { load: 650, mix: 4400, lastMix: 7000, pull: 1200, tube: 700, show: 2800 };
+export const PACE = { load: 650, mix: 4400, lastMix: 7000, pull: 1200, tube: 700, /** the drawn ball, out but nameless */ blank: 1300, show: 2800 };
 
 /** A fixed picture of the machine in mid-mix, for the drawing on Draft Central: the same balls and the same
  *  movement as the show, run for a moment from a fixed seed, so the picture is identical on every visit. */

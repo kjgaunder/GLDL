@@ -4000,3 +4000,9 @@ h1 .kit-art, h3 .kit-art { margin-right: 6px; vertical-align: -0.2em; } .eyebrow
 /* a title that only repeats the menu above it is left out on a phone */
 @media (max-width: 640px) { .pagehead.dup { margin: 0; min-height: 0; } .sr-phone { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
 @media (max-width: 480px) { .navpick select { font-size: 15px; padding: 8px 30px 8px 10px; } .navpicks { gap: 6px; } }
+
+/* ---------- 4.5.1 lottery: every ball alike; the drawn one comes out blank, then turns over to its team's name ---------- */
+.lm-ball { align-content: center; } .lm-nm { max-width: 88%; margin-top: 4px; text-align: center; font: 900 clamp(13px, 4vw, 19px)/1.05 var(--head); font-style: normal; } .lm-ball .lm-mk { width: 52%; justify-self: center; }
+.lm-big.rev { animation: none; } .lm-big.rev .lm-ball { animation: lmturn .45s ease-out both; }
+@keyframes lmturn { from { transform: scaleX(.05); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .lm-big.rev .lm-ball { animation: none; } }

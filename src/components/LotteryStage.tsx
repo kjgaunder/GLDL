@@ -52,11 +52,14 @@ function useSound(muted: boolean) {
   return { drumroll, hit, tick };
 }
 
-/** One lottery pick as the machine sees it: whose balls, how many, and what they look like. */
-interface Entry { id: string; team: string; from: string; people: string[]; n: number; color: string; ring: string | null; ink: string }
+/** One lottery pick as the machine sees it: whose balls, how many, and the team's colour for the confetti. */
+interface Entry { id: string; team: string; from: string; people: string[]; n: number; color: string }
+/** Every ball looks the same (4.5.1, Kyle: "I don't want to know who won before I see the name on the ball"): a team's
+ *  colour shows only once its name does. */
+export const BALL = '#efe6d2';
 
-/** Draw the machine: tube, glass, balls, base. Sizes come from the canvas; colours from the teams. */
-function paint(ctx: CanvasRenderingContext2D, W: number, m: Machine, E: Entry[], glow: number) {
+/** Draw the machine: tube, glass, balls, base. Sizes come from the canvas; every ball is the same. */
+function paint(ctx: CanvasRenderingContext2D, W: number, m: Machine, glow: number) {
   const tubeH = W * 0.16, Rp = W * 0.44, cx = W / 2, cy = tubeH + Rp, rp = m.r * Rp, H = W * 1.12;
   ctx.clearRect(0, 0, W, H);
   // base
@@ -72,19 +75,18 @@ function paint(ctx: CanvasRenderingContext2D, W: number, m: Machine, E: Entry[],
   ctx.fillStyle = '#0c0d10'; ctx.beginPath(); ctx.arc(cx, cy, Rp, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, Rp, 0, Math.PI * 2); ctx.fill();
   // balls (drawn inside the glass; one on its way up the tube is drawn over it)
-  const ball = (x: number, y: number, e: Entry, alpha: number) => {
+  const ball = (x: number, y: number, alpha: number) => {
     const px = cx + x * Rp, py = cy + y * Rp;
     ctx.globalAlpha = alpha;
-    ctx.fillStyle = e.color; ctx.beginPath(); ctx.arc(px, py, rp, 0, Math.PI * 2); ctx.fill();
-    if (e.ring) { ctx.strokeStyle = e.ring; ctx.lineWidth = rp * 0.26; ctx.beginPath(); ctx.arc(px, py, rp * 0.5, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.fillStyle = BALL; ctx.beginPath(); ctx.arc(px, py, rp, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = Math.max(1, rp * 0.1); ctx.beginPath(); ctx.arc(px, py, rp - ctx.lineWidth / 2, 0, Math.PI * 2); ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,.42)'; ctx.beginPath(); ctx.arc(px - rp * 0.34, py - rp * 0.36, rp * 0.26, 0, Math.PI * 2); ctx.fill();
     ctx.globalAlpha = 1;
   };
   ctx.save(); ctx.beginPath(); ctx.rect(0, cy - Rp, W, H); ctx.clip(); // draining balls fall out through the floor
-  for (const b of m.balls) if (b.state === 'in' || b.state === 'drain') ball(b.x, b.y, E[b.pick], b.alpha);
+  for (const b of m.balls) if (b.state === 'in' || b.state === 'drain') ball(b.x, b.y, b.alpha);
   ctx.restore();
-  for (const b of m.balls) if (b.state === 'held') ball(b.x, b.y, E[b.pick], 1);
+  for (const b of m.balls) if (b.state === 'held') ball(b.x, b.y, 1);
   // the glass edge and its shine, over the balls
   ctx.strokeStyle = glow > 0 ? `rgba(255,255,255,${0.6 + 0.4 * glow})` : 'rgba(255,255,255,.6)'; ctx.lineWidth = Math.max(2, W * 0.009);
   ctx.beginPath(); ctx.arc(cx, cy, Rp, 0, Math.PI * 2); ctx.stroke();
@@ -92,12 +94,12 @@ function paint(ctx: CanvasRenderingContext2D, W: number, m: Machine, E: Entry[],
   ctx.beginPath(); ctx.arc(cx, cy, Rp * 0.86, Math.PI * 1.12, Math.PI * 1.38); ctx.stroke();
 }
 
-type Phase = 'load' | 'ready' | 'mix' | 'pull' | 'tube' | 'show' | 'done';
+type Phase = 'load' | 'ready' | 'mix' | 'pull' | 'tube' | 'blank' | 'show' | 'done';
 
 /**
  * Full-screen reveal as a lottery machine (4.4.2). The results are fixed before it opens; this only acts them out,
- * last pick first: every pick still unrevealed has one ball in the drum per entry, in its owner's colour; the blower
- * mixes them, one ball goes up the tube, and the pick is its team's. That team's other balls then fall out. The final
+ * last pick first: every pick still unrevealed has one ball in the drum per entry, all of them alike; the blower
+ * mixes them, one ball goes up the tube and comes out blank, then shows its team's name. That team's other balls then fall out. The final
  * draw is for 1.01, and the team left takes 1.02. Which ball comes out is the saved result, never the animation.
  * Reduced motion: no machine; the four picks are simply listed.
  */
@@ -107,7 +109,7 @@ export function LotteryStage({ results, label, people, title, onClose }: { resul
   const ppl = (t: string) => people?.(t) ?? [];
   const short = (t: string) => { const p = ppl(t); return p.length ? shortTeam(p as never) : label(t); };
   // the picks in the drum, most balls first
-  const [E] = useState<Entry[]>(() => results.map((r) => ({ id: r.pick_id, team: r.current_team, from: r.original_team, people: ppl(r.current_team), n: r.entries, color: teamColor(ppl(r.current_team).length ? ppl(r.current_team) : [r.current_team]), ring: r.current_team !== r.original_team ? teamColor(ppl(r.original_team).length ? ppl(r.original_team) : [r.original_team]) : null, ink: teamInk(ppl(r.current_team).length ? ppl(r.current_team) : [r.current_team]) })).sort((a, b) => b.n - a.n));
+  const [E] = useState<Entry[]>(() => results.map((r) => ({ id: r.pick_id, team: r.current_team, from: r.original_team, people: ppl(r.current_team), n: r.entries, color: teamColor(ppl(r.current_team).length ? ppl(r.current_team) : [r.current_team])})).sort((a, b) => b.n - a.n));
   const idx = (r: DrawResult) => E.findIndex((e) => e.id === r.pick_id);
   const total = E.reduce((s, e) => s + e.n, 0);
   const [muted, setMuted] = useState(() => { try { return localStorage.getItem('gldl.mute') === '1'; } catch { return false; } });
@@ -115,6 +117,7 @@ export function LotteryStage({ results, label, people, title, onClose }: { resul
   const [phase, setPhase] = useState<Phase>(reduce ? 'done' : 'load');
   const [loaded, setLoaded] = useState(reduce ? E.length : 0);
   const [shown, setShown] = useState<DrawResult | null>(null);
+  const [blank, setBlank] = useState(false); // the drawn ball is out, its name isn't showing yet
   const snd = useSound(muted);
   const canvas = useRef<HTMLCanvasElement>(null);
   const S = useRef({ phase: (reduce ? 'done' : 'load') as Phase, t0: 0, open: 0, held: -1, fx: 0, fy: 0, spawned: 0, glow: 0, m: makeMachine(total) });
@@ -156,19 +159,22 @@ export function LotteryStage({ results, label, people, title, onClose }: { resul
       } else if (st.phase === 'tube') {
         const b = m.balls[st.held], e = exitPoint(m), t = ease(el / PACE.tube); blow = 1 - 0.8 * t;
         if (b) { b.x = 0; b.y = e.y - t * 0.3; }
-        if (el >= PACE.tube) {
+        if (el >= PACE.tube) { if (b) b.state = 'gone'; setBlank(true); go('blank', now); }
+      } else if (st.phase === 'blank') {
+        // the ball comes out blank and waits; only then do the name, the pick below and the balls that leave give it away
+        blow = 0.2;
+        if (el >= PACE.blank) {
           const last2 = st.open >= n - 2, win = last2 ? order[n - 1] : order[st.open];
-          if (b) b.state = 'gone';
           if (last2) E.forEach((_, p) => drain(m, p)); else drain(m, idx(win));
           st.open = last2 ? n : st.open + 1; st.glow = 1;
-          setOpen(st.open); setShown(win); snd.hit(last2); go('show', now);
+          setBlank(false); setOpen(st.open); setShown(win); snd.hit(last2); go('show', now);
         }
       } else if (st.phase === 'show') {
         st.glow = Math.max(0, 1 - el / 900);
         if (el >= PACE.show) { if (st.open >= n) go('done', now); else { setShown(null); go('ready', now); } }
       }
       step(m, dt, blow, rng);
-      if (ctx && W) paint(ctx, W, m, E, st.glow);
+      if (ctx && W) paint(ctx, W, m, st.glow);
     };
     raf = requestAnimationFrame(frame);
     return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', size); };
@@ -187,7 +193,7 @@ export function LotteryStage({ results, label, people, title, onClose }: { resul
     setShown(null); snd.drumroll((last2 ? PACE.lastMix : PACE.mix) / 1000); go('mix', -1);
   };
   const done = phase === 'done' || open >= n;
-  const busy = phase === 'mix' || phase === 'pull' || phase === 'tube' || phase === 'show';
+  const busy = phase === 'mix' || phase === 'pull' || phase === 'tube' || phase === 'blank' || phase === 'show';
   const stillIn = new Set(order.slice(open).map((r) => r.pick_id));
   const said = phase === 'load' ? (loaded > 0 ? `Loading the drum: ${short(E[loaded - 1].team)}, ${E[loaded - 1].n} balls` : 'Loading the drum')
     : phase === 'ready' ? `${E.filter((e) => stillIn.has(e.id)).reduce((s, e) => s + e.n, 0)} balls in the drum, one for every entry`
@@ -207,13 +213,14 @@ export function LotteryStage({ results, label, people, title, onClose }: { resul
       <h1>{title}</h1>
       <ul className="lm-key" aria-label="Balls in the drum">
         {E.map((e, i) => <li key={e.id} className={`${!stillIn.has(e.id) ? 'out' : ''} ${phase === 'load' && loaded === i + 1 ? 'on' : ''} ${phase === 'load' && loaded < i + 1 ? 'wait' : ''}`}>
-          <i className="lm-dot" style={{ background: e.color, boxShadow: e.ring ? `inset 0 0 0 4px ${e.color}, inset 0 0 0 8px ${e.ring}` : undefined }} />
+          <i className="lm-dot" style={{ background: BALL }} />
           <span><b>{short(e.team)}</b>{e.team !== e.from && <small>via {short(e.from)}</small>}</span><em>{e.n}</em></li>)}
       </ul>
       {!reduce && <div className="lm-box">
         <canvas ref={canvas} className="lm-cv" aria-hidden="true" />
-        {shown && <div key={shown.slot} className={`lm-big ${shown.slot === '1.01' ? 'top' : ''}`} aria-hidden="true">
-          <div className="lm-ball" style={{ background: `radial-gradient(circle at 32% 28%, #fff 0 6%, ${teamColor(ppl(shown.current_team).length ? ppl(shown.current_team) : [shown.current_team])} 34%)`, color: teamInk(ppl(shown.current_team).length ? ppl(shown.current_team) : [shown.current_team]) }}>{mark(shown.current_team, 'lm-mk')}</div>
+        {blank && <div className="lm-big" aria-hidden="true"><div className="lm-ball" style={{ background: `radial-gradient(circle at 32% 28%, #fff 0 6%, ${BALL} 34%)` }} /><div className="lm-call"><b>{last2 ? '1.01' : order[open]?.slot}</b><span>…</span></div></div>}
+        {shown && <div key={shown.slot} className={`lm-big rev ${shown.slot === '1.01' ? 'top' : ''}`} aria-hidden="true">
+          <div className="lm-ball" style={{ background: `radial-gradient(circle at 32% 28%, #fff 0 6%, ${teamColor(ppl(shown.current_team).length ? ppl(shown.current_team) : [shown.current_team])} 34%)`, color: teamInk(ppl(shown.current_team).length ? ppl(shown.current_team) : [shown.current_team]) }}>{mark(shown.current_team, 'lm-mk')}<em className="lm-nm">{short(shown.current_team)}</em></div>
           <div className="lm-call"><b>{shown.slot}</b><span>{label(shown.current_team)}</span>{shown.current_team !== shown.original_team && <small>via {label(shown.original_team)}</small>}</div>
         </div>}
       </div>}
