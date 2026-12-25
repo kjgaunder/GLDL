@@ -89,9 +89,12 @@ describe('a page hosted with its own tabs', () => {
   it('keeps its tab under its own key, so the combined page stays on its part', () => {
     page('/x?tab=dna&dna-tab=compare&gy-sort=pts');
     expect(screen.getByText('showing compare')).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: 'Title teams' }));
+    // 4.5: a hosted page's tabs are a drop-down (one row of tabs per page), with the same choices and addresses
+    const pick = screen.getByRole('combobox') as HTMLSelectElement;
+    expect(pick.value).toBe('compare'); expect([...pick.options].map((o) => o.text)).toEqual(['Title teams', 'Compare']);
+    fireEvent.change(pick, { target: { value: 'title' } });
     expect(screen.getByText(/^at /).textContent).toBe('at /x?tab=dna&gy-sort=pts');
-    fireEvent.click(screen.getByRole('tab', { name: 'Compare' }));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'compare' } });
     expect(screen.getByText(/^at /).textContent).toBe('at /x?tab=dna&gy-sort=pts&dna-tab=compare');
   });
   it('links to its own tabs and starts over without touching the other parts', () => {
@@ -125,7 +128,7 @@ describe('menus, cards and search use the new addresses', () => {
     expect(find('Keeper cut review')).toBe('/draft?tab=keepers&keep-tab=past');
     expect(find('Proposals')).toBe('/meeting?tab=proposals');
     expect(find('Rivalry Week')).toBe('/explore/h2h#rivals');
-    expect(find('All-time table')).toBe('/explore/managers#alltime');
+    expect(find('All-time table')).toBe('/hall?tab=managers#alltime');
     expect(find('Mock draft')).toBe('/draft?tab=mock'); // a part's own entry is no longer folded into its page's
   });
   it('tells two addresses of one page apart from two pages', () => {

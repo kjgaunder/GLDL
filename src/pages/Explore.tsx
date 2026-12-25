@@ -250,7 +250,7 @@ export function AllTime() {
 export function Managers() {
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow">League · since 2021</div><h1>Managers</h1></div></div>
+      <h2 className="sr-only">Managers</h2>
       {/* the all-time table (Dec 2026): every manager's record, on the same page as the managers */}
       <section id="alltime" className="jump-target">
         <p className="small muted" style={{ margin: '0 0 8px' }}>Tap a manager for every season, title and record.</p>
@@ -348,7 +348,7 @@ export function ManagerPage() {
   const teamNames = (all.data?.seasons ?? []).flatMap((s) => s.teams.filter((t) => t.people.includes(id)).map((t) => ({ season: s.season, name: t.teamName, user: t.usernames.join(' · '), joint: t.joint })));
   return (
     <>
-      <div className="pagehead"><div><div className="eyebrow"><Link to="/explore/managers">Managers</Link></div><h1 className={p.former ? 'former' : ''}>{p.name}</h1>{p.former && <span className="tag"> former member</span>}{p.note && <div className="muted" style={{ fontSize: 13 }}>{p.note}</div>}</div><DataStatus states={[all]} /></div>
+      <div className="pagehead"><div><div className="eyebrow"><Link to="/hall?tab=managers">Managers</Link></div><h1 className={p.former ? 'former' : ''}>{p.name}</h1>{p.former && <span className="tag"> former member</span>}{p.note && <div className="muted" style={{ fontSize: 13 }}>{p.note}</div>}</div><DataStatus states={[all]} /></div>
       <p className="purpose">{shortLabel(p.name)} across every GLDL season and franchise: record, titles, trades and rivals. One season’s details are on each team page.</p>
       <ManagerShelf person={id as PersonId} />
       {mtabBar}
@@ -408,7 +408,7 @@ export function ManagerPage() {
         oneTeam ? { to: `/team/${season}/${oneTeam.rosterId}`, title: `${season} team page`, sub: oneTeam.teamName } : (() => { const ls = all.data?.seasons[0]; const t = ls?.teams.find((x) => x.people.includes(id)); return t && ls ? { to: `/team/${ls.season}/${t.rosterId}`, title: 'Current team', sub: t.teamName } : null; })(),
         { to: `/explore/h2h?a=${id}`, title: 'Head-to-head', sub: 'Pick any opponent' },
         { to: `/explore/trades?owner=${id}`, title: 'Trades', sub: 'Every trade he made' },
-        { to: '/explore/managers', title: 'All managers', sub: 'Compare careers' },
+        { to: '/hall?tab=managers', title: 'All managers', sub: 'Compare careers' },
         { to: '/hall', title: 'Trophy room', sub: 'Every champion' },
       ]} />
     </>

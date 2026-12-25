@@ -1,3 +1,4 @@
+import { NavPick } from '../components/navPick';
 import { MySeed } from '../components/MySeed';
 import { DivisionArt } from '../components/art';
 import { useUniverse } from '../lib/gmData';
@@ -132,9 +133,7 @@ export default function League() {
       {cur && (sg || !(past ? all.loading : games.loading)) && (
         <>
           {!past && view === 'table' && <MySeed cur={cur} games={reg} raw={sg?.raw} />}
-          <div className="page-tabs" role="tablist" aria-label="Standings view" style={{ marginTop: 6 }}>
-            {views.map(([k, l]) => <button key={k} role="tab" aria-selected={view === k} className={`pt-link ${view === k ? 'on' : ''}`} onClick={() => setView(k)}>{l}</button>)}
-          </div>
+          <NavPick label="Standings view" level={4} value={view} options={views.map(([k, l]) => ({ key: k, label: l }))} onPick={(k) => setView(k as typeof view)} />
           {view === 'table' ? <FullStandings cur={cur} games={reg} raw={sg?.raw} /> : view === 'overall' ? <OverallTable cur={cur} games={reg} /> : view === 'weeks' ? <RankGrid cur={cur} games={reg} /> : <TeamCards cur={cur} games={reg} />}
           <LeagueLeaders cur={cur} games={reg} />
           <ScheduleNote season={cur.season} />

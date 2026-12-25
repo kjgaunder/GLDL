@@ -107,6 +107,8 @@ export function BottomNav() {
 
 export const realError = (s?: { error?: Error }) => (s?.error && s.error.message !== 'waiting' ? s.error : undefined);
 
+/** How long fresh data keeps the status line out of sight. */
+export const QUIET_FOR = 10 * 60 * 1000;
 export function DataStatus({ states, onRefresh, live }: { states: AsyncState<unknown>[]; onRefresh?: () => void; live?: boolean }) {
   const now = useNow(10000);
   const err = states.map(realError).find(Boolean);
@@ -118,8 +120,11 @@ export function DataStatus({ states, onRefresh, live }: { states: AsyncState<unk
   else if (err && has) { cls += ' stale'; text = <>Showing saved data · Sleeper unreachable · <Link to="/status">details</Link></>; }
   else if (err) { cls += ' err'; text = <>Could not load Sleeper data. <Link to="/status">Run the connection check</Link></>; }
   else text = <>{live ? 'Live · ~45 s refresh · ' : ''}Updated {isFinite(updated) ? relTime(now, new Date(updated)) : '—'}</>;
+  // 4.5: fresh data says nothing. "Updated just now" sat on top of every page; the line is for when something is
+  // loading, old (10 minutes and up), live, or wrong, and for pages with a Refresh button.
+  const quiet = !loading && !err && !live && !onRefresh && isFinite(updated) && now.getTime() - updated < QUIET_FOR;
   return (
-    <div className="status" role="status" aria-live="polite">
+    <div className={quiet ? 'sr-only status' : 'status'} role="status" aria-live="polite">
       <span className={cls} aria-hidden="true" />{text}
       {onRefresh && !loading && <button className="linkbtn" onClick={onRefresh}>Refresh</button>}
     </div>

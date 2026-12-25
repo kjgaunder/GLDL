@@ -5,6 +5,8 @@ import { createContext, useContext, useEffect, useRef, type AnchorHTMLAttributes
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { pagePath } from '../lib/merged';
 import { jumpTo } from './JumpCards';
+import { NavPick, NavSlot } from './navPick';
+import { useHubViews } from './hubs';
 import { playerName } from '../lib/allData';
 
 export interface TabDef { key: string; label: string; count?: number; /** heading when the parts are stacked on a merged page */ title?: string }
@@ -49,13 +51,20 @@ export function useResetParams(map: (k: string) => string = (k) => k) {
 }
 /** A row of tabs: the main look when it's the page's own, the small one inside another page's tab. The one that's open is
  *  always in view, even when there are more than fit. */
-export function TabRow({ tabs, cur, pick, main }: { tabs: TabDef[]; cur: string; pick: (key: string) => void; main?: boolean }) {
+export function TabRow({ tabs, cur, pick, main, label }: { tabs: TabDef[]; cur: string; pick: (key: string) => void; main?: boolean; label?: string }) {
   const bar = useRef<HTMLDivElement>(null);
+  const under = useHubViews();
   useEffect(() => { const b = bar.current, t = b?.querySelector<HTMLElement>('[aria-selected="true"]'); if (!b || !t || b.scrollWidth <= b.clientWidth) return; const x = b.getBoundingClientRect(), y = t.getBoundingClientRect(); b.scrollLeft += y.left - x.left - (x.width - y.width) / 2; }, [cur]);
+  // 4.5, the two-rows rule: only a page's own first row of tabs is a row. Tabs inside another page's tab, or under the
+  // section bar's row of views, are a drop-down on the page's one line of drop-downs.
+  if (!main || under) return <>{main && <NavSlot />}<NavPick label={label ?? 'View'} level={main ? 0 : 3} value={cur} options={tabs.map((t) => ({ key: t.key, label: t.count != null ? `${t.label} (${t.count})` : t.label }))} onPick={pick} /></>;
   return (
-    <div ref={bar} className={main ? 'ptabs' : 'page-tabs'} role="tablist" onKeyDown={(e) => { if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return; e.preventDefault(); const i = (tabs.findIndex((t) => t.key === cur) + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length; pick(tabs[i].key); (bar.current?.children[i] as HTMLElement | undefined)?.focus(); }}>
-      {tabs.map((t) => <button key={t.key} type="button" role="tab" aria-selected={cur === t.key} tabIndex={cur === t.key ? 0 : -1} className={cur === t.key ? 'on' : ''} onClick={() => pick(t.key)}>{t.label}{t.count != null && <span className="pt-count">{t.count}</span>}</button>)}
-    </div>
+    <>
+      <div ref={bar} className="ptabs" role="tablist" onKeyDown={(e) => { if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return; e.preventDefault(); const i = (tabs.findIndex((t) => t.key === cur) + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length; pick(tabs[i].key); (bar.current?.children[i] as HTMLElement | undefined)?.focus(); }}>
+        {tabs.map((t) => <button key={t.key} type="button" role="tab" aria-selected={cur === t.key} tabIndex={cur === t.key ? 0 : -1} className={cur === t.key ? 'on' : ''} onClick={() => pick(t.key)}>{t.label}{t.count != null && <span className="pt-count">{t.count}</span>}</button>)}
+      </div>
+      <NavSlot />
+    </>
   );
 }
 /** Tabs, or (when the page is hosted on a merged page) every part stacked in one scroll with its own heading.

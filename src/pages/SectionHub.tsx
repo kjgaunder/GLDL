@@ -40,7 +40,7 @@ export const SECTIONS: Section[] = [
     { q: 'The draft and keepers', cards: [['/draft', 'Draft Central', 'Lottery, order, mock draft, every past class'], ['/draft?tab=keepers', 'Keepers', 'Who stays, who goes']] },
   ] },
   { key: 'history', title: 'History', intro: 'Champions, records, rivalries, and seasons that could have gone another way.', groups: [
-    { q: 'What happened', cards: [['/hall', 'Hall of Fame', 'Trophies, every season, how titles are won'], ['/explore/records', 'Record book', 'All-time bests, and records in reach'], ['/explore/h2h', 'Rivalry center', 'Any two managers, every game'], ['/explore/managers', 'Managers', 'Everyone who’s played, ranked']] },
+    { q: 'What happened', cards: [['/hall', 'Hall of Fame', 'Trophies, every season, how titles are won'], ['/explore/records', 'Record book', 'All-time bests, and records in reach'], ['/explore/h2h', 'Rivalry center', 'Any two managers, every game'], ['/hall?tab=managers', 'Managers', 'Everyone who’s played, ranked']] },
     { q: 'Drama and what-ifs', cards: [['/explore/heartbreak', 'Close games & nemeses', 'Heartbreaks, nemeses, spoilers'], ['/explore/whatif-rosters', 'Alternate history', 'Other schedules, moves undone'], ['/time-machine', 'Time Machine', 'The league on any date'], ['/players/values?tab=bombs&bomb-tab=off', 'Off a cliff', 'Aging stars who fell, and who was holding them']] },
   ] },
   { key: 'office', title: 'Commissioner’s Office', intro: 'Rules, dates, votes and your account.', groups: [

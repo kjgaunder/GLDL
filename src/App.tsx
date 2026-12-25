@@ -32,7 +32,7 @@ const Rules = lazy(() => import('./pages/Rules'));
 const Draft = lazy(() => import('./pages/Draft'));
 const Status = lazy(() => import('./pages/Status'));
 const X = (n: string) => lazy(() => import('./pages/Explore').then((m) => ({ default: (m as unknown as Record<string, React.ComponentType>)[n] })));
-const [H2HPage, ManagerPage, Managers, SeasonPage] = ['H2HPage', 'ManagerPage', 'Managers', 'SeasonPage'].map(X);
+const [H2HPage, ManagerPage, SeasonPage] = ['H2HPage', 'ManagerPage', 'SeasonPage'].map(X);
 import { AuthProvider, useAuth } from './lib/auth';
 import { api, backendReady } from './lib/backend';
 import { setOverrides } from './lib/calendar';
@@ -245,8 +245,8 @@ function Shell() {
           <Route path="/weather" element={<ToPart to="/kickoff" section="weather" embed="wx" />} />
           <Route path="/live" element={<Live />} />
           <Route path="/trade-center" element={<TradeCenterPage />} />
-          <Route path="/explore/alltime" element={<ToAnchor to="/explore/managers" anchor="alltime" />} />
-          <Route path="/explore/managers" element={<Managers />} />
+          <Route path="/explore/alltime" element={<ToPart to="/hall" section="managers" embed="at" noHash />} />
+          <Route path="/explore/managers" element={<ToPart to="/hall" section="managers" embed="at" noHash />} />
           <Route path="/explore/manager/:id" element={<ManagerPage />} />
           <Route path="/explore/h2h" element={<H2HPage />} />
           <Route path="/explore/h2h/all" element={<ToAnchor to="/explore/h2h" anchor="grid" />} />

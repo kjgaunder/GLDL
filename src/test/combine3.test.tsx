@@ -65,7 +65,9 @@ describe('a section’s parts keep their old links', () => {
       <CombinedParts label="Parts of draft history" param="part" parts={[{ id: 'firsts', title: 'First rounds', sub: '', embed: 'f', node: <p>firsts</p> }, { id: 'trail', title: 'Pick trail', sub: '', embed: 't', node: <p>trail</p> }]} />
     } /></Routes></MemoryRouter>);
     expect(await screen.findByText('trail')).toBeTruthy(); expect(screen.queryByText('firsts')).toBeNull();
-    expect(screen.getByRole('tab', { name: 'Pick trail' }).getAttribute('aria-selected')).toBe('true');
+    // 4.5: the tabs inside a tab are a drop-down
+    expect((screen.getByRole('combobox', { name: 'Parts of draft history' }) as HTMLSelectElement).value).toBe('trail');
+    expect(screen.queryByRole('tab', { name: 'Pick trail' })).toBeNull();
   });
 });
 

@@ -86,7 +86,7 @@ const GENS: Gen[] = [
     const lines = allTime(I.rows, I.games).filter((l) => l.seasons.length >= 2).sort((a, b) => b.wins - a.wins);
     if (lines.length < 4 || lines[0].wins === lines[1].wins) return null;
     const right = I.name([lines[0].person]);
-    return mc('wins', 'Which manager has the most regular-season wins in GLDL history?', right, lines.slice(1, 7).map((l) => I.name([l.person])), `${right} has ${lines[0].wins} wins.`, r, '/explore/managers#alltime');
+    return mc('wins', 'Which manager has the most regular-season wins in GLDL history?', right, lines.slice(1, 7).map((l) => I.name([l.person])), `${right} has ${lines[0].wins} wins.`, r, '/hall?tab=managers');
   },
   // who won a real game
   (I, r) => {

@@ -1,3 +1,4 @@
+import { NavPick } from '../components/navPick';
 import { posMatch } from '../lib/posFilter';
 import { liveParams } from '../lib/query';
 import { plural } from '../lib/format';
@@ -55,9 +56,7 @@ export default function ShareCenter() {
     <>
       <div className="pagehead"><div><div className="eyebrow"><Link to="/players/stats">Player stats</Link></div><h1>Target & touch share</h1></div><DataStatus states={[U.S, players]} /></div>
       <p className="muted small" style={{ marginTop: 0 }}>How much of his NFL team’s offense goes through each player: share of snaps, targets, carries, red-zone looks, air yards and the team’s fantasy points (QB, RB, WR and TE, GLDL scoring). Counted only in games he played. {season} season.</p>
-      <div className="page-tabs" role="tablist">
-        {([['leaders', 'Leaders'], ['teams', 'By NFL team'], ['trends', 'Rising & falling']] as [Tab, string][]).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`pt-link ${tab === k ? 'on' : ''}`} onClick={() => set(tk, k === 'leaders' ? null : k)}>{l}</button>)}
-      </div>
+      <NavPick label="Share view" level={4} value={tab} options={[{ key: 'leaders', label: 'Leaders' }, { key: 'teams', label: 'By NFL team' }, { key: 'trends', label: 'Rising & falling' }]} onPick={(k) => set(tk, k === 'leaders' ? null : k)} />
       <div className="card pad" style={{ margin: '8px 0' }}>
         <div className="chips">{POS.map((x) => <button key={x} className={`chip ${pos === x ? 'on' : ''}`} onClick={() => setPos(x)}>{x}</button>)}</div>
         <div className="chips" style={{ marginTop: 6 }}>

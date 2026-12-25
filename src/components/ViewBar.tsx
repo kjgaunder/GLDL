@@ -2,6 +2,8 @@
 // It takes over each page's own season and team pickers (same options, same effect), hides them, and remembers the
 // last choice so the next page opens on the same season and team. Pages whose picker has an "All" choice keep their
 // own default until you change it here.
+import { createPortal } from 'react-dom';
+import { useNavSlot } from './navPick';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useMyTeam } from '../lib/myTeam';
@@ -74,6 +76,7 @@ export function ViewBar() {
     document.addEventListener('change', onChange, true);
     return () => { alive = false; cancelAnimationFrame(raf); mo.disconnect(); document.removeEventListener('change', onChange, true); };
   }, [loc.pathname]);
+  const slot = useNavSlot();
   if (!found.season && !found.team) return null;
   const nameOf = (text: string) => (text.match(/\(([^)]+)\)\s*$/)?.[1] ?? text).trim();
   // the choice reads as a short button ("2026", "Kyle G."); the real picker lies on top of it, so it opens the phone's own list
@@ -81,7 +84,7 @@ export function ViewBar() {
     const at = f.opts.find((o) => o.value === f.value)?.text ?? '', text = kind === 'season' ? at.replace(/^Season (?=\d{4}$)/, '') : nameOf(at).split(' & ').every((n) => PEOPLE.some((p) => p.name === n)) ? shortLabel(nameOf(at)) : at;
     return <span className="vb-pick"><b aria-hidden="true">{text}</b><select aria-label={`Viewing ${kind}`} value={f.value} onChange={(e) => onPick(e.target.value)}>{f.opts.map((o) => <option key={o.value} value={o.value}>{o.text}</option>)}</select></span>;
   };
-  return (
+  const bar = (
     <div className="vb" role="group" aria-label="Viewing">
       {found.season && box('season', found.season, (v) => { pick(found.season!.el, v); save({ season: v }); })}
       {found.team && box('team', found.team, (v) => { pick(found.team!.el, v); const o = found.team!.opts.find((x) => x.value === v); if (o && !/^all\b/i.test(o.text)) save({ team: nameOf(o.text) }); })}
@@ -89,4 +92,6 @@ export function ViewBar() {
       {found.team && !me && <Link to="/my" className="vb-my">Set your team</Link>}
     </div>
   );
+  // 4.5: on a page with a line of drop-downs these two join it, so the section buttons keep the whole row
+  return slot ? createPortal(bar, slot) : bar;
 }

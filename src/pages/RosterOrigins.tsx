@@ -57,7 +57,7 @@ export default function RosterOrigins() {
   );
 }
 
-function Head({ children }: { children?: React.ReactNode }) { return <div className="pagehead"><div><div className="eyebrow"><Link to="/explore/managers">League history</Link></div><h1>Roster origins</h1></div>{children}</div>; }
+function Head({ children }: { children?: React.ReactNode }) { return <div className="pagehead"><div><div className="eyebrow"><Link to="/hall?tab=managers">League history</Link></div><h1>Roster origins</h1></div>{children}</div>; }
 
 type P = Record<string, import('../lib/sleeper').SPlayer> | undefined;
 

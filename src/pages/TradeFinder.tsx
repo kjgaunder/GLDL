@@ -1,5 +1,6 @@
 // Trade finder: say what you want, and get deals judged six ways by the shared trade engine (lib/tradeBrain). It would
 // rather say "hold" than show a trade that doesn't help. Everything is an estimate; trades still happen in Sleeper.
+import { NavPick } from '../components/navPick';
 import { ExactTeamIdeas, ManyTeamIdeas } from '../components/TrioCard';
 import { usePref } from '../lib/hooks';
 import { useDeferredValue, useMemo, useState } from 'react';
@@ -52,7 +53,7 @@ export default function TradeFinder() {
         <p><span className={`dtag ${T.dir.cls}`}>{T.dir.label}</span> {T.needs.length ? <>Thin at {T.needs.map((p) => `${p} (${ordinal(T.posRank[p])})`).join(', ')}.</> : 'No thin spots.'}{T.strong.length ? <> Strong at {T.strong.join(', ')}.</> : null}</p>
       </div>
       {!L.open && <div className="notice">{TRADES_CLOSED}</div>}
-      <div className="page-tabs" role="tablist">{MODES.map(([k, l]) => <button key={k} role="tab" aria-selected={mode === k} className={mode === k ? 'on' : ''} onClick={() => set({ mode: k === 'need' ? null : k })}>{l}</button>)}</div>
+      <NavPick label="What kind of trade" level={4} value={mode} options={MODES.map(([k, l]) => ({ key: k, label: l }))} onPick={(k) => set({ mode: k === 'need' ? null : k })} />
       {mode !== 'partners' && <div className="tf-aim" role="group" aria-label="What you’re trying to do"><span>Trying to</span>{AIMS.map(([k, l]) => <button key={k} type="button" className={`chip ${aim === k ? 'on' : ''}`} aria-pressed={aim === k} onClick={() => set({ aim: k })}>{l}</button>)}</div>}
       {mode === 'need' && <Need L={L} rid={rid} aim={aim} name={name} pos={POS.find((p) => p === get('pos')) ?? T.needs[0] ?? 'RB'} setPos={(p) => set({ pos: p })} />}
       {mode === 'player' && <GetPlayer L={L} rid={rid} aim={aim} name={name} want={get('want')} setWant={(id) => set({ want: id })} />}

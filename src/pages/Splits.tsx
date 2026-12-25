@@ -1,3 +1,4 @@
+import { NavPick } from '../components/navPick';
 import { liveParams } from '../lib/query';
 // Player splits: how one to three players score by time of year, by NFL week and against each NFL team.
 import { useMemo, useState } from 'react';
@@ -76,9 +77,7 @@ export default function Splits() {
       <div className="chips" style={{ margin: '8px 0' }}>
         {([['gldl', `GLDL years (${gldlFirst}–${curSeason})`], ['last3', 'Last 3 seasons'], ['career', 'Whole career']] as [Range, string][]).map(([k, l]) => <button key={k} className={`chip ${range === k ? 'on' : ''}`} onClick={() => set('range', k === 'gldl' ? null : k)}>{l}</button>)}
       </div>
-      <div className="page-tabs" role="tablist">
-        {([['time', 'Time of year'], ['week', 'By week'], ['opp', 'Vs NFL teams']] as [Tab, string][]).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`pt-link ${tab === k ? 'on' : ''}`} onClick={() => set(tk, k === 'time' ? null : k)}>{l}</button>)}
-      </div>
+      <NavPick label="Split by" level={4} value={tab} options={[{ key: 'time', label: 'Time of year' }, { key: 'week', label: 'By week' }, { key: 'opp', label: 'Vs NFL teams' }]} onPick={(k) => set(tk, k === 'time' ? null : k)} />
       {!pids.length ? arrived(current) ? <div className="card empty">Pick a player.</div> : <Skeleton rows={3} h={60} /> : <SplitBody pids={pids} seasons={seasons} tab={tab} playoffStart={playoffStart} week={week} curSeason={String(curSeason)} />}
     </>
   );

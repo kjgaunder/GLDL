@@ -13,7 +13,7 @@ export const MERGED: Record<string, string> = {
   '/explore/one-player': '/explore/whatif-rosters', '/explore/whatif': '/explore/whatif-rosters',
   '/explore/cuts': '/draft',
   '/explore': '/hall', '/history': '/hall',
-  '/explore/alltime': '/explore/managers',
+  '/explore/alltime': '/hall', '/explore/managers': '/hall', // 4.5: Managers is a tab of the Hall of Fame
   '/proposals': '/meeting', '/vote': '/meeting',
   '/rivals': '/explore/h2h',
   '/explore/expendables': '/trade-center',

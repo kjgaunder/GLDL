@@ -1,6 +1,7 @@
 // Combined pages (Dec 2026, second round): tools that answered the same question now share one page, each as a
 // section under jump cards. Each hosted page keeps its own tabs and filters (its tab under its own address key);
 // the old addresses open the right section (src/components/ToSection.tsx, ToPart).
+import { repeatsMenu, useMenuNames } from '../components/hubs';
 import { lazy, Suspense, useEffect, type ComponentType, type LazyExoticComponent, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { JSection } from '../components/JumpCards';
@@ -86,7 +87,8 @@ export interface Part {
   oldTabs?: string[];
 }
 function Head({ eyebrow, title, intro }: { eyebrow: string; title: string; intro: string }) {
-  return <div className="pagehead"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p className="muted intro">{intro}</p></div></div>;
+  const dup = repeatsMenu(title, useMenuNames());
+  return <div className={`pagehead ${dup ? 'dup' : ''}`}><div><div className="eyebrow">{eyebrow}</div><h1 className={dup ? 'sr-phone' : undefined}>{title}</h1><p className="muted intro">{intro}</p></div></div>;
 }
 /** An old link that named the hosted page's own tab (?tab=watch on the waiver wire) moves it to the part's own key. */
 function useOldTabs(parts: Part[], param: string) {
@@ -102,10 +104,10 @@ function useOldTabs(parts: Part[], param: string) {
 /** One tab for each part, with only the open one on the page (Dec 23, 2026: these were one long scroll under jump
  *  cards). A combined page is a head and this; a page's own tab can hold it too (Draft Central's History), naming the
  *  part in another address key. Every old link still opens its part. */
-export function CombinedParts({ label, parts, param = 'tab' }: { label: string; parts: Part[]; param?: string }) {
+export function CombinedParts({ label, parts, param = 'tab', alias }: { label: string; parts: Part[]; param?: string; /** old tab names → the tab that holds them now */ alias?: Record<string, string> }) {
   useOldTabs(parts, param);
   return (
-    <PageTabs label={label} param={param} tabs={parts.map((p) => ({ id: p.id, title: p.tab ?? p.title, parts: [{ id: p.id, title: p.tab ?? p.title }] }))}>
+    <PageTabs label={label} param={param} alias={alias} tabs={parts.map((p) => ({ id: p.id, title: p.tab ?? p.title, parts: [{ id: p.id, title: p.tab ?? p.title }] }))}>
       {parts.map((p) => {
         const Page = p.page;
         return (
@@ -118,10 +120,10 @@ export function CombinedParts({ label, parts, param = 'tab' }: { label: string; 
   );
 }
 /** One combined page: a head, then a tab for each hosted page. */
-function CombinedPage({ eyebrow, title, intro, parts }: { eyebrow: string; title: string; intro: string; parts: Part[] }) {
+function CombinedPage({ eyebrow, title, intro, parts, alias }: { eyebrow: string; title: string; intro: string; parts: Part[]; alias?: Record<string, string> }) {
   return <>
     <Head eyebrow={eyebrow} title={title} intro={intro} />
-    <CombinedParts label={`Parts of ${title}`} parts={parts} />
+    <CombinedParts label={`Parts of ${title}`} parts={parts} alias={alias} />
   </>;
 }
 
@@ -228,15 +230,27 @@ export function WhatIfAllPage() {
 
 /** League · Teams: every team's direction, how good it is right now (the power rankings, playoff odds and schedule
  *  luck, fourth round), its roster and strength, and who actually played. */
+/** 4.5: Teams has five tabs. Power rankings and Playoff odds share one, Rosters and Started vs. bench another; an old
+ *  link that names one of the four (?tab=power) opens its tab on that part. */
+const TEAMS_MOVED: Record<string, string> = { power: 'outlook', odds: 'outlook', rosters: 'depth', usage: 'depth' };
 export function TeamsPage() {
-  return <CombinedPage eyebrow="League" title="Teams" intro="Where every team stands, and where it’s headed." parts={[
+  const [sp, setSp] = useSearchParams(), t = sp.get('tab');
+  useEffect(() => {
+    const to = t ? TEAMS_MOVED[t] : undefined; if (!to || !t) return;
+    setSp((prev) => { const n = liveParams(prev); n.set('tab', to); n.set('part', t); return n; }, { replace: true });
+  }, [t]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <CombinedPage eyebrow="League" title="Teams" intro="Where every team stands, and where it’s headed." alias={TEAMS_MOVED} parts={[
     { id: 'teams', title: 'Every team', sub: 'Win now, long term, picks and more, ranked', page: DynastyPower, embed: 'dp' },
-    { id: 'power', title: 'Power rankings', sub: 'Who’s actually best right now', page: Power, embed: 'power' },
-    { id: 'odds', title: 'Playoff odds', sub: 'Simulated rest of season, scenarios', page: Odds, embed: 'odds' },
+    { id: 'outlook', title: 'Power & playoff odds', sub: 'Who’s best right now, and the simulated rest of the season', embed: 'out', node: <CombinedParts label="Power rankings or playoff odds" param="part" parts={[
+      { id: 'power', title: 'Power rankings', sub: 'Who’s actually best right now', page: Power, embed: 'power' },
+      { id: 'odds', title: 'Playoff odds', sub: 'Simulated rest of season, scenarios', page: Odds, embed: 'odds' },
+    ]} /> },
     { id: 'luck', title: 'Schedule luck', sub: 'Expected wins, every schedule swap, luck ranks', page: ScheduleLuck, embed: 'luck' },
     { id: 'injuries', title: 'Injuries', sub: 'What injuries cost every team, and the season if everyone had stayed healthy', page: LeagueInjuries, embed: 'inj' },
-    { id: 'rosters', title: 'Rosters & strength', sub: 'Strength, compare, side by side, IR', page: Rosters, embed: 'ros' },
-    { id: 'usage', title: 'Started vs. bench', sub: 'Points from starters and the bench', page: UsagePage, embed: 'use' },
+    { id: 'depth', title: 'Rosters & bench', sub: 'Strength, compare, side by side, IR, and points from starters and the bench', embed: 'dep', node: <CombinedParts label="Rosters or bench" param="part" parts={[
+      { id: 'rosters', title: 'Rosters & strength', sub: 'Strength, compare, side by side, IR', page: Rosters, embed: 'ros' },
+      { id: 'usage', title: 'Started vs. bench', sub: 'Points from starters and the bench', page: UsagePage, embed: 'use' },
+    ]} /> },
   ]} />;
 }
 

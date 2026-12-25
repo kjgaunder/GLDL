@@ -106,7 +106,7 @@ describe('the calendar and every page are on the League office page', () => {
 describe('the menus follow', () => {
   it('old addresses light the row of the page that holds them', () => {
     expect(hubFor('/explore/power')?.active.label).toBe('Teams');
-    expect(hubFor('/explore/carry')?.active.label).toBe('League tables'); // 4.0: analytics, The Perfect GM and roster building share one row item
+    expect(hubFor('/explore/carry')?.active.label).toBe('Teams'); // 4.5: analytics, The Perfect GM and roster building are views of Teams
     expect(hubFor('/trade-lab')?.active.label).toBe('Front Office'); // 4.0: the trade center is My Team's Front Office
     expect(hubFor('/keepers')?.active.label).toBe('Draft Central');
     expect(hubFor('/players/compare')?.active.label).toBe('Player tables'); // 4.2: values, stats and compare are views of the player tables

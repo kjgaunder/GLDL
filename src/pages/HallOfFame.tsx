@@ -13,7 +13,7 @@ import { allTime } from '../lib/history';
 import { h2hLink } from '../components/ui';
 import { whole, plural } from '../lib/format';
 import { Skeleton, TeamBadge } from '../components/kit';
-import { CoChampions2022, MostTitles } from './Explore';
+import { CoChampions2022, Managers, MostTitles } from './Explore';
 import { ManagerShelves } from '../components/Badges';
 import { useUrlSeason } from '../components/nav';
 import { useAwardRows } from '../lib/useAwardRows';
@@ -25,7 +25,8 @@ import { TitlesParts } from './Combined';
 
 const names = (ids: PersonId[]) => ids.map(personName).join(' & ');
 // How titles are won (fourth round of combining): Championship DNA, the Graveyard and the bye week effect
-const TABS = [['trophy', 'Trophy room'], ['seasons', 'Seasons'], ['rivalries', 'Rivalries'], ['titles', 'How titles are won'], ['records', 'Records']] as const;
+// 4.5: Managers is a tab here (it was a History button of its own): the all-time table of every manager
+const TABS = [['trophy', 'Trophy room'], ['seasons', 'Seasons'], ['managers', 'Managers'], ['rivalries', 'Rivalries'], ['titles', 'How titles are won'], ['records', 'Records']] as const;
 type HTab = (typeof TABS)[number][0];
 
 // ---- drawn graphics ----
@@ -80,10 +81,11 @@ export default function HallOfFame() {
       {tab === 'rivalries' && (all.data ? <Rivalries games={all.data.games} /> : <Skeleton rows={4} />)}
       {/* one record book (Dec 2026): the Records tab opens it, the same page every record link goes to */}
       {tab === 'records' && <Navigate to="/explore/records" replace />}
-      {tab !== 'titles' && <p className="small hof-foot">Champions, Toilet Bowl losers and punishments: the league history file and meeting votes. Game results: Sleeper.</p>}
+      {tab !== 'titles' && tab !== 'managers' && <p className="small hof-foot">Champions, Toilet Bowl losers and punishments: the league history file and meeting votes. Game results: Sleeper.</p>}
     </div>
     {/* the hosted pages keep the site's usual light look, under the Hall's header and tabs */}
     {tab === 'titles' && <div className="hof-titles"><TitlesParts /></div>}
+    {tab === 'managers' && <div className="hof-titles"><Managers /></div>}
   </>);
 }
 
@@ -263,7 +265,7 @@ function Rivalries({ games }: { games: Game[] }) {
       {more.map((x) => <button key={x.a + x.b} className="riv-row" onClick={() => { setA(x.a); setB(x.b); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
         <span>{personName(x.a)}</span><span className="riv-mid"><b>{x.aw} – {x.bw}</b><small>{plural(x.games, 'game')} · {x.playoff ? `${x.playoff} playoff meeting${x.playoff > 1 ? 's' : ''}` : `${x.close} decided by under 8`}</small></span><span>{personName(x.b)}</span><i>›</i>
       </button>)}
-      <Link className="hof-cta" to="/explore/managers">Compare managers</Link>
+      <Link className="hof-cta" to="/hall?tab=managers">Compare managers</Link>
     </>
   );
 }
