@@ -94,11 +94,14 @@ export function HomeGames({ cur, sg, week, games: every, byes, awaiting }: { cur
   const lead = useLead(cur, sg, week, every).G, games = lead ? every.filter((g) => g.id !== lead.id) : every;
   const picks = useLeaguePicks(week <= 17 ? cur.season : undefined, week), post = week > sg.regularWeeks, order = [/^Championship/, /^Semifinal/, /^Wild Card/, /^Third/, /^Fifth/, /^Seventh/, /Toilet Bowl Final/, /./], rank = (g: HGame) => order.findIndex((r) => r.test(g.label ?? 'x')), sorted = [...games].sort((x, y) => Number(y.mine) - Number(x.mine) || rank(x) - rank(y)), top = sorted.filter((g) => g.mine || (post && g.type === 'playoff' && /^(Championship|Semifinal|Wild Card)/.test(g.label ?? ''))), rest = sorted.filter((g) => !top.includes(g));
   if (!games.length) return null;
+  const beside = top.length % 2 === 1 ? rest.slice(0, 3) : [], below = rest.slice(beside.length);
   return (
     <section>
       <div className="sechead"><h2>{lead ? (post ? 'The other games' : `The rest of Week ${week}`) : post ? 'The games' : `Week ${week}`}</h2><span className="sechead-tools"><ProjToggle /><Link to="/scores" className="eyebrow">All weeks</Link></span></div>
-      <div className="pss">{top.map((g) => <Poster key={g.id} g={g} week={week} picks={picks} />)}</div>
-      <div className="hrs">{rest.map((g) => <Row key={g.id} g={g} />)}</div>
+      {/* on a wide screen the posters sit two across: an odd one out would leave half the row empty, so the first few
+          one-line games stack beside it (Kyle, Dec 24, 2026). On a phone everything is one column, in the same order. */}
+      <div className="pss">{top.map((g) => <Poster key={g.id} g={g} week={week} picks={picks} />)}{beside.length > 0 && <div className="hrs side">{beside.map((g) => <Row key={g.id} g={g} />)}</div>}</div>
+      {below.length > 0 && <div className="hrs">{below.map((g) => <Row key={g.id} g={g} />)}</div>}
       <p className="small muted" style={{ margin: '6px 0 0' }}>{every.some((g) => g.a.proj != null) ? 'Projections from Sleeper; the bars are each team’s chance to win.' : ''}{awaiting ? ' Last week’s results set these games, and Sleeper hasn’t posted them yet.' : ''}{byes.length ? ` On a bye: ${byes.map((t) => shortTeam(t.people)).join(', ')}.` : ''}</p>
     </section>
   );

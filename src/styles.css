@@ -3973,3 +3973,6 @@ h1 .kit-art, h3 .kit-art { margin-right: 6px; vertical-align: -0.2em; } .eyebrow
 .riv-helmets .tb.lg { margin: 4px 0 8px; }
 .hof-banner { flex: none; width: 156px; max-width: 42%; } .hof-banner .banner { display: block; } .banner.open .banner-cloth { opacity: .55; }
 .rk-strip, .rk-off { margin-top: 14px; }
+/* Home, the games list (4.4.9): one-line games stacked beside an odd poster on wide screens; rows line up at the top */
+.hrs.side { margin-top: 0; }
+@media (min-width: 760px) { .hrs { align-items: start; } .hrs.side { display: block; align-self: center; } .hrs.side .hr:first-child { border-top: 0; padding-top: 0; } }
