@@ -62,7 +62,10 @@ export function sandbox(raw: Record<number, SMatchup[]>, statsByWeek: Map<number
   const out: SGame[] = [];
   for (const w of weeks) {
     const lines = new Map((statsByWeek.get(w) ?? []).map((l) => [l.player_id, l.stats]));
-    const score = (m: SMatchup, sc: Record<string, number>) => Math.round((m.starters ?? []).filter((p) => p && p !== '0').reduce((s, p) => s + fantasyPoints(lines.get(p), sc), 0) * 100) / 100;
+    // 4.6: the current score is the official one (when Sleeper sent it), and the test score is that plus only what the
+    // changes do, so every sandbox page agrees with the rest of the site
+    const own = (m: SMatchup, sc: Record<string, number>) => (m.starters ?? []).filter((p) => p && p !== '0').reduce((s, p) => s + fantasyPoints(lines.get(p), sc), 0);
+    const score = (m: SMatchup, sc: Record<string, number>) => { const real = m.custom_points ?? m.points; return Math.round((real == null ? own(m, sc) : sc === scoring ? real : real + own(m, sc) - own(m, scoring)) * 100) / 100; };
     const stat = (m: SMatchup) => (m.starters ?? []).reduce((s, p) => s + (lines.get(p)?.[key] ?? 0), 0);
     const by = new Map<number, SMatchup[]>();
     for (const m of raw[w] ?? []) if (m.matchup_id != null) by.set(m.matchup_id, [...(by.get(m.matchup_id) ?? []), m]);

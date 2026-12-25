@@ -5,11 +5,14 @@ import { liveParams } from '../lib/query';
 // Preview only: recalculated in this browser from Sleeper's stats; official scores never change.
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useLeague } from '../lib/context';
 import { useAll, usePlayers } from './exploreData';
 import { playerName, playerPositions } from '../lib/allData';
 import { sleeper, type SMatchup, type SStatLine } from '../lib/sleeper';
 import { teamPeopleLabel, regularWeeks, DIVISIONAL_FROM, type SeasonData, shortLabel } from '../lib/model';
 import { ALL_RULES, noEffect, flips, MAX_CHANGES, moreText, parseMore, neighbours, playerMoves, playerTable, ruleGroup, ruleLabel, sandbox, savedTests, saveTests, winnerOf, type PlayerMove, type SavedTest, type SGame } from '../lib/sandbox';
+import { altSeason } from '../lib/altSeason';
+import { AltAwards, AltPlayoffs, AltRecords, AltSummary, AltTeams } from './AltSeason';
 import { scenario, type OTeam } from '../lib/odds';
 import { rulesForSeason } from '../data/seasonRules';
 import { usePageTab, useParamKey, useResetParams, useTabParam } from '../components/nav';
@@ -22,7 +25,7 @@ const sgn = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toF
 export default function ScoringSandbox() {
   const all = useAll();
   const [sp, setSp] = useSearchParams();
-  const [tab, bar] = usePageTab([{ key: 'test', label: 'Rule test' }, { key: 'ranks', label: 'Player ranks' }, { key: 'stand', label: 'Standings' }, { key: 'saved', label: 'Saved tests' }]);
+  const [tab, bar] = usePageTab([{ key: 'test', label: 'Rule test' }, { key: 'ranks', label: 'Player ranks' }, { key: 'stand', label: 'Standings' }, { key: 'post', label: 'Playoffs' }, { key: 'teams', label: 'Teams' }, { key: 'records', label: 'Records' }, { key: 'awards', label: 'Awards' }, { key: 'saved', label: 'Saved tests' }]);
   // on the Rules page its tab and filters get its prefix (sbx-tab, sbx-rule…); the season stays shared
   const K = useParamKey(); const tabKey = useTabParam(); const reset = useResetParams(K);
   const addr = (k: string) => (k === 'tab' ? tabKey : K(k));
@@ -30,10 +33,15 @@ export default function ScoringSandbox() {
   const seasons = (all.data?.seasons ?? []).filter((s) => Object.values(all.data!.raw[s.season]?.raw ?? {}).some((ms) => ms.some((m) => (m.starters ?? []).length)));
   const season = sp.get(K('season')) ?? seasons[0]?.season ?? '';
   const sd = seasons.find((s) => s.season === season);
-  const [result, setResult] = useState<{ key: string; from: number; to: number; more: string; upTo: number; games: SGame[]; season: string; missing: number[]; stats: Map<number, SStatLine[]>; test: Record<string, number> } | null>(null);
+  const [result, setResult] = useState<{ key: string; from: number; to: number; more: string; upTo: number; games: SGame[]; season: string; missing: number[]; stats: Map<number, SStatLine[]>; /** the playoff weeks' stats, for the alternate playoffs */ post: Map<number, SStatLine[]>; test: Record<string, number> } | null>(null);
   const [rankPos, setRankPos] = useState('QB');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const h2hP = sp.get(K('h2h')), alt = useMemo(() => {
+    if (!result || !all.data || !sd || result.season !== season) return null;
+    return altSeason(all.data, season, new Map([...result.stats, ...result.post]), sd.league.scoring_settings ?? {}, result.test, { upTo: result.upTo, headToHead: h2hP === 'on' ? true : h2hP === 'off' ? false : undefined });
+  }, [result, all.data, sd, season, h2hP]);
+  const { current } = useLeague();
   if (!all.data || !sd) return <><Head /><Skeleton rows={4} h={60} /></>;
   const scoring = sd.league.scoring_settings ?? {};
   // Sleeper's own order: its headings, then its rows (4.4); anything the league has that the list doesn't name goes last
@@ -57,11 +65,13 @@ export default function ScoringSandbox() {
     setBusy(true); setErr(null);
     try {
       const weeks = Array.from({ length: Math.min(u, regW) }, (_, i) => i + 1);
+      const later = u >= regW ? [...new Set(all.data!.games.filter((g) => g.season === season && g.type !== 'regular' && g.final).flatMap((g) => g.weeks))] : [];
       const lines = await Promise.all(weeks.map((w) => sleeper.weekStats(season, w).then((r) => r.data).catch(() => [] as SStatLine[])));
+      const post = new Map(await Promise.all(later.map((w) => sleeper.weekStats(season, w).then((r) => [w, r.data] as const).catch(() => [w, [] as SStatLine[]] as const))));
       const byW = new Map(weeks.map((w, i) => [w, lines[i]]));
       const have = weeks.filter((_, i) => lines[i].length);
       if (!have.length) throw new Error('Sleeper’s weekly stats didn’t load.');
-      setResult({ key: k, from: scoring[k] ?? 0, to: val, more: moreText(more), upTo: u, games: sandbox(raw, byW, scoring, k, val, have, Object.fromEntries(more)).filter((g) => g.cur[0] + g.cur[1] > 0), season, missing: weeks.filter((w) => !have.includes(w)), stats: new Map(have.map((w) => [w, byW.get(w)!])), test: { ...scoring, ...Object.fromEntries(more), [k]: val } });
+      setResult({ key: k, from: scoring[k] ?? 0, to: val, more: moreText(more), upTo: u, games: sandbox(raw, byW, scoring, k, val, have, Object.fromEntries(more)).filter((g) => g.cur[0] + g.cur[1] > 0), season, missing: [...weeks.filter((w) => !have.includes(w)), ...later.filter((w) => !post.get(w)?.length)], post, stats: new Map(have.map((w) => [w, byW.get(w)!])), test: { ...scoring, ...Object.fromEntries(more), [k]: val } });
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
   const nm = (rid: number) => teamPeopleLabel(sd.teams.find((t) => t.rosterId === rid)?.people ?? []);
@@ -104,14 +114,20 @@ export default function ScoringSandbox() {
             <button className="ww-sleeper sb-run" onClick={() => void run()} disabled={busy}>{busy ? 'Recalculating…' : 'Recalculate season'}</button>
             {err && <p className="notice small">{err}</p>}
           </>}
-          {!result ? (tab === 'stand' || tab === 'ranks' ? <div className="card empty">Run a rule test first, then {tab === 'ranks' ? 'see every player’s new rank' : 'compare standings'} here. <button className="linkbtn" onClick={() => set('tab', null)}>Go to the rule test ›</button></div> : null)
+          {!result ? (tab === 'test' ? null : <div className="card empty">Run a rule test first, then this page shows the season under your rules. <button className="linkbtn" onClick={() => set('tab', null)}>Go to the rule test ›</button></div>)
             : <>{stale && <p className="notice small">The settings changed since this run. Tap Recalculate to update.</p>}
               {result.missing.length > 0 && <p className="notice small">Sleeper had no stats for week{result.missing.length > 1 ? 's' : ''} {result.missing.join(', ')}, so {result.missing.length > 1 ? 'they were' : 'it was'} left out.</p>}
+              {tab === 'test' && alt && <AltSummary alt={alt} sd={sd} go={(t) => { set('tab', t); window.scrollTo(0, 0); }} />}
               {tab === 'test' && <Movers stats={result.stats} scoring={scoring} test={result.test} raw={raw} sd={sd} season={season} onAll={(p) => { setRankPos(p); set('tab', 'ranks'); }} />}
               {tab === 'ranks' && <Ranks stats={result.stats} scoring={scoring} test={result.test} raw={raw} sd={sd} season={season} pos={rankPos} setPos={setRankPos} />}
-              {tab === 'ranks' ? null : tab === 'test' ? <Flips r={result} nm={nm} season={season} onSave={() => { const t: SavedTest = { id: String(Date.now()), season, key: result.key, from: result.from, to: result.to, weeks: result.upTo, flips: flips(result.games).length, at: new Date().toISOString().slice(0, 10) }; saveTests([t, ...savedTests()]); }} set={set} />
-                : <Standings r={result} sd={sd} nm={nm} LR={LR} />}</>}
-          <p className="muted small center">Preview only · Official scores stay unchanged. Recalculated from Sleeper’s weekly stats with the {season} rules; a total can differ from the official score by a stat correction.</p>
+              {tab === 'post' && alt && <AltPlayoffs alt={alt} sd={sd} special={LR.divs !== 'as' || LR.cut != null} />}
+              {tab === 'teams' && alt && <AltTeams key={season} alt={alt} sd={sd} />}
+              {tab === 'records' && alt && <AltRecords alt={alt} sd={sd} />}
+              {tab === 'awards' && alt && <AltAwards alt={alt} sd={sd} all={all.data} nflSeason={current.data?.season ?? season} />}
+              {tab === 'test' && <Flips r={result} nm={nm} season={season} onSave={() => { const t: SavedTest = { id: String(Date.now()), season, key: result.key, from: result.from, to: result.to, weeks: result.upTo, flips: flips(result.games).length, at: new Date().toISOString().slice(0, 10) }; saveTests([t, ...savedTests()]); }} set={set} />
+}
+              {tab === 'stand' && <Standings r={result} sd={sd} nm={nm} LR={LR} />}</>}
+          <p className="muted small center">Preview only · Official scores stay unchanged. Every number starts from the real {season} score and adds only what your changes do. Lineups, trades and pickups stay as they really happened.</p>
         </>}
     </>
   );
@@ -263,7 +279,7 @@ function Standings({ r, sd, nm, LR }: { r: { games: SGame[] }; sd: SeasonData; n
             <div key={t.key} className={`mr-row sb4 ${cs !== ts ? 'me' : ''}`}><span>{nm(t.rosterId)}</span><span>{c.wins}–{c.losses}</span><span>{s.wins}–{s.losses}</span><span>{ts}{cs !== ts ? ` (was ${cs})` : ''}{inNow(t.key) !== inTest(t.key) ? (inTest(t.key) ? ' ↑ in' : ' ↓ out') : ''}</span></div>); })}
         </section>
       ))}
-      <p className="muted small">Both columns are recalculated from Sleeper’s stats so only the rules differ. As played, the top {cut}{divisional ? ' per division' : ''} make the playoffs; in the test, the top {tCut}{tDiv ? ' per division' : ''}{LR.h2h !== 'as' ? `, with the head-to-head tie-breaker ${LR.h2h}` : ''}.</p>
+      <p className="muted small">As played, the top {cut}{divisional ? ' per division' : ''} make the playoffs; in the test, the top {tCut}{tDiv ? ' per division' : ''}{LR.h2h !== 'as' ? `, with the head-to-head tie-breaker ${LR.h2h}` : ''}.</p>
     </>
   );
 }
