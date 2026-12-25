@@ -380,3 +380,34 @@ describe('update 3: retirement requests', () => {
     expect(d.rows.length).toBe(1);
   });
 });
+
+describe('update 10: an official removes a vote', () => {
+  const n = async (sql: string, p: unknown[] = []) => ((await db.query(sql, p)).rows[0] as { n: number }).n;
+  it('takes the vote and everything cast on it away, for officials only, and never a closed one', async () => {
+    await db.exec(read('UPDATE-10-REMOVE-BALLOT.sql')); await db.exec(read('UPDATE-10-REMOVE-BALLOT.sql')); // safe to run twice
+    const prop = ((await as('jake-taylor', `select public.submit_proposal('2027', 'rule', 'A rule I no longer want', '') id`)).rows[0] as { id: string }).id;
+    const it1 = ((await as('ryan-gaunder', `select public.create_ballot_item('2027', 'A rule I no longer want', '', 'pass_fail', null, null, $1, false) id`, [prop])).rows[0] as { id: string }).id;
+    await as('ryan-gaunder', `select public.set_ballot_status($1, 'open')`, [it1]);
+    await as('jake-taylor', `select public.cast_rule_vote($1, 'a')`, [it1]);
+    await as('alex-warman', `select public.cast_rule_vote($1, 'b')`, [it1]);
+    expect(await n(`select count(*)::int n from public.ballot_participation where item_id = $1`, [it1])).toBe(2);
+    // not signed in, and a manager who isn't an official: refused, nothing changes
+    await fails(as(null, `select public.remove_ballot_item($1)`, [it1]), /permission denied/);
+    await fails(as('jake-taylor', `select public.remove_ballot_item($1)`, [it1]), /official/i);
+    expect(await n(`select count(*)::int n from public.ballot_items where id = $1`, [it1])).toBe(1);
+    // an official: the item, who voted and what was chosen all go; the proposal stays
+    await as('kyle-gaunder', `select public.remove_ballot_item($1)`, [it1]);
+    expect(await n(`select count(*)::int n from public.ballot_items where id = $1`, [it1])).toBe(0);
+    expect(await n(`select count(*)::int n from public.ballot_participation where item_id = $1`, [it1])).toBe(0);
+    expect(await n(`select count(*)::int n from public.ballot_choices where item_id = $1`, [it1])).toBe(0);
+    expect(await n(`select count(*)::int n from public.proposals where id = $1`, [prop])).toBe(1);
+    expect(((await as('jake-taylor', `select id from public.ballot_summary('2027')`)).rows as { id: string }[]).some((r) => r.id === it1)).toBe(false);
+    await fails(as('kyle-gaunder', `select public.remove_ballot_item($1)`, [it1]), /already gone/);
+    // a closed vote keeps its result
+    const it2 = ((await as('ryan-gaunder', `select public.create_ballot_item('2027', 'Closed one', '', 'pass_fail', null, null, null, false) id`)).rows[0] as { id: string }).id;
+    await as('ryan-gaunder', `select public.set_ballot_status($1, 'open')`, [it2]);
+    await as('ryan-gaunder', `select public.close_ballot($1)`, [it2]);
+    await fails(as('ryan-gaunder', `select public.remove_ballot_item($1)`, [it2]), /closed/);
+    expect(await n(`select count(*)::int n from public.ballot_items where id = $1`, [it2])).toBe(1);
+  });
+});

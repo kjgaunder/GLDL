@@ -35,7 +35,7 @@ const STAGES = [['agenda', 'Agenda'], ['awards', 'Awards'], ['punishment', 'Puni
 /** The database calls meeting mode makes. The real night uses the league's database; a practice run swaps in a copy
  *  that lives on this device only (lib/practiceMeeting), so the same screens can be rehearsed without touching anything. */
 type MApi = Pick<typeof realApi, 'meeting' | 'setMeeting' | 'proposals' | 'ballots' | 'punishment' | 'vote' | 'punishmentVote' | 'revealPunishments' | 'startPunishment' | 'advancePunishment' | 'maddenWinner' | 'schedule' | 'revealWeeks'>
-  & { openBallot?: (id: string) => Promise<unknown>; closeBallot?: (id: string) => Promise<unknown> };
+  & { openBallot?: (id: string) => Promise<unknown>; closeBallot?: (id: string) => Promise<unknown>; /** the real meeting only: an official removes a vote for good */ removeBallot?: (id: string) => Promise<unknown> };
 const MCtx = createContext<{ api: MApi; ready: boolean; official: boolean | null; tick: number; practice: boolean }>({ api: realApi, ready: realReady, official: null, tick: 0, practice: false });
 const useM = () => useContext(MCtx);
 /** An official on the real night; always one in a practice run. */
@@ -238,6 +238,10 @@ function VotingStage({ season, results }: { season: string; results: boolean }) 
   const { api, tick, practice } = useM();
   const b = useAsync(() => api.ballots(season), [season, tick, api], { visibleMs: 3000 });
   const [err, setErr] = useState<string>();
+  const official = useOfficial();
+  // a vote can't be changed once it is cast, so it takes two taps: pick, then confirm (Kyle voted on one by accident)
+  const [pick, setPick] = useState<{ id: string; choice: 'a' | 'b' } | null>(null);
+  const [rm, setRm] = useState<string | null>(null);
   const list = (b.data ?? []).filter((x) => (results ? x.status === 'closed' : x.status === 'open' || x.status === 'advance'));
   return (
     <div className="grid">
@@ -251,8 +255,13 @@ function VotingStage({ season, results }: { season: string; results: boolean }) 
         <div key={x.id} className="card pad present">
           <h2 className="sent">{x.title}</h2>
           <div className="mono" style={{ fontSize: 20, margin: '8px 0' }}>{x.teams_voted} of 10 teams voted</div>
-          {!x.text_vote && (x.my_team_voted ? <div className="notice info">Your team has voted.</div> : <div className="chips"><button className="chip on" onClick={() => api.vote(x.id, 'a').then(() => b.refresh(true)).catch((e) => setErr(e.message))}>{x.option_a}</button><button className="chip" onClick={() => api.vote(x.id, 'b').then(() => b.refresh(true)).catch((e) => setErr(e.message))}>{x.option_b}</button></div>)}
+          {!x.text_vote && (x.my_team_voted ? <div className="notice info">Your team has voted.</div> : pick?.id === x.id
+            ? <div className="notice"><div>Your team votes <b>{pick.choice === 'a' ? x.option_a : x.option_b}</b>. A vote can’t be changed once it’s in.</div><div className="chips" style={{ marginTop: 6 }}><button className="chip on" onClick={() => { const c = pick.choice; setPick(null); api.vote(x.id, c).then(() => b.refresh(true)).catch((e) => setErr(e.message)); }}>Cast this vote</button><button className="chip" onClick={() => setPick(null)}>Go back</button></div></div>
+            : <div className="chips"><button className="chip on" onClick={() => setPick({ id: x.id, choice: 'a' })}>{x.option_a}</button><button className="chip" onClick={() => setPick({ id: x.id, choice: 'b' })}>{x.option_b}</button></div>)}
           <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>Totals stay hidden until an official closes the vote. Six Pass votes needed.</div>
+          {official && !practice && api.removeBallot && (rm === x.id
+            ? <div className="notice" style={{ marginTop: 8 }}><div>Remove “{x.title}” for good?{x.teams_voted ? ` The ${x.teams_voted === 1 ? 'one vote' : `${x.teams_voted} votes`} already cast on it ${x.teams_voted === 1 ? 'is' : 'are'} erased too.` : ''} This can’t be undone.</div><div className="chips" style={{ marginTop: 6 }}><button className="chip on" onClick={() => { setRm(null); api.removeBallot!(x.id).then(() => b.refresh(true)).catch((e) => setErr((e as Error).message)); }}>Remove it</button><button className="chip" onClick={() => setRm(null)}>Keep it</button></div></div>
+            : <button className="chip" style={{ marginTop: 8 }} onClick={() => setRm(x.id)}>Remove this vote (officials)</button>)}
         </div>
       )) : <div className="card empty">{results ? 'No results yet.' : 'No vote is open. Officials open votes from the official panel.'}</div>}
     </div>

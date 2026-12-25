@@ -233,6 +233,7 @@ function ProposalsVotes() {
               {b.status !== 'open' && <button className="chip" onClick={() => run(() => api.ballotStatus(b.id, 'open'), 'Voting open', () => ballots.refresh())}>Open</button>}
               {b.status !== 'draft' && b.teams_voted === 0 && <Confirm label="Back to draft" warn={`Move “${b.title}” back to draft? Nobody can vote on it until you advance or open it again.`} onYes={() => run(() => api.ballotStatus(b.id, 'draft'), 'Back to draft', () => ballots.refresh())} />}
               {b.status !== 'draft' && <button className="chip" onClick={() => setManual({ item: b.id, team: '', choice: 'a' })}>Record</button>}
+              <Confirm label="Remove" warn={`Remove “${b.title}” for good? It comes off the vote screen${b.teams_voted ? `, and the ${b.teams_voted === 1 ? 'one vote' : `${b.teams_voted} votes`} already cast on it ${b.teams_voted === 1 ? 'is' : 'are'} erased` : ''}. This can’t be undone. The proposal it came from stays in the list above.`} onYes={() => run(() => api.removeBallot(b.id), 'Vote removed', () => ballots.refresh(true))} />
               {b.status !== 'draft' && <Confirm label="Close" warn={`Close “${b.title}” with ${b.teams_voted} of 10 teams? Results become final and public.`} onYes={() => run(() => api.closeBallot(b.id), 'Vote closed', () => ballots.refresh())} />}
             </div>}
           </div>

@@ -106,6 +106,8 @@ export const api = {
   ballotStatus: (item: string, status: string) => rpc<void>('set_ballot_status', { p_item: item, p_status: status }),
   manualVote: (item: string, team: string, choice: 'a' | 'b') => rpc<void>('record_manual_vote', { p_item: item, p_team: team, p_choice: choice }),
   closeBallot: (item: string) => rpc<Ballot['result']>('close_ballot', { p_item: item }),
+  /** Officials: take a vote off the vote screen for good, with any votes cast on it (database update 10). */
+  removeBallot: (item: string) => rpc<void>('remove_ballot_item', { p_item: item }).catch((e: Error) => { throw /remove_ballot_item|schema cache|could not find the function/i.test(e.message) ? new Error('Removing a vote needs database update 10. Run it in Supabase, then try again.') : e; }),
   startPunishment: (season: string) => rpc<string[]>('start_punishment_round1', { p_season: season }),
   advancePunishment: (season: string) => rpc<unknown>('advance_punishment', { p_season: season }),
   maddenWinner: (season: string, proposal: string) => rpc<void>('record_madden_winner', { p_season: season, p_proposal: proposal }),
